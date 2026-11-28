@@ -123,6 +123,8 @@ export const SKY_COLOURS = {
   skyDay: [0.812, 0.89, 0.961] as Rgb,
   skyNight: [0.17, 0.21, 0.36] as Rgb,
   skySunset: [0.85, 0.58, 0.48] as Rgb,
+  /** The pale warm light a low sun gives the clouds (M6.3f): pink-white, not the grey-brown of a dim evening sky. */
+  cloudSunset: [1.0, 0.82, 0.74] as Rgb,
   groundDay: [0.42, 0.373, 0.29] as Rgb,
   groundNight: [0.04, 0.04, 0.06] as Rgb,
 };

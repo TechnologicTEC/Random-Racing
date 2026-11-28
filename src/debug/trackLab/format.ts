@@ -236,9 +236,11 @@ export function formatClock(hour: number): string {
 
 /** The kind of light at an hour of the day, in a few words. */
 export function lightName(hour: number): string {
-  if (hour < 10) return 'morning light';
-  if (hour < 14) return 'midday light';
-  if (hour < 17) return 'afternoon light';
+  // M6.3f: morning runs to 11:00, so 10:00 is not called midday, and evening begins at 19:00 (Tane), when the sky
+  // has warmed; at 18:30 it is still blue away from the sun.
+  if (hour < 11) return 'morning light';
+  if (hour < 15) return 'midday light';
+  if (hour < 19) return 'afternoon light';
   return 'evening light';
 }
 

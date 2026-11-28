@@ -1,6 +1,6 @@
 import type { Clouds } from '../gen/types';
 import type { Daylight } from './daylight';
-import type { Rgb } from './palette';
+import { SKY_COLOURS, type Rgb } from './palette';
 
 /** How the clouds move: metres per second across the map, and how near the edge of their square they start to shrink. */
 export interface CloudDrift {
@@ -33,13 +33,19 @@ export function cloudDrift(wind: readonly [number, number], speed: number, fade:
 /**
  * The light the clouds give off themselves, so their shaded sides and
  * undersides are not dark: a share of the light from the sky, which dims and
- * warms towards evening. An ordinary screen colour, each channel 0 to 1.
+ * warms towards evening. With a low sun it turns towards a pale pink-white
+ * (`SKY_COLOURS.cloudSunset`, M6.3f), as clouds lit from below by the sunrise
+ * are, not the grey-brown of the dim sky. An ordinary screen colour, each channel 0 to 1.
  *
  * @param fullSkyStrength the strength of the sky's light in full day
+ * @param warm how far towards the sunset colour the clouds turn at the strongest glow, 0 to 1
  */
-export function cloudGlow(light: Daylight, share: number, fullSkyStrength: number): Rgb {
+export function cloudGlow(light: Daylight, share: number, fullSkyStrength: number, warm = 0): Rgb {
   const strength = share * (light.skyStrength / fullSkyStrength);
-  return [light.skyLight[0] * strength, light.skyLight[1] * strength, light.skyLight[2] * strength];
+  const t = light.sunset * warm;
+  const sunset = SKY_COLOURS.cloudSunset;
+  const at = (k: 0 | 1 | 2): number => light.skyLight[k] * strength * (1 - t) + sunset[k] * share * t;
+  return [at(0), at(1), at(2)];
 }
 
 /**

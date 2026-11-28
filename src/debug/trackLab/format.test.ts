@@ -271,7 +271,19 @@ describe('lightName', () => {
     expect(lightName(7.5)).toBe('morning light');
     expect(lightName(12)).toBe('midday light');
     expect(lightName(15.5)).toBe('afternoon light');
-    expect(lightName(18.75)).toBe('evening light');
+    expect(lightName(19.25)).toBe('evening light');
+  });
+
+  it('calls the light morning to 11:00, midday to 15:00, afternoon to 19:00, then evening (M6.3f, Tane)', () => {
+    expect(lightName(10)).toBe('morning light');
+    expect(lightName(10.99)).toBe('morning light');
+    expect(lightName(11)).toBe('midday light');
+    expect(lightName(14.99)).toBe('midday light');
+    expect(lightName(15)).toBe('afternoon light');
+    expect(lightName(18.5)).toBe('afternoon light');
+    expect(lightName(18.99)).toBe('afternoon light');
+    expect(lightName(19)).toBe('evening light');
+    expect(lightName(19.5)).toBe('evening light');
   });
 });
 

@@ -226,7 +226,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   const bloom = createBloom(renderer, cfg.bloom);
   const speedLinesView = createSpeedLinesView();
   const smokeLight = new THREE.Color();
-  const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin);
+  const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin, cfg.clouds.sunsetWarm);
   scene.add(clouds.object);
 
   // Grass blades in fields that follow the camera, swayed by the sea's wind.

@@ -32,7 +32,7 @@ What the game looks like, in terms that can be checked, with pictures to lay new
 | **Mountains** | Big rounded or ridged forms, grass low down, grey rock above, with the road climbing across them. Where grass gives way to rock, and rock to snow, the edge wanders: rock reaches down in tongues and grass climbs between them (M6.3c) | `mountain.jpg`, `mountain-road.jpg` |
 | **Sea and shore** | Deep blue with lines of waves, turquoise shallows, pale sand, a thin white line of foam where they meet | `hairpin-and-beach.jpg`, `shore.jpg`, `island-from-above.jpg` |
 | **Sky and clouds** | Blue, paler at the horizon; white faceted clouds, few or many by the seed | `road-straight-meadow.jpg`, `road-corner-kerb.jpg` |
-| **Time of day** | Low sun: long shadows across the road, warmer light. 07:00 and 19:30: a pink sky with the sun's disc low over the sea, and darker ground | `road-morning-shadows.jpg` (07:27), `sunrise.jpg` (07:00) |
+| **Time of day** | Low sun: long shadows across the road, warmer light. 07:00 and 19:30: a pink sky with the sun's disc low over the sea, peach clouds, and slightly darker ground (M6.3f) | `road-morning-shadows.jpg` (07:27), `sunrise.jpg` (07:00) |
 | **The whole island** | The track is easy to read from above; the land is green with sand at the edge and woods in patches | `island-from-above.jpg` |
 
 ## The pictures and how to make each again
@@ -99,9 +99,8 @@ The car was drawn in step 5c, to the proposal below, and Tane approved it at che
 
 - The edge of a slope under 70% steep is still a saw-tooth (the cliff's foot on the beach in `shore.jpg`; the bank inside the corner in `road-corner-woods.jpg`); since M6.3d steeper cliffs' edges are lines (seed 1 `look=water`).
 - From above, the sun's glare on the sea still shows faint wave stripes (`island-from-above.jpg`, right; a faint sparkle since M6.3e).
-- At 07:00 the clouds are grey-brown against the pink sky (`sunrise.jpg`).
 - On a lone peak much steeper than its foot, rock still begins along a fairly crisp line at the foot (`mountain.jpg`; softer since M6.3c).
-- `time=18:30` is named "evening light" but its sky is still plain blue (`road-corner-woods.jpg`).
+- At `time=18:30` the road takes a warm light but the sky away from the sun is still plain blue (`road-corner-woods.jpg`; called afternoon light since M6.3f).
 
 ## How to check a visual change
 

@@ -1428,6 +1428,8 @@ export interface CloudViewConfig {
   edgeFade: number;
   /** Share of the sky's light the clouds give off themselves, so their shaded sides and undersides are not dark. */
   glow: number;
+  /** With a low sun that light turns this far towards a pale pink-white at the strongest glow (M6.3f), 0 to 1. */
+  sunsetWarm: number;
   /** A puff nearer the camera than the first distance is not drawn, and from the second it is full size, in metres: the circling camera flies at the height of the clouds. */
   thin: Range;
 }
@@ -2582,9 +2584,9 @@ export const config: GameConfig = {
       sunRamp: [0, 0.5],
       skyStrength: 1.5,
       lowSky: 0.75,
-      dayBlend: [-0.12, 0.3],
+      dayBlend: [-0.2, 0.2],
       sunsetIn: [-0.28, -0.02],
-      sunsetOut: [0.06, 0.42],
+      sunsetOut: [0.1, 0.55],
       glow: 0.9,
       sunColourBlend: [0.05, 0.6],
       discBlend: [0, 0.3],
@@ -2665,7 +2667,7 @@ export const config: GameConfig = {
     cancelShown: 2,
     // Tane, M4.0: the lights turn green on "go" and the card fades out a second later.
     race: { goShown: 1, goFade: 0.25 },
-    clouds: { speed: 10, edgeFade: 400, glow: 0.7, thin: [120, 360] },
+    clouds: { speed: 10, edgeFade: 400, glow: 0.7, sunsetWarm: 0.8, thin: [120, 360] },
     grass: {
       tiers: [
         { half: 20, blades: 24000, width: 0.12, triangles: 3 },

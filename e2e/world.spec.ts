@@ -267,7 +267,7 @@ test.describe('time of day', () => {
 
   test('names the time and its light on the title card and the clock', async ({ page }) => {
     await openWorld(page, 'seed=42&still=1&time=17:45&cam=fly');
-    await expect(page.getByTestId('world-time')).toHaveText('17:45 · evening light');
+    await expect(page.getByTestId('world-time')).toHaveText('17:45 · afternoon light');
     await expect(page.getByTestId('world-clock')).toHaveText('17:45');
     await expect(page.getByTestId('world-time-slider')).toHaveValue(String(17 * 60 + 45));
   });
@@ -305,13 +305,16 @@ test.describe('time of day', () => {
     );
   });
 
-  test('draws an evening sky darker, and its light warmer, than a midday one', async ({ page }) => {
-    // Seed 9 is flat with no mountain, so the top of a flying view is open sky.
+  test('draws an evening s ground darker, its sky low down and its light warmer, than a midday one', async ({ page }) => {
+    // Seed 9 is flat with no mountain, so the top of a flying view is open sky. Since M6.3f the sky high up at 19:15
+    // is as light as midday's (the low-sun hours were made lighter, Tane): the evening shows in the ground and the
+    // warm sky near the horizon.
     await openWorld(page, 'seed=9&still=1&lap=0.3&time=13:00&cam=fly');
     const midday = await page.evaluate(() => window.seedCircuit.view!.pixelCounts());
     await openWorld(page, 'seed=9&still=1&lap=0.3&time=19:15&cam=fly');
     const evening = await page.evaluate(() => window.seedCircuit.view!.pixelCounts());
-    expect(brightness(evening.bands[0]!)).toBeLessThan(brightness(midday.bands[0]!) * 0.9);
+    expect(brightness(evening.bands[3]!)).toBeLessThan(brightness(midday.bands[3]!) * 0.8);
+    expect(warmth(evening.bands[1]!)).toBeGreaterThan(warmth(midday.bands[1]!) * 1.08);
     expect(warmth(evening.mean)).toBeGreaterThan(warmth(midday.mean) * 1.08);
   });
 

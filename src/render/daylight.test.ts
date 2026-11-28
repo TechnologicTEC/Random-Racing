@@ -60,6 +60,22 @@ describe('daylightAt', () => {
     expect(midday.sunset).toBe(0);
   });
 
+  it('keeps the low sun s hours light: at 07:00 and 19:30 the sky gives nearly midday s light (M6.3f)', () => {
+    const midday = at(13);
+    for (const hour of [7, 19.5]) {
+      const low = at(hour);
+      expect(low.skyStrength).toBeGreaterThan(midday.skyStrength * 0.95);
+      expect(low.skyLight[0] + low.skyLight[1] + low.skyLight[2]).toBeGreaterThan(2);
+    }
+  });
+
+  it('keeps a warm glow while the sun is still 20 degrees up, at 08:00 and 18:30 (M6.3f)', () => {
+    expect(degrees(at(18.5).elevation)).toBeCloseTo(20.5, 0);
+    expect(at(18.5).sunset).toBeGreaterThan(0.3);
+    expect(at(8).sunset).toBeCloseTo(at(18.5).sunset, 9);
+    expect(at(16).sunset).toBeLessThan(0.1);
+  });
+
   it('matches the light of the 3D page before the sky arrived at 13:00', () => {
     const midday = at(13);
     expect(midday.sunStrength).toBeCloseTo(cfg.sunStrength, 6);
