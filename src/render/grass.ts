@@ -438,8 +438,10 @@ export function grassGlsl(cfg: GrassConfig, wind: readonly [number, number], ste
       // A tapered blade carries its flower above its two middle corners, spread wide. A spike has no middle:
       // it is only ever seen from far off, so its whole triangle is raised to be the flower.
       if (flowering > 0.5 && up < 1.0 && (up > 0.0 || tier.w > 0.5)) {
-        up = ${float(1 - flowers.tip)};
-        side = sign(corner.x) * (tier.w > 0.5 ? 1.0 : ${float(flowers.widen)});
+        // Smaller near the camera (M6.3g), so the meadow beside the car is not covered in large dabs.
+        float far = smoothstep(${float(flowers.near.distance[0])}, ${float(flowers.near.distance[1])}, distance(p, uGrassEye));
+        up = 1.0 - mix(${float(flowers.near.tip)}, ${float(flowers.tip)}, far);
+        side = sign(corner.x) * (tier.w > 0.5 ? 1.0 : mix(${float(flowers.near.widen)}, ${float(flowers.widen)}, far));
       }
       vec2 turned = vec2(cos(trait.x), sin(trait.x));
       float bend = grassSway(p, trait.z) * up * up * tall;

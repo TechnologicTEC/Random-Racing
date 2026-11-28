@@ -1316,6 +1316,11 @@ export interface GrassConfig {
     /** Share of a flowering blade, from its tip down, that is the flower s colour, and how many times wider than a blade the flower is. */
     tip: number;
     widen: number;
+    /**
+     * M6.3g: near the camera a flower is smaller, so a meadow seen from the car is not covered in large dabs: within
+     * the first distance it takes `tip` of the blade and is `widen` times a blade wide, growing to the usual by the second, in metres.
+     */
+    near: { distance: Range; tip: number; widen: number };
   };
   sway: SwayConfig;
   /** A blade s foot is sunk this far into the ground. */
@@ -2680,7 +2685,7 @@ export const config: GameConfig = {
       meadow: [0.5, 0.95],
       meadowBlend: [0.4, 0.65],
       mown: { height: 0.16, width: 9, ease: 6 },
-      flowers: { share: 0.08, patches: 0.25, scale: 45, cell: 9, soft: 0.08, minLength: 0.45, tip: 0.35, widen: 3 },
+      flowers: { share: 0.08, patches: 0.25, scale: 45, cell: 9, soft: 0.08, minLength: 0.45, tip: 0.35, widen: 3, near: { distance: [6, 30], tip: 0.2, widen: 1.6 } },
       sway: { gust: 0.4, flutter: 0.16, gustLength: 180, gustSpeed: 20, flutterSpeed: 2.1 },
       sink: 0.05,
       dry: 0.3,

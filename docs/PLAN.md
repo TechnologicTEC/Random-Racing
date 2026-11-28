@@ -129,7 +129,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.3d** The saw-tooth tops of sea cliffs and cut banks (drawing; a generator fallback if Tane asks) (2026-11-28; over 70% steep, Tane)
   - [x] **M6.3e** The sun's glare on the sea from above (drawing) (2026-11-28; 30% from high up, Tane)
   - [x] **M6.3f** The time of day: clouds at a low sun, dawn and dusk light, the evening sky, the light's names (drawing) (2026-11-28; evening from 19:00, Tane)
-  - [ ] **M6.3g** Smaller flower dabs near the chase camera (drawing)
+  - [x] **M6.3g** Smaller flower dabs near the chase camera (drawing) (2026-11-29)
 - **M6.4** Sound:
   - [ ] **M6.4a** Sound, pure (`src/audio/`)
   - [ ] **M6.4b** Sound on the page; M mutes
@@ -235,7 +235,7 @@ Every item under "Known issues and risks" in `docs/STATE.md`, by the step that d
 | Steep rock cuttings beside mountain roads | **M6.2** (tunnels take the deepest), then **M6.3b** (done: they lie back; the coast's cut into high ground, left, makes the trenches) |
 | Flat seeds show large sandy patches; the mown strip is the same width everywhere; nothing cleared round trees in long grass; the wind blows the same way on every island | Left (Tane, M6.3, 2026-11-28) |
 | From far above, islands look fairly bare; tree shadows small at midday | Left (Tane, M6.3, 2026-11-28) |
-| From the chase camera in long meadow grass, the flower dabs look large and busy | **M6.3g** |
+| From the chase camera in long meadow grass, the flower dabs look large and busy | **M6.3g** (done: about half the size within 6 m) |
 | The circling camera frames only part of the biggest islands; it can look through clouds | Behind the title and results cards it circles close in round the track (the check-in after M4.4); elsewhere left (a debug view) |
 | A close camera checks the ground, not trees | Left (close views are for screenshots) |
 | The verge dips a little at its outer edge on steep banks | Left; the barrier footing hides it |

@@ -821,6 +821,18 @@ describe('grassGlsl: the same sums for the shader', () => {
     expect(grassGlsl(cfg, wind, 0.45)).toContain('0.45');
   });
 
+  it('draws a flower smaller near the camera, growing to its usual size further off (M6.3g)', () => {
+    const { tip, widen, near } = cfg.flowers;
+    expect(near.tip).toBeLessThan(tip);
+    expect(near.widen).toBeLessThan(widen);
+    expect(near.distance[0]).toBeLessThan(near.distance[1]);
+    // Far patches keep their size: the full size is reached well inside the field's reach.
+    expect(near.distance[1]).toBeLessThanOrEqual(40);
+    expect(code).toContain(`smoothstep(${near.distance[0]}.0, ${near.distance[1]}.0, distance(p, uGrassEye))`);
+    expect(code).toContain(`mix(${near.tip}, ${tip}, far)`);
+    expect(code).toContain(`mix(${near.widen}, ${widen}.0, far)`);
+  });
+
   it('blows down the wind it is given', () => {
     const length = Math.hypot(wind[0], wind[1]);
     expect(code).toContain(String(wind[0] / length));
