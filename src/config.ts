@@ -1420,12 +1420,22 @@ export interface KartViewConfig {
     surfaces: { grass: number; sand: number; rock: number; snow: number };
   };
   /**
-   * The boost flame: two jets pointing back from the engine, `spread` metres either side of its middle, in the boost's
-   * tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by `flicker` of the length
-   * either way, step by step; a pale core `core` of the width inside each, and a flare `flare` across (half) where
-   * each leaves the exhaust. Never longer than the car.
+   * The boost flame: two jets pointing back from the engine, `spread` metres either side of its middle, splayed out to
+   * their own sides by `splay` and lifted by `lift` (radians, M6.5c: straight back, the chase camera saw each end on, as
+   * a dot), in the boost's tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by
+   * `flicker` of the length either way, step by step; a pale core `core` of the width inside each, and a flare
+   * `flare` across (half, by tier) where each leaves the exhaust. Never longer than the car.
    */
-  flame: { lengths: readonly [number, number, number]; width: number; core: number; flicker: number; spread: number; flare: number };
+  flame: {
+    lengths: readonly [number, number, number];
+    width: number;
+    core: number;
+    flicker: number;
+    spread: number;
+    splay: number;
+    lift: number;
+    flare: readonly [number, number, number];
+  };
   /** In a slide the body leans out of the corner by up to `lean` radians, and the front wheels are drawn turned `counterSteer` radians against it; the hop squashes the body by up to `squash` of its height as it lands. All drawn only. */
   lean: number;
   counterSteer: number;
@@ -2741,7 +2751,8 @@ export const config: GameConfig = {
         slide: 1.3,
         surfaces: { grass: 0.7, sand: 1, rock: 0.5, snow: 1 },
       },
-      flame: { lengths: [0.6, 0.9, 1.2], width: 0.12, core: 0.5, flicker: 1 / 6, spread: 0.2, flare: 0.12 },
+      // M6.5c: starting values, for Tane at check-in 2. About 26 degrees out and 17 up.
+      flame: { lengths: [0.7, 1, 1.3], width: 0.2, core: 0.5, flicker: 1 / 6, spread: 0.2, splay: 0.45, lift: 0.3, flare: [0.16, 0.2, 0.24] },
       // About 4 degrees of lean, 14 of counter-steer, 6% of squash.
       lean: 0.07,
       counterSteer: 0.25,

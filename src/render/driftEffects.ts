@@ -44,7 +44,6 @@ export interface EffectInput {
 /** Where the boost flame leaves the engine block (`kartBody`): its middle, in the car's own directions. */
 export const EXHAUST: Vec3 = { x: 0, y: -0.16, z: 1.1 };
 const NONE: Vec3 = { x: 0, y: 0, z: 0 };
-const BACK: Vec3 = { x: 0, y: 0, z: 1 };
 
 /** A whole number made from a few, spread so that neighbours give unrelated answers. */
 function mix(a: number, b: number, c: number): number {
@@ -172,20 +171,27 @@ function burst({ rear }: EffectInput, tier: 1 | 2 | 3, age: number, look: KartVi
   }
 }
 
-/** Two jets pointing back from the exhaust in the tier's colour, each with a pale core and a flare where it leaves. */
+/**
+ * Two jets pointing back from the exhaust and out to their own sides in the tier's colour, each with a pale core and a
+ * flare where it leaves: splayed and lifted so the chase camera straight behind sees their length (M6.5c).
+ */
 function flame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite[]): void {
   const length = flameLength(drift, step, look);
   const tier = drift.boostTier as 1 | 2 | 3;
-  const { width, core, spread, flare } = look.flame;
+  const { width, core, spread, splay, lift } = look.flame;
+  const flare = look.flame.flare[tier - 1]!;
   const glow = look.sparks.glow;
   const outer = blend(linear(SPARK[tier - 1]!), linear(SPARK[tier - 1]!), 0, glow);
   const pale = blend(linear(FLAME.core), linear(FLAME.core), 0, glow);
-  const mid = blend(linear(FLAME.core), linear(SPARK[tier - 1]!), 0.7, glow);
+  // M6.5c: the flare in the tier's own colour, nearly: at 0.7 of the way from the pale core it bloomed to white.
+  const mid = blend(linear(FLAME.core), linear(SPARK[tier - 1]!), 0.9, glow);
   for (const side of [-1, 1]) {
     const x = EXHAUST.x + side * spread;
-    out.push({ kind: 'flame', at: { x, y: EXHAUST.y, z: EXHAUST.z + length / 2 }, axis: BACK, width, length: length / 2, colour: outer, alpha: 1 });
-    out.push({ kind: 'flame', at: { x, y: EXHAUST.y, z: EXHAUST.z + length * 0.35 }, axis: BACK, width: width * core, length: length * 0.35, colour: pale, alpha: 1 });
-    out.push({ kind: 'glow', at: { x, y: EXHAUST.y, z: EXHAUST.z }, axis: NONE, width: flare, length: flare, colour: mid, alpha: 1 });
+    const axis = { x: side * Math.sin(splay) * Math.cos(lift), y: Math.sin(lift), z: Math.cos(splay) * Math.cos(lift) };
+    const along = (d: number): Vec3 => ({ x: x + axis.x * d, y: EXHAUST.y + axis.y * d, z: EXHAUST.z + axis.z * d });
+    out.push({ kind: 'flame', at: along(length / 2), axis, width, length: length / 2, colour: outer, alpha: 1 });
+    out.push({ kind: 'flame', at: along(length * 0.35), axis, width: width * core, length: length * 0.35, colour: pale, alpha: 1 });
+    out.push({ kind: 'glow', at: along(0), axis: NONE, width: flare, length: flare, colour: mid, alpha: 0.8 });
   }
 }
 

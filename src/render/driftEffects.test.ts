@@ -194,7 +194,7 @@ describe('the boost flame', () => {
     expect(ofKind(sprites(NOTHING), 'flame')).toHaveLength(0);
   });
 
-  it('is two jets pointing back from the exhaust, in the tier colour with a pale core, the tier length, flickering, never longer than the car', () => {
+  it('is two jets pointing back from the exhaust and out to their own sides, in the tier colour with a pale core, the tier length, flickering, never longer than the car', () => {
     for (const tier of [1, 2, 3] as const) {
       const drift = { ...NOTHING, boostLeft: 0.3, boostTier: tier };
       const length = look.flame.lengths[tier - 1]!;
@@ -214,14 +214,57 @@ describe('the boost flame', () => {
       expect(outer).toHaveLength(2);
       expect(new Set(outer.map((s) => Math.sign(s.at.x)))).toEqual(new Set([-1, 1]));
       for (const s of outer) {
-        expect(s.axis).toEqual({ x: 0, y: 0, z: 1 });
+        // Back, splayed out to its own side and lifted a little, so the chase camera behind sees its length (M6.5c).
+        const { splay, lift } = look.flame;
+        expect(Math.hypot(s.axis.x, s.axis.y, s.axis.z)).toBeCloseTo(1, 9);
+        expect(s.axis.x).toBeCloseTo(Math.sign(s.at.x) * Math.sin(splay) * Math.cos(lift), 9);
+        expect(s.axis.y).toBeCloseTo(Math.sin(lift), 9);
+        expect(s.axis.z).toBeCloseTo(Math.cos(splay) * Math.cos(lift), 9);
+        expect(s.axis.z).toBeGreaterThan(0.8);
         expect(s.at.z).toBeGreaterThan(1);
         expect(2 * s.length).toBeCloseTo(flameLength(drift, 42, look), 9);
         expect(between(s.colour.map((c) => c / look.sparks.glow), [0, 0, 0], linear(SPARK[tier - 1]!))).toBeCloseTo(1, 6);
       }
       for (const s of core) expect(between(s.colour.map((c) => c / look.sparks.glow), [0, 0, 0], linear(FLAME.core))).toBeCloseTo(1, 6);
-      // A flare where the jets leave the exhaust.
+      // A flare where the jets leave the exhaust, bigger with the tier.
       expect(ofKind(sprites(drift, 42), 'glow').length).toBeGreaterThanOrEqual(2);
+      for (const s of ofKind(sprites(drift, 42), 'glow')) expect(s.width).toBe(look.flame.flare[tier - 1]);
+    }
+    expect(look.flame.flare[2]).toBeGreaterThan(look.flame.flare[0]);
+  });
+
+  it("reads from the chase camera straight behind, in a boost's wider view: each jet dozens of pixels long and its flare a disc (M6.5c)", () => {
+    const { back, height, lookAhead, lookHeight, boostFieldOfView } = config.camera.chase;
+    type V = { x: number; y: number; z: number };
+    const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+    const dot = (a: V, b: V): number => a.x * b.x + a.y * b.y + a.z * b.z;
+    const cross = (a: V, b: V): V => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+    const unit = (a: V): V => {
+      const size = Math.hypot(a.x, a.y, a.z);
+      return { x: a.x / size, y: a.y / size, z: a.z / size };
+    };
+    // Behind the car and above it, looking ahead of it (`camera/chase.ts`), in the car's own directions.
+    const eye = { x: 0, y: height, z: back };
+    const ahead = unit(sub({ x: 0, y: lookHeight, z: -lookAhead }, eye));
+    const right = unit(cross(ahead, { x: 0, y: 1, z: 0 }));
+    const up = cross(right, ahead);
+    const pixels = (s: Sprite, half: number): number => {
+      const depth = dot(sub(s.at, eye), ahead);
+      return (2 * half * 720) / (2 * depth * Math.tan((boostFieldOfView * Math.PI) / 360));
+    };
+    const least = [28, 36, 44];
+    let before = 0;
+    for (const tier of [1, 2, 3] as const) {
+      const drift = { ...NOTHING, boostLeft: 0.3, boostTier: tier };
+      const jets = ofKind(sprites(drift, 42), 'flame').filter((s) => s.width === look.flame.width);
+      // Drawn as the sprite shader does: along the axis as seen, never shorter than its width.
+      const longest = Math.min(
+        ...jets.map((s) => pixels(s, Math.max(s.length * Math.hypot(dot(s.axis, right), dot(s.axis, up)), s.width))),
+      );
+      expect(longest, `tier ${tier}`).toBeGreaterThanOrEqual(least[tier - 1]!);
+      expect(longest).toBeGreaterThan(before);
+      before = longest;
+      for (const s of ofKind(sprites(drift, 42), 'glow')) expect(pixels(s, s.width), `tier ${tier} flare`).toBeGreaterThanOrEqual(28);
     }
   });
 });
