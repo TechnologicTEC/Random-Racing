@@ -1393,6 +1393,27 @@ export interface KartViewConfig {
    */
   smoke: { every: number; life: number; size: readonly [number, number]; rise: number; alpha: number; drag: number };
   /**
+   * Dust off the road (M6.5a): a puff from each rear wheel on grass, sand, rock or snow every `every` steps, left where
+   * it was kicked up (moving on at `carry` of the car's speed then), living `life` seconds, growing from `size[0]` to
+   * `size[1]` (half sizes), rising `rise` metres and drifting out to the wheel's side by up to `spread` metres; it
+   * fades in to `alpha` over the first `fadeIn` of its life, so no solid puff sits at the wheel, then out. None below `least` m/s, thickening to `full` m/s; `slide` times thicker in a slide; each ground
+   * by its own share (`surfaces`).
+   */
+  dust: {
+    every: number;
+    life: number;
+    size: readonly [number, number];
+    rise: number;
+    spread: number;
+    alpha: number;
+    fadeIn: number;
+    carry: number;
+    least: number;
+    full: number;
+    slide: number;
+    surfaces: { grass: number; sand: number; rock: number; snow: number };
+  };
+  /**
    * The boost flame: two jets pointing back from the engine, `spread` metres either side of its middle, in the boost's
    * tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by `flicker` of the length
    * either way, step by step; a pale core `core` of the width inside each, and a flare `flare` across (half) where
@@ -2697,6 +2718,21 @@ export const config: GameConfig = {
       sparks: { perStep: [1, 2, 3], life: 0.25, reach: [0.6, 0.85, 1.1], spread: [0.35, 0.6, 0.9], length: 0.14, width: 0.03, head: 0.05, glow: 2 },
       burst: { life: 0.2, count: 14, reach: 1.8, size: 0.22 },
       smoke: { every: 2, life: 0.5, size: [0.2, 0.7], rise: 0.5, alpha: 0.35, drag: 0.15 },
+      // M6.5a: starting values, for Tane on pictures.
+      dust: {
+        every: 2,
+        life: 0.8,
+        size: [0.3, 1.3],
+        rise: 0.8,
+        spread: 0.8,
+        alpha: 0.75,
+        fadeIn: 0.15,
+        carry: 0.4,
+        least: 4,
+        full: 20,
+        slide: 1.3,
+        surfaces: { grass: 0.7, sand: 1, rock: 0.5, snow: 1 },
+      },
       flame: { lengths: [0.6, 0.9, 1.2], width: 0.12, core: 0.5, flicker: 1 / 6, spread: 0.2, flare: 0.12 },
       // About 4 degrees of lean, 14 of counter-steer, 6% of squash.
       lean: 0.07,

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { letGo, slideAtLeast, slideTo } from './drifting';
+import { letGo, offRoad, slideAtLeast, slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -833,6 +833,12 @@ test.describe('3D screenshots', () => {
       await page.screenshot({ path: `test-results/screens/world-${name}-drive-start.png` });
       await page.evaluate(() => window.seedCircuit.drive!.run(300, { throttle: 1 }));
       await page.screenshot({ path: `test-results/screens/world-${name}-drive-5s.png` });
+    });
+    test(`island ${seed}, driving off the road: the dust`, async ({ page }) => {
+      await openWorld(page, `seed=${seed}&still=1&mode=free`);
+      await expect(page.locator('body')).toHaveAttribute('data-drive-car', 'shown', { timeout: 30_000 });
+      expect(await offRoad(page, seed), 'a way off the road').not.toBeNull();
+      await page.screenshot({ path: `test-results/screens/world-${name}-drive-dust.png` });
     });
     test(`island ${seed}, drifting: a slide with tier 3 sparks, then the boost's flame`, async ({ page }) => {
       // A slide may take several tries from the start line (`slideTo`), each drawing frames in software, and then the bot's

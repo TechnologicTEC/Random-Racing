@@ -16,7 +16,7 @@ const WHEELS = [
 const NOTHING: DriftView = { phase: 'none', dir: 0, tier: 0, angle: 0, hop: 0, boostLeft: 0, boostTier: 0, ended: null, ends: 0 };
 const sliding = (tier: 0 | 1 | 2 | 3): DriftView => ({ ...NOTHING, phase: 'slide', dir: 1, tier, angle: config.car.drift.angle });
 /** Going forwards at 30 m/s: the car's front is -z. */
-const input = (drift: DriftView, step = 500): EffectInput => ({ drift, step, rear: WHEELS, motion: { x: 0, y: 0, z: -30 } });
+const input = (drift: DriftView, step = 500): EffectInput => ({ drift, step, rear: WHEELS, surfaces: ['road', 'road'], motion: { x: 0, y: 0, z: -30 } });
 const sprites = (drift: DriftView, step = 500): Sprite[] => driftSprites(input(drift, step), look, boosts, perSecond);
 const ofKind = (list: Sprite[], kind: Sprite['kind']): Sprite[] => list.filter((sprite) => sprite.kind === kind);
 const linear = (rgb: readonly number[]): number[] => rgb.map(toLinear);
@@ -126,6 +126,18 @@ describe('the tyre smoke', () => {
     expect(puffs.length).toBeGreaterThan(4);
     expect(puffs.some((s) => s.at.x < 0)).toBe(true);
     expect(puffs.some((s) => s.at.x > 0)).toBe(true);
+  });
+
+  it('rises only where a rear wheel is on the road or a kerb: off it the wheel throws dust instead (M6.5a)', () => {
+    const on = (left: EffectInput['surfaces'][0], right: EffectInput['surfaces'][1]): Sprite[] =>
+      ofKind(driftSprites({ ...input(sliding(1)), surfaces: [left, right] }, look, boosts, perSecond), 'smoke');
+    expect(on('grass', 'sand')).toHaveLength(0);
+    expect(on(null, null)).toHaveLength(0);
+    const leftOnly = on('kerb', 'grass');
+    expect(leftOnly.length).toBeGreaterThan(2);
+    for (const s of leftOnly) expect(s.at.x).toBeLessThan(0);
+    // The sparks fly on any ground: they say the tier.
+    expect(ofKind(driftSprites({ ...input(sliding(1)), surfaces: ['grass', 'grass'] }, look, boosts, perSecond), 'streak').length).toBeGreaterThan(0);
   });
 
   it('is left behind the car, grows and fades as it ages, in the smoke colour', () => {

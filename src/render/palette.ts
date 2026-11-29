@@ -185,6 +185,17 @@ export const SPARK_HOT: Rgb = [1, 0.97, 0.88];
 /** Tyre smoke while sliding: pale, a little warm, lit by the world's light (6h-5). */
 export const SMOKE: Rgb = [0.9, 0.89, 0.86];
 
+/**
+ * Dust thrown up by a rear wheel off the road (M6.5a), by the ground it is on: earth torn from the grass, the beach's
+ * sand, pale rock dust, powder snow. Lit by the world's light and see-through, like the tyre smoke.
+ */
+export const DUST = {
+  grass: [0.56, 0.5, 0.37] as Rgb,
+  sand: [0.9, 0.84, 0.68] as Rgb,
+  rock: [0.66, 0.63, 0.6] as Rgb,
+  snow: [0.97, 0.98, 1] as Rgb,
+};
+
 /** The boost flame: a pale yellow core inside the jet, which takes the boost's tier colour since 6h-5. */
 export const FLAME = {
   core: [1, 0.95, 0.7] as Rgb,

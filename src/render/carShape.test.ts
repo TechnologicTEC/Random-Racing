@@ -9,6 +9,7 @@ import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
 import { ghostPose, kartBody, kartPose, kartWheel } from './carShape';
 import { KART } from './palette';
+import { dustSprites } from './trailEffects';
 
 const car = config.car;
 const look = config.render.car;
@@ -172,6 +173,38 @@ describe('kartPose', () => {
     expect(pose.wheels[0]!.turn).toBeCloseTo(look.counterSteer, 9);
     expect(pose.wheels[1]!.turn).toBeCloseTo(look.counterSteer, 9);
     expect(pose.wheels[2]!.turn).toBe(0);
+  });
+
+  it("draws the dust left on the trail behind it, brought from the world into the car's own directions (M6.5a)", () => {
+    const turn = { x: 0, y: Math.sin(0.4), z: 0, w: Math.cos(0.4) };
+    const ahead = rotate(turn, { x: 0, y: 0, z: -20 });
+    const states: CarState[] = Array.from({ length: 30 }, (_, k) => {
+      const moved = (k - 29) / config.sim.stepsPerSecond;
+      const shift = (v: { x: number; y: number; z: number }) => ({ x: v.x + ahead.x * moved, y: v.y, z: v.z + ahead.z * moved });
+      return {
+        ...resting,
+        step: 571 + k,
+        rotation: turn,
+        velocity: ahead,
+        position: shift(resting.position),
+        wheels: resting.wheels.map((wheel) => ({ ...wheel, surface: 'grass' as const, at: shift(wheel.at) })),
+      };
+    });
+    const now = states.at(-1)!;
+    expect(kartPose(now, config).sprites).toHaveLength(0);
+    const pose = kartPose(now, config, states);
+    const world = dustSprites(states, now.step, look, car.wheels.radius, config.sim.stepsPerSecond);
+    const puffs = pose.sprites.filter((s) => s.kind === 'smoke');
+    expect(world.length).toBeGreaterThan(4);
+    expect(puffs).toHaveLength(world.length);
+    const back = { x: -turn.x, y: -turn.y, z: -turn.z, w: turn.w };
+    world.forEach((sprite, k) => {
+      const local = rotate(back, { x: sprite.at.x - now.position.x, y: sprite.at.y - now.position.y, z: sprite.at.z - now.position.z });
+      expect(puffs[k]!.at.x).toBeCloseTo(local.x, 9);
+      expect(puffs[k]!.at.y).toBeCloseTo(local.y, 9);
+      expect(puffs[k]!.at.z).toBeCloseTo(local.z, 9);
+      expect(puffs[k]!.width).toBe(sprite.width);
+    });
   });
 
   it('draws the boost flame while a boost runs', () => {

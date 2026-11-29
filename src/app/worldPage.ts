@@ -402,7 +402,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const tuned = tunedCopy(config);
   /** The simulation moved on by the fixed-step loop, and the chase camera. */
-  const driving = createDriving(tuned);
+  // The last steps' states kept for the effects left behind the car (M6.5a): two seconds, room for any puff's life the
+  // tuning panel gives.
+  const driving = createDriving(tuned, 2 * tuned.sim.stepsPerSecond);
   /**
    * The car's sound (M6.4b). A browser allows no sound before a key or a click, so it is built on the first of either
    * (and woken again on any later one, should the browser have put it to sleep). It is heard while the car is driven
@@ -492,7 +494,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    view.setCar(state ? kartPose(state, tuned) : null);
+    view.setCar(state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null);
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
     ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null ? ghostPlace(ghost.record, moment) : null;

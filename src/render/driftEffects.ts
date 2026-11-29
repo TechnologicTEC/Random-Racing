@@ -1,5 +1,6 @@
 import type { KartViewConfig } from '../config';
 import type { DriftView } from '../sim/car/car';
+import type { Surface } from '../sim/car/surface';
 import type { Vec3 } from '../sim/quat';
 import { FLAME, SMOKE, SPARK, SPARK_HOT, toLinear, type Rgb } from './palette';
 
@@ -37,6 +38,8 @@ export interface EffectInput {
   step: number;
   /** Where the two rear wheels meet the road, left then right. */
   rear: readonly [Vec3, Vec3];
+  /** What each rear wheel is on, left then right, or null off the ground: tyre smoke only on the road (M6.5a). */
+  surfaces: readonly [Surface | null, Surface | null];
   /** The car's speed in its own directions, in metres per second (forwards is -z). */
   motion: Vec3;
 }
@@ -58,7 +61,7 @@ function mix(a: number, b: number, c: number): number {
 }
 
 /** A share from 0 up to 1 for a birth step, a number and one of its choices. */
-const share = (step: number, id: number, choice: number): number => mix(step, id, choice) / 4294967296;
+export const share = (step: number, id: number, choice: number): number => mix(step, id, choice) / 4294967296;
 const linear = (rgb: readonly number[]): Rgb => [toLinear(rgb[0]!), toLinear(rgb[1]!), toLinear(rgb[2]!)];
 /** `a` to `b` by `t`, times `bright`. */
 const blend = (a: Rgb, b: Rgb, t: number, bright: number): Rgb => [(a[0] + (b[0] - a[0]) * t) * bright, (a[1] + (b[1] - a[1]) * t) * bright, (a[2] + (b[2] - a[2]) * t) * bright];
@@ -138,12 +141,17 @@ function burst({ rear }: EffectInput, tier: 1 | 2 | 3, age: number, look: KartVi
   }
 }
 
-/** Puffs from both rear wheels while sliding, left behind and growing as they fade. */
-function smoke({ step, rear, motion }: EffectInput, look: KartViewConfig, stepsPerSecond: number, out: Sprite[]): void {
+/**
+ * Puffs from the rear wheels on the road or a kerb while sliding, left behind and growing as they fade. Off the road a
+ * wheel throws dust instead (`dustSprites`, M6.5a).
+ */
+function smoke({ step, rear, surfaces, motion }: EffectInput, look: KartViewConfig, stepsPerSecond: number, out: Sprite[]): void {
   const { every, life, size, rise, alpha, drag } = look.smoke;
   const lifeSteps = Math.max(1, Math.round(life * stepsPerSecond));
   const colour = linear(SMOKE);
   rear.forEach((wheel, w) => {
+    const surface = surfaces[w];
+    if (surface !== 'road' && surface !== 'kerb') return;
     const side = w === 0 ? -1 : 1;
     for (let age = lifeSteps - 1; age >= 0; age--) {
       const born = step - age;
