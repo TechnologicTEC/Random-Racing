@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { NEUTRAL_INPUT, makeInput } from '../sim/input';
 import type { DriftView, WheelState } from '../sim/car/car';
-import { engineNote, hearCar, onWoodenDeck, QUIET, screech, soundSetup, whooshAt, type SoundCar } from './sound';
+import { engineNote, hearCar, noiseSamples, onWoodenDeck, QUIET, screech, soundSetup, soundTargets, whooshAt, type SoundCar } from './sound';
 
 const cfg = config.sound;
 const top = config.car.engine.topSpeed;
@@ -113,6 +113,47 @@ describe('onWoodenDeck: whether the car is on a wooden bridge', () => {
   it('is not when the car is in the air, or on the ground under the bridge', () => {
     expect(onWoodenDeck(120, bridges, count, UP)).toBe(false);
     expect(onWoodenDeck(120, bridges, count, [wheel(true, 'grass'), wheel(true, 'sand'), wheel(false), wheel(false)])).toBe(false);
+  });
+});
+
+describe('soundTargets: what the page sets the sounds to each frame (M6.4b)', () => {
+  const heard = hearCar(QUIET, car(10, 30, { drift: sliding(2), input: makeInput({ throttle: 1 }) }), true, setup).heard;
+
+  it('passes on what is heard, at the configured volume', () => {
+    const targets = soundTargets(heard, false, cfg);
+    expect(targets.master).toBe(cfg.master);
+    expect(targets.engine).toEqual(heard.engine);
+    expect(targets.screech).toEqual(heard.screech);
+    expect(targets.rumble).toEqual(heard.rumble);
+  });
+
+  it('silences the car when it is not heard (paused, on a menu, another camera), keeping the pitches where they were', () => {
+    const targets = soundTargets(null, false, cfg);
+    expect(targets.engine.gain).toBe(0);
+    expect(targets.screech.gain).toBe(0);
+    expect(targets.rumble.gain).toBe(0);
+    expect(targets.master).toBe(cfg.master);
+  });
+
+  it('turns everything down to nothing when muted', () => {
+    expect(soundTargets(heard, true, cfg).master).toBe(0);
+    expect(soundTargets(heard, true, cfg).engine).toEqual(heard.engine);
+  });
+});
+
+describe('noiseSamples: the noise the screech, rumble and whoosh are made from (M6.4b)', () => {
+  it('is the same every time, between -1 and 1, centred on 0 and never stuck', () => {
+    const noise = noiseSamples(20000);
+    expect(noise).toEqual(noiseSamples(20000));
+    expect(noise).toHaveLength(20000);
+    let sum = 0;
+    for (const v of noise) {
+      expect(v).toBeGreaterThanOrEqual(-1);
+      expect(v).toBeLessThanOrEqual(1);
+      sum += v;
+    }
+    expect(Math.abs(sum / noise.length)).toBeLessThan(0.02);
+    expect(new Set(noise).size).toBeGreaterThan(19000);
   });
 });
 

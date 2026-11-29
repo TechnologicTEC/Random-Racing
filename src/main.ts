@@ -1,6 +1,6 @@
 import { config } from './config';
 import { choosePage } from './app/route';
-import type { DriveHandle, GhostHandle, StoreHandle, ViewHandle } from './app/worldPage';
+import type { DriveHandle, GhostHandle, SoundHandle, StoreHandle, ViewHandle } from './app/worldPage';
 import { mountTrackLab } from './debug/trackLab/lab';
 import { mountContactSheet } from './debug/trackLab/sheet';
 import { hashTrack, hashWorld } from './gen';
@@ -19,6 +19,7 @@ if (page.kind === 'world') {
     window.seedCircuit.drive = view.drive;
     window.seedCircuit.store = view.store;
     window.seedCircuit.ghost = view.ghost;
+    window.seedCircuit.sound = view.sound;
   });
 } else if (page.kind === 'sheet') {
   mountContactSheet(app, page.seeds, page.run);
@@ -49,6 +50,8 @@ declare global {
       store?: StoreHandle;
       /** The ghost of the island on the 3D page, when that is the page being shown. */
       ghost?: GhostHandle;
+      /** The car's sound on the 3D page (M6.4b), when that is the page being shown. */
+      sound?: SoundHandle;
     };
   }
 }

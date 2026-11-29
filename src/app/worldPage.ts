@@ -1,4 +1,6 @@
 import './world.css';
+import { createCarSound, type SoundStatus } from '../audio/carSound';
+import { hearCar, onWoodenDeck, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
@@ -115,6 +117,13 @@ export interface ViewHandle {
   store: StoreHandle;
   /** The ghost of the island shown. */
   ghost: GhostHandle;
+  /** The car's sound (M6.4b). */
+  sound: SoundHandle;
+}
+
+/** What the car's sound is set to (M6.4b), for browser tests and the console. */
+export interface SoundHandle {
+  status(): SoundStatus;
 }
 
 const TEMPLATE = `
@@ -195,7 +204,7 @@ const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, E
 const FAVOURITE_ROWS = 8;
 
 const HINTS: Record<CameraMode, string> = {
-  chase: `${DRIVING_HINT} Esc pauses. C changes the camera, N makes a new island, T tunes the car. L opens the lab. A controller works too, once a button on it is pressed.`,
+  chase: `${DRIVING_HINT} Esc pauses, M mutes. C changes the camera, N makes a new island, T tunes the car. L opens the lab. A controller works too, once a button on it is pressed.`,
   fly: 'Space pauses, up and down arrows change speed, C circles the island, N makes a new one. L opens the lab.',
   orbit: 'Drag to turn, scroll to zoom. C drives, N makes a new island. L opens the lab.',
 };
@@ -394,6 +403,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const tuned = tunedCopy(config);
   /** The simulation moved on by the fixed-step loop, and the chase camera. */
   const driving = createDriving(tuned);
+  /**
+   * The car's sound (M6.4b). A browser allows no sound before a key or a click, so it is built on the first of either
+   * (and woken again on any later one, should the browser have put it to sleep). It is heard while the car is driven
+   * in the chase view, and silent paused, on the cards and from the other cameras.
+   */
+  const sound = createCarSound(config.sound);
+  let soundMemory: SoundMemory = QUIET;
+  const showSound = (): void => {
+    document.body.dataset.sound = !sound.status().started ? 'waiting' : sound.muted() ? 'muted' : 'on';
+  };
+  const startSound = (): void => {
+    sound.start();
+    showSound();
+  };
+  window.addEventListener('keydown', startSound, { capture: true });
+  window.addEventListener('pointerdown', startSound, { capture: true });
+  showSound();
   /** The keyboard and any controller. Keys drive only in the driving view. */
   const devices = createDevices(window, config.input, () => mode === 'chase' && steps(screen));
   /** Whether the car is drawn in the views other than driving: in the close view of it, or once it has been driven. */
@@ -600,7 +626,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         : menuFor(screen).length > 0
           ? MENU_HINT
           : screen.name === 'race'
-            ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses.`
+            ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses, M mutes.`
             : HINTS[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
     ref('dash').hidden = mode !== 'chase';
@@ -681,6 +707,20 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     readout.textContent = `${speed} · ${Math.round(triangles / 1000)}k triangles · ${calls} calls`;
   };
 
+  /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
+  const hearFrame = (): void => {
+    const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
+    if (!state || !shown) {
+      sound.play(null);
+      return;
+    }
+    const lap = shown.track.candidates[shown.track.winnerIndex]!.line;
+    const wood = state.progress !== null && onWoodenDeck(state.progress.near, shown.road.bridges, lap.count, state.wheels);
+    const { heard, memory } = hearCar(soundMemory, state, wood, soundSetup(tuned));
+    soundMemory = memory;
+    sound.play(heard);
+  };
+
   // Draw only when something has changed. The moving waves change every frame; a still picture costs nothing while it is left alone.
   let last = performance.now();
   /** Whether the frame before this one was drawn: only then is the time since it the time a frame takes. */
@@ -712,6 +752,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
     if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
     checkFinished();
+    hearFrame();
     // Behind the title and results cards the camera circles the island by itself.
     if (!still && mode === 'orbit' && (screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites') && !dragging) {
       orbit = { ...orbit, angle: orbit.angle + config.camera.orbit.turn * seconds };
@@ -1168,6 +1209,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
     else if (key === 't') panel.toggle();
+    else if (key === 'm') {
+      sound.setMuted(!sound.muted());
+      showSound();
+    }
     else if (key === 'q') setQuality(quality === 'high' ? 'low' : 'high');
     // The address already holds the seed being shown, so the lab opens on it.
     else if (key === 'l') window.location.assign(switchAddress(window.location.href, 'lab'));
@@ -1509,6 +1554,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       shown: () => ghostShown && { position: { ...ghostShown.position }, rotation: { ...ghostShown.rotation } },
       driver: () => ghost?.driver ?? null,
       visible: () => ghostVisible,
+    },
+    sound: {
+      status: () => sound.status(),
     },
   };
 }

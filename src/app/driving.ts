@@ -33,6 +33,8 @@ export interface Driving {
   snap(): void;
   /** The car as it is drawn now: between the last two steps' states. Null before the first frame. */
   shown(): CarState | null;
+  /** The simulation's state after its latest step, as it is (the sound reads it, M6.4b). Null without a simulation. */
+  latest(): CarState | null;
   /**
    * The moment drawn, in steps: the step count of the state shown, or part way between the last two when the car is
    * drawn between them. A ghost is read at this moment (M5.3), so it moves with the car by step, never by the clock.
@@ -120,6 +122,7 @@ export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>): Driving 
       snapNext = true;
     },
     shown: () => shown,
+    latest: () => after,
     moment: () => moment,
     view: () => view,
   };

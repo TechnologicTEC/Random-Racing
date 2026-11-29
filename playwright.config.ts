@@ -22,9 +22,11 @@ export default defineConfig({
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: true,
   },
+  // The car's sound (M6.4b) starts on the first key in a test: Playwright's Chromium is muted already, and Firefox is
+  // turned down to nothing, so a run of the suite is silent. Tests read what the sound is set to, never what is heard.
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, grepInvert: /@budget/ },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, grepInvert: /@budget/ },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], launchOptions: { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } }, grepInvert: /@budget/ },
     // Timings against the brief's budgets run on their own once everything else has finished: while four
     // browsers draw islands in software at once, every core is busy and a world takes three or four times as long.
     // The two run one after the other too: side by side, Chromium's world took 3.2 to 4.3 s instead of 1.1 to 2.2 s.

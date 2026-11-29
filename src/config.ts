@@ -2021,12 +2021,15 @@ export interface GhostConfig {
  * Tane judges them by ear.
  */
 export interface SoundConfig {
+  /** The volume of everything, before the player's own (M6.6). */
+  master: number;
   /**
    * The engine: two tones, the second `second` times the first. Its pitch runs from `low` at rest to `high` at top speed,
    * and the throttle lifts it `rev` of the way that is left, so it revs on the start line. Its gain is `idle`, plus
-   * `throttle` at full throttle, plus `speed` at top speed.
+   * `throttle` at full throttle, plus `speed` at top speed. Both tones go through a low-pass filter at `filter` hertz,
+   * which takes the edge off them (M6.4b).
    */
-  engine: { low: number; high: number; second: number; rev: number; idle: number; throttle: number; speed: number };
+  engine: { low: number; high: number; second: number; rev: number; idle: number; throttle: number; speed: number; filter: number };
   /**
    * The tyres' screech in a slide: filtered noise, silent below `least` m/s and full from `full`; its gain and its
    * filter for a slide before its first tier and at tiers 1, 2 and 3.
@@ -2039,11 +2042,15 @@ export interface SoundConfig {
   boost: { length: number; from: number; to: number; attack: number; tiers: [number, number, number] };
   /**
    * The thud of a hit: at `gain` for a hit at `full` m/s or more, less for a slower one, none below `least`; a touch
-   * within `again` seconds of the last is the same hit, so scraping along a wall thuds once.
+   * within `again` seconds of the last is the same hit, so scraping along a wall thuds once. It is a low tone falling
+   * from `pitch` to `drop` hertz and dying away over `length` seconds (M6.4b).
    */
-  thud: { gain: number; full: number; least: number; again: number };
-  /** The rumble of a wooden deck (Tane, 2026-11-26): one knock per plank, at `gain` from `full` m/s. */
-  rumble: { gain: number; full: number };
+  thud: { gain: number; full: number; least: number; again: number; pitch: number; drop: number; length: number };
+  /**
+   * The rumble of a wooden deck (Tane, 2026-11-26): one knock per plank, at `gain` from `full` m/s; noise through a
+   * low-pass filter at `filter` hertz (M6.4b).
+   */
+  rumble: { gain: number; full: number; filter: number };
 }
 
 export interface GameConfig {
@@ -2774,12 +2781,13 @@ export const config: GameConfig = {
   },
   // M6.4a: starting values, for Tane's ear at check-in 2.
   sound: {
+    master: 0.5,
     // About G1 to F3: a small engine, a fifth between its two tones.
-    engine: { low: 48, high: 170, second: 1.5, rev: 0.25, idle: 0.18, throttle: 0.22, speed: 0.1 },
+    engine: { low: 48, high: 170, second: 1.5, rev: 0.25, idle: 0.18, throttle: 0.22, speed: 0.1, filter: 1400 },
     screech: { least: 8, full: 30, tiers: [0.16, 0.24, 0.32, 0.4], filter: [900, 1150, 1400, 1700] },
     boost: { length: 0.7, from: 250, to: 2600, attack: 0.1, tiers: [0.3, 0.4, 0.5] },
     // The same half second as a new hit in the car's own sums (`car.bump.again`).
-    thud: { gain: 0.9, full: 25, least: 3, again: 0.5 },
-    rumble: { gain: 0.3, full: 25 },
+    thud: { gain: 0.9, full: 25, least: 3, again: 0.5, pitch: 75, drop: 35, length: 0.25 },
+    rumble: { gain: 0.3, full: 25, filter: 220 },
   },
 };

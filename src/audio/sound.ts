@@ -99,6 +99,50 @@ export interface Heard {
   thud: number;
 }
 
+/** What the page sets its sounds to in a frame (M6.4b): the volume of everything, and what plays on. */
+export interface SoundTargets {
+  master: number;
+  engine: Heard['engine'];
+  screech: Heard['screech'];
+  rumble: Heard['rumble'];
+}
+
+const SILENT_ENGINE = { pitch: 0, second: 0, gain: 0 };
+
+/**
+ * What to set the sounds to: what is heard, at the configured volume, or the car silenced when it is not heard
+ * (`null`: paused, a menu, another camera), and everything at nothing when muted. A silenced sound keeps its pitch
+ * (`was`, the last targets), so it fades out on the note it had rather than sliding to another.
+ */
+export function soundTargets(heard: Heard | null, muted: boolean, cfg: SoundConfig, was: SoundTargets | null = null): SoundTargets {
+  const master = muted ? 0 : cfg.master;
+  if (heard) return { master, engine: heard.engine, screech: heard.screech, rumble: heard.rumble };
+  const engine = was?.engine ?? SILENT_ENGINE;
+  return {
+    master,
+    engine: { ...engine, gain: 0 },
+    screech: { filter: was?.screech.filter ?? cfg.screech.filter[0], gain: 0 },
+    rumble: { rate: was?.rumble.rate ?? 0, gain: 0 },
+  };
+}
+
+/**
+ * White noise for the screech, the rumble and the whoosh, made in code (no sound files: the brief's pillar 4), the same
+ * every time: a small generator of its own, not `Math.random`.
+ */
+export function noiseSamples(count: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(count);
+  let state = 0x2545f491;
+  for (let i = 0; i < count; i++) {
+    // xorshift32
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    out[i] = (state >>> 0) / 2147483647.5 - 1;
+  }
+  return out;
+}
+
 /**
  * Everything heard from the car as it is now, and what to remember for the next frame.
  *

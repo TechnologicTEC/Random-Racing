@@ -358,7 +358,8 @@ describe('choosing a crossing (chooseCrossing, M6.1d-1)', () => {
     for (const c of crossings) keepsClearOfOtherRoad(c, input, `${c.kind} at ${c.sample}`);
   });
 
-  it('measures a path against other stretches of road, never against the road climbing away from its own bridge', () => {
+  // About 8 s on its own; up to 23 s with the whole suite running (M6.4b's run), over the 20 s default.
+  it('measures a path against other stretches of road, never against the road climbing away from its own bridge', { timeout: 60_000 }, () => {
     const input = synth({ road: 18, vee: true });
     const crossings = crossingsOf(input);
     expect(crossings).toHaveLength(SEEDS.length);
