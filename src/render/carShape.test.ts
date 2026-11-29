@@ -9,7 +9,7 @@ import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
 import { ghostPose, kartBody, kartPose, kartWheel } from './carShape';
 import { KART } from './palette';
-import { dustSprites } from './trailEffects';
+import { dustSprites, smokeSprites } from './trailEffects';
 
 const car = config.car;
 const look = config.render.car;
@@ -152,17 +152,25 @@ describe('kartPose', () => {
     expect(pose.squash).toBe(1);
   });
 
-  it('throws sparks from where the rear tyres meet the road while sliding from the first tier, and smoke from the start of the slide', () => {
+  it('throws sparks from where the rear tyres meet the road while sliding from the first tier; the smoke only from the steps left behind (M6.5b)', () => {
     const slide = { ...resting.drift, phase: 'slide' as const, dir: 1 as const, tier: 2 as const, angle: car.drift.angle };
     const pose = kartPose({ ...resting, drift: slide }, config);
     const rear = [pose.wheels[2]!, pose.wheels[3]!];
+    const { speed, life, gravity, patch } = look.sparks;
+    const furthest = speed[1] * life + 0.5 * gravity * life ** 2 + Math.hypot(...patch);
     const streaks = pose.sprites.filter((s) => s.kind === 'streak');
     expect(streaks.length).toBeGreaterThan(0);
     for (const s of streaks) {
-      const near = rear.some((wheel) => Math.hypot(s.at.x - wheel.at.x, s.at.y - (wheel.at.y - look.wheelRadius), s.at.z - wheel.at.z) <= look.sparks.reach[1] + 1e-9);
+      const near = rear.some((wheel) => Math.hypot(s.at.x - wheel.at.x, s.at.y - (wheel.at.y - look.wheelRadius), s.at.z - wheel.at.z) <= furthest + 1e-9);
       expect(near).toBe(true);
     }
-    expect(kartPose({ ...resting, drift: { ...slide, tier: 0 } }, config).sprites.some((s) => s.kind === 'smoke')).toBe(true);
+    // No smoke without the steps behind the car; from half a second of sliding on the road, the puffs it left.
+    const sliding = { ...resting, drift: { ...slide, tier: 0 as const }, wheels: resting.wheels.map((wheel) => ({ ...wheel, surface: 'road' as const })) };
+    expect(kartPose(sliding, config).sprites.some((s) => s.kind === 'smoke')).toBe(false);
+    const states: CarState[] = Array.from({ length: 30 }, (_, k) => ({ ...sliding, step: resting.step - 29 + k }));
+    const puffs = kartPose(states.at(-1)!, config, states).sprites.filter((s) => s.kind === 'smoke');
+    expect(puffs.length).toBeGreaterThan(4);
+    expect(puffs).toHaveLength(smokeSprites(states, states.at(-1)!.step, look, car.wheels.radius, config.sim.stepsPerSecond).length);
   });
 
   it('leans the body out of the corner while sliding and turns the front wheels against it, the rear wheels straight', () => {

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import type { DriftView, WheelState } from '../sim/car/car';
 import type { Surface } from '../sim/car/surface';
-import { DUST, toLinear } from './palette';
-import { dustSprites, type TrailCar } from './trailEffects';
+import { DUST, SMOKE, toLinear } from './palette';
+import { dustSprites, smokeSprites, type TrailCar } from './trailEffects';
 
 const look = config.render.car;
 const perSecond = config.sim.stepsPerSecond;
@@ -138,5 +138,104 @@ describe('the dust off the road (M6.5a)', () => {
 
   it('none from an empty trail', () => {
     expect(dust([] as TrailCar[], 0)).toEqual([]);
+  });
+});
+
+/** A second of the car's steps ending at step 600, sliding until `ended` seconds before the end and not after. */
+function slideEnded(speed: number, ended: number): TrailCar[] {
+  const last = 600 - Math.round(ended * perSecond);
+  return Array.from({ length: perSecond }, (_, k) => {
+    const step = 600 - perSecond + 1 + k;
+    return carAt(step, speed, 'road', 'road', step <= last ? SLIDING : NOTHING);
+  });
+}
+
+describe('the tyre smoke, left in the world (M6.5b)', () => {
+  const smoke = (list: TrailCar[], moment = list.at(-1)!.step) => smokeSprites(list, moment, look, ball, perSecond);
+
+  it('rises only from a sliding car: none from a car driving straight, or from a wheel in the air', () => {
+    expect(smoke(trail(20, 'road', 'road'))).toEqual([]);
+    expect(smoke(trail(20, null, null, SLIDING))).toEqual([]);
+  });
+
+  it('rises only from a rear wheel on the road or a kerb: off it the wheel throws dust instead', () => {
+    for (const surface of ['grass', 'sand', 'rock', 'snow'] as const) expect(smoke(trail(20, surface, surface, SLIDING)), surface).toEqual([]);
+    for (const surface of ['road', 'kerb'] as const) expect(smoke(trail(20, surface, surface, SLIDING)).length, surface).toBeGreaterThan(10);
+    const left = smoke(trail(20, 'kerb', 'grass', SLIDING));
+    expect(left.length).toBeGreaterThan(0);
+    for (const sprite of left) expect(sprite.at.x).toBeLessThan(0);
+    const right = smoke(trail(20, 'sand', 'road', SLIDING));
+    expect(right.length).toBeGreaterThan(0);
+    for (const sprite of right) expect(sprite.at.x).toBeGreaterThan(0);
+  });
+
+  it('is pale see-through puffs in the smoke colour', () => {
+    const colour = SMOKE.map(toLinear);
+    for (const sprite of smoke(trail(20, 'road', 'road', SLIDING))) {
+      expect(sprite.kind).toBe('smoke');
+      expect(sprite.colour).toEqual(colour);
+      expect(sprite.axis).toEqual({ x: 0, y: 0, z: 0 });
+      expect(sprite.alpha).toBeGreaterThanOrEqual(0);
+      expect(sprite.alpha).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is fuller and lives longer than the smoke drawn with the car until M6.5a (half a second, 0.7 m, 0.35 opaque)', () => {
+    expect(look.smoke.life).toBeGreaterThan(0.5);
+    expect(look.smoke.size[1]).toBeGreaterThan(0.7);
+    expect(look.smoke.alpha).toBeGreaterThan(0.35);
+  });
+
+  it("stays where it was made: each puff moves on only by a share of the car's speed then, so the car leaves it behind", () => {
+    const { every, carry } = look.smoke;
+    expect(carry).toBeLessThan(0.5);
+    const list = smoke(trail(20, 'road', 'road', SLIDING));
+    const births = Array.from({ length: perSecond }, (_, k) => 600 - perSecond + 1 + k).filter((step) => step % every === 0);
+    for (const sprite of list) {
+      const born = births.find((step) => {
+        const wheelZ = -20 * (step / perSecond) + 0.8;
+        return Math.abs(sprite.at.z - (wheelZ - 20 * carry * ((600 - step) / perSecond))) < 1e-9;
+      });
+      expect(born, `a puff at z ${sprite.at.z}`).toBeDefined();
+    }
+  });
+
+  it('newest at the wheel, low and small; older puffs further behind, higher and larger, fading in and then out; none older than its life', () => {
+    const list = smoke(trail(20, 'road', 'grass', SLIDING));
+    const lifeSteps = Math.round(look.smoke.life * perSecond);
+    expect(list.length).toBeLessThanOrEqual(Math.ceil(lifeSteps / look.smoke.every));
+    const newest = list.at(-1)!;
+    const oldest = list[0]!;
+    const wheelZ = -20 * (600 / perSecond) + 0.8;
+    expect(Math.abs(newest.at.z - wheelZ)).toBeLessThan(0.5);
+    expect(oldest.at.z).toBeGreaterThan(newest.at.z);
+    expect(oldest.at.y).toBeGreaterThan(newest.at.y);
+    expect(oldest.width).toBeGreaterThan(newest.width);
+    const strongest = list.reduce((best, sprite) => (sprite.alpha > best.alpha ? sprite : best));
+    expect(strongest.alpha).toBeGreaterThan(newest.alpha);
+    expect(strongest.alpha).toBeGreaterThan(oldest.alpha);
+    expect(strongest.alpha).toBeLessThanOrEqual(look.smoke.alpha + 1e-9);
+  });
+
+  it('hangs in the air after the slide ends, until its life is over', () => {
+    const { life } = look.smoke;
+    const after = smoke(slideEnded(20, life * 0.5));
+    expect(after.length).toBeGreaterThan(3);
+    // Nothing new at the wheel since the slide ended: the newest puff is behind it.
+    const wheelZ = -20 * (600 / perSecond) + 0.8;
+    for (const sprite of after) expect(sprite.at.z).toBeGreaterThan(wheelZ + 1);
+    expect(smoke(slideEnded(20, life + 2 / perSecond))).toEqual([]);
+  });
+
+  it('between steps, drawn at the moment shown: a puff born after it is not drawn yet', () => {
+    const list = trail(20, 'road', 'road', SLIDING);
+    const wheelZ = -20 * (600 / perSecond) + 0.8;
+    const born600 = (sprites: ReturnType<typeof smoke>) => sprites.filter((sprite) => Math.abs(sprite.at.z - wheelZ) < 1e-9);
+    expect(born600(smoke(list))).toHaveLength(2);
+    expect(born600(smoke(list, 599.5))).toHaveLength(0);
+  });
+
+  it('none from an empty trail', () => {
+    expect(smoke([] as TrailCar[], 0)).toEqual([]);
   });
 });

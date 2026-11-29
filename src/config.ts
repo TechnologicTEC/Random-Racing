@@ -1367,18 +1367,23 @@ export interface KartViewConfig {
   /** How far the front wheels are drawn turned with the stick right over. Drawn only: the steering itself is `car.steer`. */
   steerAngle: number;
   /**
-   * The sparks sprayed back, out and up from both rear wheels while sliding from the first tier (6h-5, sprites and
-   * bloom): for the three tiers, `perStep` new ones a wheel each step, flying at most `reach` metres, fanned out by
-   * `spread` (how far sideways, as a share). Each lives `life` seconds, a streak `length` long and `width` wide (both
-   * halves) stretched along its flight, with a bright head `head` across (half), white-hot as it leaves the tyre and
-   * cooling into the tier's colour. The glowing effects are drawn `glow` times brighter than the screen can show, so
-   * the bloom has something to spread (`render.bloom`).
+   * The sparks thrown back, out and up from both rear wheels while sliding from the first tier (6h-5, sprites and
+   * bloom; arcs, M6.5b): for the three tiers, `perStep` new ones a wheel each step, launched at up to `speed` metres a
+   * second (from 0.7 of it), fanned out by `spread` (how far sideways, as a share), and falling at `gravity` metres a
+   * second each second, so each flies an arc; one that falls back to the road is gone. Each starts from its own place
+   * on the tyre's patch on the road, up to `patch` metres out from its middle and before or behind it (half sizes). They leave the tyre at the car's
+   * own speed, so they are worked out in the car's own directions. Each lives `life` seconds, a streak `length` long
+   * and `width` wide (both halves) along the way it flies, with a bright head `head` across (half), white-hot as it
+   * leaves the tyre and cooling into the tier's colour. The glowing effects are drawn `glow` times brighter than the
+   * screen can show, so the bloom has something to spread (`render.bloom`).
    */
   sparks: {
     perStep: readonly [number, number, number];
     life: number;
-    reach: readonly [number, number, number];
+    speed: readonly [number, number, number];
     spread: readonly [number, number, number];
+    gravity: number;
+    patch: readonly [number, number];
     length: number;
     width: number;
     head: number;
@@ -1387,11 +1392,12 @@ export interface KartViewConfig {
   /** On letting go of a slide with a tier: a ring of `count` stars in the tier's colour, `size` across (half), spreading out to `reach` metres and fading over `life` seconds. */
   burst: { life: number; count: number; reach: number; size: number };
   /**
-   * Tyre smoke while sliding: a puff from each rear wheel every `every` steps, living `life` seconds, growing from
-   * `size[0]` to `size[1]` (half sizes) and rising `rise` metres as it fades from `alpha`. A puff is left behind at
-   * `drag` of the car's speed, so the smoke trails a few metres, not the whole way back to the camera.
+   * Tyre smoke (M6.5b): a puff from each rear wheel on the road or a kerb every `every` steps of a slide, left where it
+   * was made (moving on at `carry` of the car's speed then), living `life` seconds, growing from `size[0]` to `size[1]`
+   * (half sizes), rising `rise` metres and drifting out to the wheel's side by up to `spread` metres; it fades in to
+   * `alpha` over the first `fadeIn` of its life, then out.
    */
-  smoke: { every: number; life: number; size: readonly [number, number]; rise: number; alpha: number; drag: number };
+  smoke: { every: number; life: number; size: readonly [number, number]; rise: number; spread: number; alpha: number; fadeIn: number; carry: number };
   /**
    * Dust off the road (M6.5a): a puff from each rear wheel on grass, sand, rock or snow every `every` steps, left where
    * it was kicked up (moving on at `carry` of the car's speed then), living `life` seconds, growing from `size[0]` to
@@ -2713,11 +2719,13 @@ export const config: GameConfig = {
       wheelRadius: 0.28,
       wheelWidth: 0.24,
       steerAngle: 0.35,
-      // 6h-5 (Tane: sprites and bloom): a trickle of 15 a wheel at the first tier, a spray of 45 at the third. Twice as
-      // bright as the screen shows for the bloom: at 3 the many sparks where they are born summed to a white glow.
-      sparks: { perStep: [1, 2, 3], life: 0.25, reach: [0.6, 0.85, 1.1], spread: [0.35, 0.6, 0.9], length: 0.14, width: 0.03, head: 0.05, glow: 2 },
+      // 6h-5 (Tane: sprites and bloom): a trickle at the first tier, a spray at the third. Twice as bright as the screen
+      // shows for the bloom: at 3 the many sparks where they are born summed to a white glow. M6.5b: starting values
+      // for arcs that read from the chase camera, for Tane on pictures.
+      sparks: { perStep: [1, 2, 3], life: 0.4, speed: [3, 4, 5], spread: [0.35, 0.6, 0.9], gravity: 12, patch: [0.1, 0.15], length: 0.18, width: 0.025, head: 0.07, glow: 2 },
       burst: { life: 0.2, count: 14, reach: 1.8, size: 0.22 },
-      smoke: { every: 2, life: 0.5, size: [0.2, 0.7], rise: 0.5, alpha: 0.35, drag: 0.15 },
+      // M6.5b: starting values, for Tane on pictures.
+      smoke: { every: 2, life: 1, size: [0.4, 1.4], rise: 0.9, spread: 0.8, alpha: 0.55, fadeIn: 0.05, carry: 0.45 },
       // M6.5a: starting values, for Tane on pictures.
       dust: {
         every: 2,

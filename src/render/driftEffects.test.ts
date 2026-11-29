@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import type { DriftView } from '../sim/car/car';
-import { driftSprites, flameLength, hopLift, hopSquash, leanAngle, speedLines, type EffectInput, type Sprite } from './driftEffects';
+import { driftSprites, flameLength, hopLift, hopSquash, leanAngle, sparkFlight, speedLines, type EffectInput, type Sprite } from './driftEffects';
 import { FLAME, SMOKE, SPARK, SPARK_HOT, toLinear } from './palette';
 
 const look = config.render.car;
@@ -15,8 +15,9 @@ const WHEELS = [
 ] as const;
 const NOTHING: DriftView = { phase: 'none', dir: 0, tier: 0, angle: 0, hop: 0, boostLeft: 0, boostTier: 0, ended: null, ends: 0 };
 const sliding = (tier: 0 | 1 | 2 | 3): DriftView => ({ ...NOTHING, phase: 'slide', dir: 1, tier, angle: config.car.drift.angle });
-/** Going forwards at 30 m/s: the car's front is -z. */
-const input = (drift: DriftView, step = 500): EffectInput => ({ drift, step, rear: WHEELS, surfaces: ['road', 'road'], motion: { x: 0, y: 0, z: -30 } });
+/** On flat ground: the car's front is -z, its roof +y. */
+const DOWN = { x: 0, y: -1, z: 0 };
+const input = (drift: DriftView, step = 500): EffectInput => ({ drift, step, rear: WHEELS, down: DOWN });
 const sprites = (drift: DriftView, step = 500): Sprite[] => driftSprites(input(drift, step), look, boosts, perSecond);
 const ofKind = (list: Sprite[], kind: Sprite['kind']): Sprite[] => list.filter((sprite) => sprite.kind === kind);
 const linear = (rgb: readonly number[]): number[] => rgb.map(toLinear);
@@ -29,6 +30,10 @@ const between = (colour: readonly number[], from: readonly number[], to: readonl
 const released = (tier: 1 | 2 | 3, age: number): DriftView => ({ ...NOTHING, boostTier: tier, boostLeft: boosts[tier - 1] - age });
 
 describe('the sparks', () => {
+  /** The furthest a spark of a tier can fly from its wheel in its life. */
+  const furthest = (tier: 1 | 2 | 3) => look.sparks.speed[tier - 1] * look.sparks.life + 0.5 * look.sparks.gravity * look.sparks.life ** 2 + Math.hypot(...look.sparks.patch);
+  const wheelOf = (s: Sprite) => (s.at.x < 0 ? WHEELS[0] : WHEELS[1]);
+
   it('fly from neither wheel below the first tier, or with no slide', () => {
     expect(ofKind(sprites(sliding(0)), 'streak')).toHaveLength(0);
     expect(ofKind(sprites(NOTHING), 'streak')).toHaveLength(0);
@@ -39,40 +44,89 @@ describe('the sparks', () => {
     expect(counts[0]).toBeGreaterThan(0);
     expect(counts[1]).toBeGreaterThan(counts[0]!);
     expect(counts[2]).toBeGreaterThan(counts[1]!);
-    // Every streak has a bright head, and as many soft glows round them.
+    // Every streak has a bright head.
     for (const tier of [1, 2, 3] as const) {
       const all = sprites(sliding(tier));
       expect(ofKind(all, 'star')).toHaveLength(ofKind(all, 'streak').length);
     }
   });
 
-  it("each streak lies along its flight, out to the wheel's own side, above the road, within the tier's reach", () => {
+  it('are launched back, out to their own side and up, and fall under gravity: an arc', () => {
+    const { gravity, life } = look.sparks;
+    const dt = 1 / perSecond;
+    for (const tier of [1, 2, 3] as const) {
+      for (let id = 0; id < 24; id++) {
+        for (const side of [-1, 1] as const) {
+          const born = 400 + id;
+          const start = sparkFlight(born, id, side, 0, tier, DOWN, look);
+          expect(start.at).toEqual({ x: 0, y: 0, z: 0 });
+          expect(start.along.z, 'back').toBeGreaterThan(0);
+          expect(Math.sign(start.along.x), 'out').toBe(side);
+          expect(start.along.y, 'up').toBeGreaterThan(0);
+          // Gravity only: the same fall every step, along the way down.
+          for (const t of [0.1, 0.2, 0.3]) {
+            const [a, b, c] = [t - dt, t, t + dt].map((s) => sparkFlight(born, id, side, s, tier, DOWN, look).at);
+            expect((a!.y - 2 * b!.y + c!.y) / (dt * dt)).toBeCloseTo(-gravity, 6);
+            expect((a!.x - 2 * b!.x + c!.x) / (dt * dt)).toBeCloseTo(0, 6);
+            expect((a!.z - 2 * b!.z + c!.z) / (dt * dt)).toBeCloseTo(0, 6);
+            // Each is drawn along the way it flies at that moment.
+            const way = { x: c!.x - a!.x, y: c!.y - a!.y, z: c!.z - a!.z };
+            const size = Math.hypot(way.x, way.y, way.z);
+            const along = sparkFlight(born, id, side, t, tier, DOWN, look).along;
+            expect((along.x * way.x + along.y * way.y + along.z * way.z) / size).toBeGreaterThan(0.9999);
+          }
+        }
+      }
+      // Most turn over within their life: up at first, falling by the end.
+      let over = 0;
+      for (let id = 0; id < 24; id++) if (sparkFlight(400 + id, id, 1, life * 0.95, tier, DOWN, look).along.y < 0) over++;
+      expect(over, `tier ${tier}`).toBeGreaterThan(12);
+    }
+  });
+
+  it("fall the world's way down when the car is tilted", () => {
+    const down = { x: Math.sin(0.3), y: -Math.cos(0.3), z: 0 };
+    const dt = 1 / perSecond;
+    const [a, b, c] = [0.2 - dt, 0.2, 0.2 + dt].map((s) => sparkFlight(450, 3, 1, s, 2, down, look).at);
+    const g = { x: (a!.x - 2 * b!.x + c!.x) / (dt * dt), y: (a!.y - 2 * b!.y + c!.y) / (dt * dt), z: (a!.z - 2 * b!.z + c!.z) / (dt * dt) };
+    expect(g.x).toBeCloseTo(down.x * look.sparks.gravity, 6);
+    expect(g.y).toBeCloseTo(down.y * look.sparks.gravity, 6);
+    expect(g.z).toBeCloseTo(0, 6);
+  });
+
+  it("each streak is out to its wheel's own side, above the road and within its flight's reach; none once fallen back to the road", () => {
     for (const tier of [1, 2, 3] as const) {
       for (let step = 500; step < 530; step++) {
         const streaks = ofKind(sprites(sliding(tier), step), 'streak');
         for (const s of streaks) {
-          const wheel = s.at.x < 0 ? WHEELS[0] : WHEELS[1];
+          const wheel = wheelOf(s);
           const away = { x: s.at.x - wheel.x, y: s.at.y - wheel.y, z: s.at.z - wheel.z };
-          expect(Math.hypot(away.x, away.y, away.z)).toBeLessThanOrEqual(look.sparks.reach[tier - 1] + 1e-9);
+          expect(Math.hypot(away.x, away.y, away.z)).toBeLessThanOrEqual(furthest(tier) + 1e-9);
           expect(s.at.y).toBeGreaterThanOrEqual(wheel.y - 1e-9);
           expect(Math.sign(away.x)).toBe(Math.sign(wheel.x));
-          // Stretched along the way it flies: out from the wheel.
-          const along = (s.axis.x * away.x + s.axis.y * away.y + s.axis.z * away.z) / Math.hypot(away.x, away.y, away.z);
-          expect(along).toBeGreaterThan(0.99);
           expect(s.length).toBeGreaterThan(s.width);
         }
       }
     }
+    // Some are on their way down at any moment, so the spray reads as arcs.
+    const streaks = ofKind(sprites(sliding(3)), 'streak');
+    expect(streaks.filter((s) => s.axis.y < 0).length).toBeGreaterThan(streaks.length / 5);
+    expect(streaks.filter((s) => s.axis.y > 0).length).toBeGreaterThan(streaks.length / 5);
   });
 
-  it("start white-hot and are in the tier's own colour from a third of their flight, bright enough to glow", () => {
+  it("start white-hot and are in the tier's own colour from a fifth of their flight, bright enough to glow", () => {
+    // From the patch's middle, so the distance from the wheel is the flight's alone.
+    const onePoint = { ...look, sparks: { ...look.sparks, patch: [0, 0] as const } };
     for (const tier of [1, 2, 3] as const) {
-      const streaks = ofKind(sprites(sliding(tier)), 'streak');
+      const streaks = ofKind(driftSprites(input(sliding(tier)), onePoint, boosts, perSecond), 'streak');
       const hot = linear(SPARK_HOT);
       const cold = linear(SPARK[tier - 1]!);
-      const reach = look.sparks.reach[tier - 1];
-      const near = (s: Sprite) => Math.hypot(s.at.x - (s.at.x < 0 ? WHEELS[0] : WHEELS[1]).x, s.at.y - WHEELS[0].y, s.at.z - WHEELS[0].z) / reach;
-      const young = streaks.filter((s) => near(s) < 0.08);
+      const near = (s: Sprite) => {
+        const wheel = wheelOf(s);
+        // As a share of how far its fastest spark would fly in its life without falling.
+        return Math.hypot(s.at.x - wheel.x, s.at.y - wheel.y, s.at.z - wheel.z) / (look.sparks.speed[tier - 1] * look.sparks.life);
+      };
+      const young = streaks.filter((s) => near(s) < 0.04);
       const old = streaks.filter((s) => near(s) > 0.5);
       expect(young.length).toBeGreaterThan(0);
       expect(old.length).toBeGreaterThan(0);
@@ -84,14 +138,23 @@ describe('the sparks', () => {
     }
   });
 
+  it('are big enough to read from the chase camera: heads nine pixels across and streaks two dozen long on a 720-pixel picture', () => {
+    const { back, height, fieldOfView } = config.camera.chase;
+    const away = Math.hypot(back - WHEELS[1].z, height - WHEELS[1].y);
+    const pixelsPerMetre = 720 / (2 * away * Math.tan((fieldOfView * Math.PI) / 360));
+    const all = sprites(sliding(3));
+    const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+    expect(2 * middle(ofKind(all, 'star').map((s) => s.width)) * pixelsPerMetre).toBeGreaterThanOrEqual(9);
+    expect(2 * middle(ofKind(all, 'streak').map((s) => s.length)) * pixelsPerMetre).toBeGreaterThanOrEqual(24);
+  });
+
   it('are the same for the same step, and move on with the steps, so a still picture repeats', () => {
     expect(sprites(sliding(2), 777)).toEqual(sprites(sliding(2), 777));
     expect(sprites(sliding(2), 778)).not.toEqual(sprites(sliding(2), 777));
   });
 
-  it("live a quarter of a second: one born on a step is gone 15 steps later", () => {
+  it('each lives its life and no longer: one born on a step is gone that many steps later', () => {
     const life = Math.round(look.sparks.life * perSecond);
-    expect(life).toBe(15);
     const newest = ofKind(sprites(sliding(1), 500), 'streak').slice(-1);
     const later = ofKind(sprites(sliding(1), 500 + life), 'streak');
     for (const spark of newest) expect(later).not.toContainEqual(spark);
@@ -120,37 +183,8 @@ describe('the burst on letting go', () => {
 });
 
 describe('the tyre smoke', () => {
-  it('rises from both rear wheels while sliding, from the start of the slide, and not otherwise', () => {
-    expect(ofKind(sprites(NOTHING), 'smoke')).toHaveLength(0);
-    const puffs = ofKind(sprites(sliding(0)), 'smoke');
-    expect(puffs.length).toBeGreaterThan(4);
-    expect(puffs.some((s) => s.at.x < 0)).toBe(true);
-    expect(puffs.some((s) => s.at.x > 0)).toBe(true);
-  });
-
-  it('rises only where a rear wheel is on the road or a kerb: off it the wheel throws dust instead (M6.5a)', () => {
-    const on = (left: EffectInput['surfaces'][0], right: EffectInput['surfaces'][1]): Sprite[] =>
-      ofKind(driftSprites({ ...input(sliding(1)), surfaces: [left, right] }, look, boosts, perSecond), 'smoke');
-    expect(on('grass', 'sand')).toHaveLength(0);
-    expect(on(null, null)).toHaveLength(0);
-    const leftOnly = on('kerb', 'grass');
-    expect(leftOnly.length).toBeGreaterThan(2);
-    for (const s of leftOnly) expect(s.at.x).toBeLessThan(0);
-    // The sparks fly on any ground: they say the tier.
-    expect(ofKind(driftSprites({ ...input(sliding(1)), surfaces: ['grass', 'grass'] }, look, boosts, perSecond), 'streak').length).toBeGreaterThan(0);
-  });
-
-  it('is left behind the car, grows and fades as it ages, in the smoke colour', () => {
-    const puffs = ofKind(sprites(sliding(1)), 'smoke');
-    for (const s of puffs) {
-      expect(s.at.z).toBeGreaterThanOrEqual(WHEELS[0].z - 1e-9);
-      expect(s.colour.map((c) => Number(c.toFixed(6)))).toEqual(linear(SMOKE).map((c) => Number(c.toFixed(6))));
-      expect(s.alpha).toBeLessThanOrEqual(look.smoke.alpha + 1e-9);
-    }
-    // The furthest behind is the oldest: biggest and faintest.
-    const sorted = [...puffs].sort((a, b) => a.at.z - b.at.z);
-    expect(sorted.at(-1)!.width).toBeGreaterThan(sorted[0]!.width);
-    expect(sorted.at(-1)!.alpha).toBeLessThan(sorted[0]!.alpha);
+  it('is not drawn with the car: it is left in the world behind it (`smokeSprites`, M6.5b)', () => {
+    for (const tier of [0, 1, 2, 3] as const) expect(ofKind(sprites(sliding(tier)), 'smoke')).toHaveLength(0);
   });
 });
 
