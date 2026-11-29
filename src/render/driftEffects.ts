@@ -240,6 +240,26 @@ export interface SpeedLine {
 }
 
 /**
+ * The corners of a speed line drawn as a thin wedge (M6.5d), as x and y from -1 to 1: `width[0]` across at its inner
+ * end and `width[1]` at its outer, in pixels of a 720-pixel-high picture (so the same share of any picture's height),
+ * for a picture `aspect` times as wide as it is high. Two triangles, six corners: inner left, inner right, outer right;
+ * inner left, outer right, outer left.
+ */
+export function speedLineWedge(line: SpeedLine, width: readonly [number, number], aspect: number): number[] {
+  // In pixels of a 720-pixel-high picture, x runs 360 times the aspect either side of the middle and y 360.
+  const wide = 360 * aspect;
+  const run = { x: (line.to[0] - line.from[0]) * wide, y: (line.to[1] - line.from[1]) * 360 };
+  const size = Math.hypot(run.x, run.y) || 1;
+  const across = { x: -run.y / size, y: run.x / size };
+  const end = (p: readonly [number, number], w: number, sign: number): [number, number] => [p[0] + (sign * across.x * w) / 2 / wide, p[1] + (sign * across.y * w) / 2 / 360];
+  const a = end(line.from, width[0], 1);
+  const b = end(line.from, width[0], -1);
+  const c = end(line.to, width[1], -1);
+  const d = end(line.to, width[1], 1);
+  return [...a, ...b, ...c, ...a, ...c, ...d];
+}
+
+/**
  * Thin streaks running out towards the picture's edges while a boost runs.
  * Each lives `life` seconds, starting at its own step in the cycle, on a line
  * out from the middle chosen by its birth step; it is never drawn nearer the

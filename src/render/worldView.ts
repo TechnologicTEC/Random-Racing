@@ -224,7 +224,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   scene.add(ghost.object);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5).
   const bloom = createBloom(renderer, cfg.bloom);
-  const speedLinesView = createSpeedLinesView();
+  const speedLinesView = createSpeedLinesView(cfg.car);
   const smokeLight = new THREE.Color();
   const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin, cfg.clouds.sunsetWarm);
   scene.add(clouds.object);

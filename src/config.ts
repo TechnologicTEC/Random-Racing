@@ -1443,9 +1443,10 @@ export interface KartViewConfig {
   /**
    * Thin pale streaks near the picture's edges while a boost runs: `count` of them, each living `life` seconds as it
    * runs outwards, `length` long (a share of the half picture, least and most), never inside `inner` of the way from
-   * the middle to the edge, at most `alpha` opaque.
+   * the middle to the edge, at most `alpha` opaque. Each is a thin wedge (M6.5d: a line was one pixel wide on any
+   * screen), `width[0]` across at its inner end and `width[1]` at its outer, in pixels of a 720-pixel-high picture.
    */
-  speedLines: { count: number; life: number; length: readonly [number, number]; inner: number; alpha: number };
+  speedLines: { count: number; life: number; length: readonly [number, number]; inner: number; alpha: number; width: readonly [number, number] };
 }
 
 /**
@@ -2757,7 +2758,8 @@ export const config: GameConfig = {
       lean: 0.07,
       counterSteer: 0.25,
       squash: 0.06,
-      speedLines: { count: 14, life: 0.25, length: [0.08, 0.2], inner: 0.6, alpha: 0.35 },
+      // M6.5d: starting values, for Tane at check-in 2.
+      speedLines: { count: 18, life: 0.25, length: [0.12, 0.3], inner: 0.6, alpha: 0.5, width: [0.6, 3] },
     },
     bloom: { enabled: true, strength: 0.7, radius: 0.5, scale: 0.5 },
     // Short, so the car is seen going under and seen back on the road (step 8c, the plan's "a short fade").

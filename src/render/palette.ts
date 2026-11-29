@@ -184,6 +184,8 @@ export const SPARK_HOT: Rgb = [1, 0.97, 0.88];
 
 /** Tyre smoke while sliding: pale, a little warm, lit by the world's light (6h-5). */
 export const SMOKE: Rgb = [0.9, 0.89, 0.86];
+/** The speed lines over the picture while a boost runs (M6.5d): plain white, see-through by their own alpha. */
+export const SPEED_LINE: Rgb = [1, 1, 1];
 
 /**
  * Dust thrown up by a rear wheel off the road (M6.5a), by the ground it is on: earth torn from the grass, the beach's

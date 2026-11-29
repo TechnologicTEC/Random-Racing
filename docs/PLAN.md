@@ -137,7 +137,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.5a** Dust off the road, left in the world; tyre smoke only on the road (2026-11-29)
   - [x] **M6.5b** Smoke and sparks reworked: the smoke left in the world, fuller; the sparks bigger, arcing and falling (2026-11-30)
   - [x] **M6.5c** The boost flame seen from the chase camera (2026-11-30)
-  - [ ] **M6.5d** Speed lines that can be seen
+  - [x] **M6.5d** Speed lines that can be seen (2026-11-30)
   - [ ] **M6.5e** The cost (`npm run perf`) and the visual bar's drive pictures taken again
 - [ ] **Check-in 2 with Tane** after M6.5 (after M6.4 if M6.5 is cut): listen and look
 - **M6.6** Settings:

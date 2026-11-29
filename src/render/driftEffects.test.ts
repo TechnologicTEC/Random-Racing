@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import type { DriftView } from '../sim/car/car';
-import { driftSprites, flameLength, hopLift, hopSquash, leanAngle, sparkFlight, speedLines, type EffectInput, type Sprite } from './driftEffects';
+import { driftSprites, flameLength, hopLift, hopSquash, leanAngle, sparkFlight, speedLines, speedLineWedge, type EffectInput, type Sprite } from './driftEffects';
 import { FLAME, SMOKE, SPARK, SPARK_HOT, toLinear } from './palette';
 
 const look = config.render.car;
@@ -315,6 +315,47 @@ describe('the speed lines', () => {
     }
     expect(speedLines(drift, 300, look)).toEqual(lines);
     expect(speedLines(drift, 301, look)).not.toEqual(lines);
+  });
+
+  it('can be seen (M6.5d): on a 1280 by 720 picture each is dozens of pixels long and at most half opaque, never a whisper', () => {
+    const drift = { ...NOTHING, boostLeft: 0.6, boostTier: 2 as const };
+    const { length, alpha } = look.speedLines;
+    // The shortest, as a share of the half picture, measured straight up the picture's 360 pixels.
+    expect(length[0] * 360).toBeGreaterThanOrEqual(40);
+    expect(alpha).toBeGreaterThanOrEqual(0.45);
+    expect(alpha).toBeLessThanOrEqual(0.6);
+    const lines = speedLines(drift, 300, look);
+    expect(Math.max(...lines.map((line) => line.alpha))).toBeGreaterThan(0.3);
+  });
+
+  it('are each drawn as a thin wedge (M6.5d): its given width in pixels of a 720-pixel-high picture at each end, across the line, from its ends', () => {
+    const { width } = look.speedLines;
+    expect(width[0]).toBeLessThan(width[1]);
+    expect(width[1]).toBeGreaterThanOrEqual(2.5);
+    for (const aspect of [16 / 9, 4 / 3, 21 / 9]) {
+      for (const line of speedLines({ ...NOTHING, boostLeft: 0.6, boostTier: 1 as const }, 120, look)) {
+        const corners = speedLineWedge(line, width, aspect);
+        // Two triangles: inner left, inner right, outer right; inner left, outer right, outer left.
+        expect(corners).toHaveLength(12);
+        const at = (k: number): [number, number] => [corners[2 * k]!, corners[2 * k + 1]!];
+        const [a, b, c] = [at(0), at(1), at(2)];
+        const d = at(5);
+        expect([at(3), at(4)]).toEqual([a, c]);
+        // In pixels of a 720-pixel-high picture: x is half the picture's width, y half its height.
+        const px = (p: [number, number]): [number, number] => [(p[0] * 360 * aspect), p[1] * 360];
+        const gap = (p: [number, number], q: [number, number]) => Math.hypot(px(p)[0] - px(q)[0], px(p)[1] - px(q)[1]);
+        expect(gap(a, b)).toBeCloseTo(width[0], 6);
+        expect(gap(c, d)).toBeCloseTo(width[1], 6);
+        // Each end's middle is the line's end, and the ends lie across the line.
+        expect((a[0] + b[0]) / 2).toBeCloseTo(line.from[0], 9);
+        expect((a[1] + b[1]) / 2).toBeCloseTo(line.from[1], 9);
+        expect((c[0] + d[0]) / 2).toBeCloseTo(line.to[0], 9);
+        expect((c[1] + d[1]) / 2).toBeCloseTo(line.to[1], 9);
+        const run = [px(line.to)[0] - px(line.from)[0], px(line.to)[1] - px(line.from)[1]];
+        const across = [px(c)[0] - px(d)[0], px(c)[1] - px(d)[1]];
+        expect(Math.abs(run[0]! * across[0]! + run[1]! * across[1]!) / (Math.hypot(run[0]!, run[1]!) * Math.hypot(across[0]!, across[1]!))).toBeLessThan(1e-9);
+      }
+    }
   });
 });
 
