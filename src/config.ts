@@ -2015,6 +2015,37 @@ export interface GhostConfig {
   opacity: number;
 }
 
+/**
+ * The sounds, made in code from the car's state (M6.4; `src/audio/sound.ts` works out what each does, frame by frame).
+ * Gains are shares of full volume (0 to 1) before the player's volume; pitches and filters in hertz. Starting values:
+ * Tane judges them by ear.
+ */
+export interface SoundConfig {
+  /**
+   * The engine: two tones, the second `second` times the first. Its pitch runs from `low` at rest to `high` at top speed,
+   * and the throttle lifts it `rev` of the way that is left, so it revs on the start line. Its gain is `idle`, plus
+   * `throttle` at full throttle, plus `speed` at top speed.
+   */
+  engine: { low: number; high: number; second: number; rev: number; idle: number; throttle: number; speed: number };
+  /**
+   * The tyres' screech in a slide: filtered noise, silent below `least` m/s and full from `full`; its gain and its
+   * filter for a slide before its first tier and at tiers 1, 2 and 3.
+   */
+  screech: { least: number; full: number; tiers: [number, number, number, number]; filter: [number, number, number, number] };
+  /**
+   * A boost's whoosh: noise through a filter rising from `from` to `to` over `length` seconds, swelling in over
+   * `attack` seconds, at the gain for its tier (1, 2, 3).
+   */
+  boost: { length: number; from: number; to: number; attack: number; tiers: [number, number, number] };
+  /**
+   * The thud of a hit: at `gain` for a hit at `full` m/s or more, less for a slower one, none below `least`; a touch
+   * within `again` seconds of the last is the same hit, so scraping along a wall thuds once.
+   */
+  thud: { gain: number; full: number; least: number; again: number };
+  /** The rumble of a wooden deck (Tane, 2026-11-26): one knock per plank, at `gain` from `full` m/s. */
+  rumble: { gain: number; full: number };
+}
+
 export interface GameConfig {
   track: TrackConfig;
   road: RoadConfig;
@@ -2025,6 +2056,7 @@ export interface GameConfig {
   ghost: GhostConfig;
   render: RenderConfig;
   camera: CameraConfig;
+  sound: SoundConfig;
 }
 
 /** The parts of the config that generation needs. */
@@ -2739,5 +2771,15 @@ export const config: GameConfig = {
       boostIn: 0.25,
       boostOut: 0.5,
     },
+  },
+  // M6.4a: starting values, for Tane's ear at check-in 2.
+  sound: {
+    // About G1 to F3: a small engine, a fifth between its two tones.
+    engine: { low: 48, high: 170, second: 1.5, rev: 0.25, idle: 0.18, throttle: 0.22, speed: 0.1 },
+    screech: { least: 8, full: 30, tiers: [0.16, 0.24, 0.32, 0.4], filter: [900, 1150, 1400, 1700] },
+    boost: { length: 0.7, from: 250, to: 2600, attack: 0.1, tiers: [0.3, 0.4, 0.5] },
+    // The same half second as a new hit in the car's own sums (`car.bump.again`).
+    thud: { gain: 0.9, full: 25, least: 3, again: 0.5 },
+    rumble: { gain: 0.3, full: 25 },
   },
 };

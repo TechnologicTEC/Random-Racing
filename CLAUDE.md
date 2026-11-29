@@ -28,7 +28,7 @@ Run from the repo folder in PowerShell.
 - `npx playwright install chromium firefox`: download the test browsers (first time only).
 - `npm run dev`: start the dev server at http://127.0.0.1:5173.
 - `npm test`: run the Vitest unit tests once. `npm run test:watch` reruns them on save.
-- `npm run typecheck`: type-check everything, then check `src/core` and `src/gen` again without browser types.
+- `npm run typecheck`: type-check everything, then check `src/core`, `src/gen`, `src/sim` and `src/audio/sound.ts` again without browser types.
 - `npm run e2e`: run the Playwright smoke tests and screenshots (starts the dev server itself).
 - `npm run perf`: measure frame times on the real graphics card. Opens a real browser window for about 11 minutes; leave it in front, plugged in, with little else open. Not part of `npm run e2e`. Fewer runs: `$env:SEEDS = "7"; $env:PARTS = "0"; npm run perf`.
 - `npm run build`: type-check and build to `dist/`.

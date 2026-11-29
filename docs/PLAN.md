@@ -131,7 +131,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.3f** The time of day: clouds at a low sun, dawn and dusk light, the evening sky, the light's names (drawing) (2026-11-28; evening from 19:00, Tane)
   - [x] **M6.3g** Smaller flower dabs near the chase camera (drawing) (2026-11-29)
 - **M6.4** Sound:
-  - [ ] **M6.4a** Sound, pure (`src/audio/`)
+  - [x] **M6.4a** Sound, pure (`src/audio/`) (2026-11-29)
   - [ ] **M6.4b** Sound on the page; M mutes
 - [ ] **M6.5** Effects (split at its start; **the one step that may be cut**, Tane at M6.0)
 - [ ] **Check-in 2 with Tane** after M6.5 (after M6.4 if M6.5 is cut): listen and look
