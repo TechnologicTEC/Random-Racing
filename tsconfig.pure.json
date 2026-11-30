@@ -4,6 +4,6 @@
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["src/core", "src/gen", "src/sim", "src/audio/sound.ts", "src/audio/cues.ts", "src/app/raceCard.ts", "src/config.ts"],
+  "include": ["src/core", "src/gen", "src/sim", "src/audio/sound.ts", "src/audio/cues.ts", "src/audio/soundFiles.ts", "src/config.ts"],
   "exclude": ["src/**/*.test.ts"]
 }

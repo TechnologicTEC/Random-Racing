@@ -48,7 +48,7 @@ test.describe('sound', () => {
     await openDriving(page, 'seed=42');
     // A moment for anything that would wrongly start it.
     await page.waitForTimeout(500);
-    expect(await status(page)).toMatchObject({ started: false, context: 'none' });
+    expect(await status(page)).toMatchObject({ started: false, context: 'none', files: { countdown: 'none', gravel: 'none', finish: 'none' } });
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'waiting');
 
     await page.keyboard.press('w');
@@ -56,11 +56,31 @@ test.describe('sound', () => {
     await expect.poll(async () => (await status(page)).context).toBe('running');
     await expect.poll(async () => (await status(page)).heard).toBe(true);
     expect((await status(page)).targets).not.toHaveProperty('engine');
+    // The sound files are fetched and decoded only now, after the first key (M6.4g).
+    await expect.poll(async () => (await status(page)).files).toEqual({ countdown: 'ready', gravel: 'ready', finish: 'ready' });
 
     await page.evaluate(() => window.seedCircuit.drive!.run(240, { throttle: 1 }));
     await expect.poll(async () => (await status(page)).targets!.master).toBe(config.sound.master);
     expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
     expect((await status(page)).targets!.screech.gain).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('plays the gravel recording off the road onto rock, and none once stopped (M6.4g)', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = collectErrors(page);
+    await openDriving(page, 'seed=12');
+    await page.keyboard.press('w');
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    await expect.poll(async () => (await status(page)).files.gravel).toBe('ready');
+    // Seed 12 has a way off the road onto rock near the start.
+    expect(await offRoad(page, 12, ['rock']), 'a way onto rock').toContain('rock');
+    await expect.poll(async () => (await loudestGround(page)).kind).toBe('rock');
+    const fast = (await status(page)).targets!.ground.rock.rate;
+    expect(fast).toBeGreaterThan(config.sound.ground.rock.rate[0]);
+    // Coasting to a stop (held brake would reverse), the rock falls silent.
+    await page.evaluate(() => window.seedCircuit.drive!.run(900, {}));
+    await expect.poll(async () => (await loudestGround(page)).gain).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -155,35 +175,31 @@ test.describe('cues', () => {
   });
   const cues = async (page: Page) => (await status(page)).cues;
 
-  test('beeps for each red light of the countdown, then plays "go"', async ({ page }) => {
+  test('plays the countdown file once, from where the countdown has got to (M6.4g)', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/?seed=7&still=1&mode=race&bot=off');
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
     await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
     await page.mouse.click(640, 360);
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
-    // Held still, the countdown waits on its first light until it is stepped. That light came on before the click
-    // started the sound (`mode=race` starts the countdown at once), so its beep was not heard; from the title, the
-    // Enter that starts a race starts the sound too.
-    await expect.poll(async () => (await status(page)).heard).toBe(true);
-    expect((await cues(page)).beep).toBe(0);
-    for (const beeps of [1, 2]) {
-      await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), SPS);
-      await expect.poll(async () => (await cues(page)).beep).toBe(beeps);
-    }
-    expect((await cues(page)).go).toBe(0);
-    await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), SPS);
-    await expect.poll(async () => (await cues(page)).go).toBe(1);
+    // Held still, the countdown waits on its first light until it is stepped. The click came after that light, so the
+    // file is played from where the countdown had got to, once its file is ready.
+    await expect.poll(async () => (await status(page)).played.countdown).toBe(1);
+    for (let second = 0; second < 4; second++) await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), SPS);
+    await page.waitForTimeout(200);
+    expect((await status(page)).played.countdown).toBe(1);
+    expect(await cues(page)).toEqual({ lap: 0 });
     expect(errors).toEqual([]);
   });
 
-  test('chimes each lap; the finish made in code is gone (its file comes in M6.4g)', async ({ page }) => {
+  test('chimes each lap, then plays the finish file (M6.4g)', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/?seed=7&still=1&mode=race&bot=off');
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
     await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
     await page.mouse.click(640, 360);
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    await expect.poll(async () => (await status(page)).files.finish).toBe('ready');
     const inputs = Array.from(race.inputs);
     for (let from = 0; from < inputs.length; from += 600) {
       await page.evaluate((list) => window.seedCircuit.drive!.replay(list), inputs.slice(from, from + 600));
@@ -193,9 +209,8 @@ test.describe('cues', () => {
     await expect.poll(async () => (await cues(page)).lap).toBe(config.sim.race.laps - 1);
     await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), config.sim.race.finishedFor * SPS + 1);
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
-    // The replay steps over the red lights in one go, so only "go" is heard of the countdown here (the test above has
-    // its beeps); no finish made in code, and no new best's jingle.
-    expect(await cues(page)).toEqual({ beep: 0, go: 1, lap: config.sim.race.laps - 1 });
+    expect(await cues(page)).toEqual({ lap: config.sim.race.laps - 1 });
+    expect((await status(page)).played.finish).toBe(1);
     expect(errors).toEqual([]);
   });
 

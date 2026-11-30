@@ -1,24 +1,36 @@
 import type { SoundConfig } from '../config';
 import { cueNotes, TONE_CUES, type CueName, type ToneCue } from './cues';
 import { GROUND_KINDS, noiseSamples, soundTargets, type GroundKind, type Heard, type SoundTargets } from './sound';
+import { SOUND_FILES, type SoundFileName } from './soundFiles';
 
 /**
- * The car's sound on the page (M6.4b), in Web Audio with nothing downloaded: the screech's and the ground's noise
- * playing on and set each frame, and a whoosh or a thud started when `hearCar` says so. No engine (M6.4c, Tane at
- * check-in 2). Browsers allow no sound before the first key or click, so nothing is built until `start`.
+ * The car's and the race's sound on the page (M6.4b), in Web Audio: the screech's and the snow's noise playing on and
+ * set each frame, a whoosh or a thud started when `hearCar` says so, the lap's chime, and since M6.4g the recorded
+ * sounds Tane picked (`soundFiles.ts`): the countdown, the gravel under the wheels on rock, and the finish. No engine
+ * (M6.4c, Tane at check-in 2). Browsers allow no sound before the first key or click, so nothing is built, and no file
+ * fetched, until `start`.
  */
 export interface CarSound {
-  /** Builds the sound and starts it. Call it on a key or a click (a browser allows no sound before); again, nothing. */
+  /** Builds the sound, fetches its files and starts it. Call it on a key or a click (a browser allows no sound before); again, nothing. */
   start(): void;
   setMuted(muted: boolean): void;
   muted(): boolean;
   /** One frame: what is heard from the car, or null when it is not heard (paused, a menu, another camera). */
   play(heard: Heard | null): void;
-  /** Plays a cue of the race now (M6.4e): nothing before `start`, nor for a cue with no sound (the finish until M6.4g). */
+  /** Plays a cue made in code now (M6.4e): nothing before `start`, nor for a cue with no tone (the countdown and the finish are files). */
   cue(name: CueName): void;
+  /** Whether a sound file has been fetched and decoded. */
+  ready(name: FilePlayed): boolean;
+  /** Plays a sound file once, from `from` seconds into it (M6.4g); false, and nothing played, if it is not ready. */
+  playFile(name: FilePlayed, from?: number): boolean;
   /** What the sound is set to now, for browser tests and the console. */
   status(): SoundStatus;
 }
+
+/** The sound files played once, as cues (the gravel loops under the wheels instead). */
+export type FilePlayed = 'countdown' | 'finish';
+
+export type FileState = 'none' | 'loading' | 'ready' | 'failed';
 
 export interface SoundStatus {
   /** Whether `start` has built the sound. */
@@ -33,8 +45,12 @@ export interface SoundStatus {
   /** How many whooshes and thuds have been started. */
   whooshes: number;
   thuds: number;
-  /** How many of each cue have been played (M6.4e). */
+  /** How many of each cue made in code have been played (M6.4e). */
   cues: Record<ToneCue, number>;
+  /** Where each sound file is: not asked for before `start`, then loading, then ready or failed (M6.4g). */
+  files: Record<SoundFileName, FileState>;
+  /** How many times each file played as a cue has been played (M6.4g). */
+  played: Record<FilePlayed, number>;
 }
 
 /** How quickly a sound eases to what it is set to, in seconds: quick enough to follow the car, slow enough not to click. */
@@ -42,10 +58,11 @@ const EASE = 0.03;
 /** Seconds of noise in the looped buffer. */
 const NOISE_SECONDS = 2;
 
-/** One ground's sound: its gain, and for a knocked one the square wave that knocks it on and off. */
+/** One ground's sound: its gain; for snow the square wave that knocks it on and off; for rock the gravel recording, once loaded. */
 interface GroundVoice {
   level: GainNode;
   knock: OscillatorNode | null;
+  recording: AudioBufferSourceNode | null;
 }
 
 interface Graph {
@@ -55,11 +72,27 @@ interface Graph {
   screech: GainNode;
   ground: Record<GroundKind, GroundVoice>;
   noise: AudioBuffer;
+  files: Partial<Record<SoundFileName, AudioBuffer>>;
 }
 
+export interface CarSoundOptions {
+  /** Where the site is served from (`import.meta.env.BASE_URL`): the files are in `sounds/` under it. */
+  base?: string;
+  makeContext?: () => AudioContext;
+  /** Fetches a file's bytes. */
+  loadBytes?: (url: string) => Promise<ArrayBuffer>;
+}
 
-
-export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext = () => new AudioContext()): CarSound {
+export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}): CarSound {
+  const base = options.base ?? '/';
+  const makeContext = options.makeContext ?? (() => new AudioContext());
+  const loadBytes =
+    options.loadBytes ??
+    (async (url: string) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: ${response.status}`);
+      return response.arrayBuffer();
+    });
   let graph: Graph | null = null;
   let muted = false;
   let heardLast = false;
@@ -67,6 +100,8 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
   let whooshes = 0;
   let thuds = 0;
   const cues = Object.fromEntries(TONE_CUES.map((name) => [name, 0])) as Record<ToneCue, number>;
+  const files = Object.fromEntries(Object.keys(SOUND_FILES).map((name) => [name, 'none'])) as Record<SoundFileName, FileState>;
+  const played: Record<FilePlayed, number> = { countdown: 0, finish: 0 };
 
   const build = (): Graph => {
     const context = makeContext();
@@ -109,28 +144,53 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
     at(screechNoise, screechFilter, screech, master);
     const sources: AudioScheduledSourceNode[] = [screechNoise];
 
-    // The ground (M6.4c): noise through each kind's own band, switched on and off by a square wave on its gain (from 0
-    // to 1, at the knocks a second the car's speed gives).
-    const ground = {} as Record<GroundKind, GroundVoice>;
-    for (const kind of GROUND_KINDS) {
-      const tone = cfg.ground[kind];
-      const level = gain(0);
-      const source = loop();
-      sources.push(source);
-      const knocked = gain(0.5);
-      at(source, filter('bandpass', tone.filter, tone.q), level, knocked, master);
-      const knock = context.createOscillator();
-      knock.type = 'square';
-      knock.frequency.value = 1;
-      const depth = gain(0.5);
-      knock.connect(depth);
-      depth.connect(knocked.gain);
-      sources.push(knock);
-      ground[kind] = { level, knock };
-    }
+    // Snow (M6.4c): noise through its band, switched on and off by a square wave on its gain (from 0 to 1, at the knocks
+    // a second the car's speed gives). Rock (M6.4g): the gravel recording, looped, once it has loaded.
+    const snowTone = cfg.ground.snow;
+    const snowLevel = gain(0);
+    const snowNoise = loop();
+    const knocked = gain(0.5);
+    at(snowNoise, filter('bandpass', snowTone.filter, snowTone.q), snowLevel, knocked, master);
+    const knock = context.createOscillator();
+    knock.type = 'square';
+    knock.frequency.value = 1;
+    const depth = gain(0.5);
+    knock.connect(depth);
+    depth.connect(knocked.gain);
+    sources.push(snowNoise, knock);
+    const rockLevel = gain(0);
+    rockLevel.connect(master);
+    const ground: Record<GroundKind, GroundVoice> = {
+      rock: { level: rockLevel, knock: null, recording: null },
+      snow: { level: snowLevel, knock, recording: null },
+    };
 
     for (const source of sources) source.start();
-    return { context, master, screechFilter, screech, ground, noise };
+    return { context, master, screechFilter, screech, ground, noise, files: {} };
+  };
+
+  /** Fetches and decodes every sound file (M6.4g); the gravel starts looping, silent, as soon as it is ready. */
+  const load = (g: Graph): void => {
+    for (const [name, file] of Object.entries(SOUND_FILES) as [SoundFileName, (typeof SOUND_FILES)[SoundFileName]][]) {
+      files[name] = 'loading';
+      loadBytes(`${base}sounds/${file.path}`)
+        .then((bytes) => g.context.decodeAudioData(bytes))
+        .then((buffer) => {
+          g.files[name] = buffer;
+          files[name] = 'ready';
+          if (name === 'gravel') {
+            const recording = g.context.createBufferSource();
+            recording.buffer = buffer;
+            recording.loop = true;
+            recording.connect(g.ground.rock.level);
+            recording.start();
+            g.ground.rock.recording = recording;
+          }
+        })
+        .catch(() => {
+          files[name] = 'failed';
+        });
+    }
   };
 
   /** A boost's whoosh: noise through a band rising from `from` to `to`, swelling in and fading out (`whooshAt`). */
@@ -176,7 +236,7 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
     thuds++;
   };
 
-  /** A cue (M6.4e): each of its notes a tone on the cue's wave, starting quickly and dying away over its length. */
+  /** A cue made in code (M6.4e): each of its notes a tone on the cue's wave, starting quickly and dying away over its length. */
   const playCue = (g: Graph, name: ToneCue): void => {
     const { context } = g;
     const now = context.currentTime;
@@ -204,7 +264,10 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
 
   return {
     start() {
-      if (!graph) graph = build();
+      if (!graph) {
+        graph = build();
+        load(graph);
+      }
       if (graph.context.state === 'suspended') void graph.context.resume();
     },
     setMuted(next) {
@@ -225,12 +288,28 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
         const target = targets.ground[kind];
         ease(voice.level.gain, target.gain, now);
         if (voice.knock && target.rate > 0) ease(voice.knock.frequency, target.rate, now);
+        if (voice.recording && target.rate > 0) ease(voice.recording.playbackRate, target.rate, now);
       }
       if (heard?.whoosh) whoosh(g, heard.whoosh);
       if (heard && heard.thud > 0) thud(g, heard.thud);
     },
     cue(name: CueName) {
       if (graph && (TONE_CUES as readonly string[]).includes(name)) playCue(graph, name as ToneCue);
+    },
+    ready: (name) => files[name] === 'ready',
+    playFile(name, from = 0) {
+      const buffer = graph?.files[name];
+      if (!graph || !buffer) return false;
+      const { context } = graph;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const level = context.createGain();
+      level.gain.value = cfg.files[name];
+      source.connect(level);
+      level.connect(graph.master);
+      source.start(context.currentTime, Math.max(0, Math.min(from, buffer.duration)));
+      played[name]++;
+      return true;
     },
     status: () => ({
       started: graph !== null,
@@ -241,6 +320,8 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
       whooshes,
       thuds,
       cues: { ...cues },
+      files: { ...files },
+      played: { ...played },
     }),
   };
 }

@@ -2077,23 +2077,26 @@ export interface SoundConfig {
    */
   thud: { gain: number; full: number; least: number; again: number; pitch: number; drop: number; length: number };
   /**
-   * The ground under the wheels (M6.4c, Tane at check-in 2; rock and snow only since M6.4f): each is noise through a
-   * band at `filter` hertz (`q` wide), at `gain` with every wheel on it, by the share of the wheels on it, from nothing
-   * at `least` m/s to full at `full`, crunching a knock every `every` metres. The road, grass, sand, kerbs and wooden
-   * decks are silent (Tane, M6.4f).
+   * The ground under the wheels (M6.4c, Tane at check-in 2; rock and snow only since M6.4f): each at `gain` with every
+   * wheel on it, by the share of the wheels on it, from nothing at `least` m/s to full at `full`. Snow is noise through a
+   * band at `filter` hertz (`q` wide), crunching a knock every `every` metres. Rock is the gravel recording (M6.4g,
+   * `public/sounds/gravel.mp3`), looped and played at `rate[0]` of its speed at `least` rising to `rate[1]` at `full`.
+   * The road, grass, sand, kerbs and wooden decks are silent (Tane, M6.4f).
    */
   ground: {
     least: number;
     full: number;
-    rock: GroundTone & { every: number };
+    rock: { gain: number; rate: readonly [number, number] };
     snow: GroundTone & { every: number };
   };
+  /** The recorded sounds played as cues (M6.4g, `public/sounds/`): their gains. */
+  files: { countdown: number; finish: number };
   /**
-   * The race's cues made in code (M6.4d, Tane at check-in 2): each a few notes, `[pitch in hertz, start and length in
-   * seconds from the cue's start, gain]`, on a `wave`. `beep` for each red light and `go` at "go"; `lap` when a lap is
-   * done. No menu blips and no finish jingle made in code (Tane, M6.4f).
+   * The race's cue made in code (M6.4d, Tane at check-in 2): a few notes, `[pitch in hertz, start and length in seconds
+   * from the cue's start, gain]`, on a `wave`: `lap` when a lap is done. The countdown and the finish are recorded files
+   * (M6.4g); no menu sounds (Tane, M6.4f).
    */
-  cues: Record<'beep' | 'go' | 'lap', CueTone>;
+  cues: Record<'lap', CueTone>;
 }
 
 /** One cue's sound (`SoundConfig.cues`). */
@@ -2865,13 +2868,12 @@ export const config: GameConfig = {
     ground: {
       least: 3,
       full: 25,
-      rock: { gain: 0.16, filter: 1500, q: 1, every: 0.25 },
+      // The gravel recording a little slower than recorded at a crawl, faster at full speed.
+      rock: { gain: 0.6, rate: [0.8, 1.3] },
       snow: { gain: 0.1, filter: 800, q: 0.8, every: 0.4 },
     },
+    files: { countdown: 0.6, finish: 0.6 },
     cues: {
-      // About E5 for a red light, E6 at "go".
-      beep: { wave: 'triangle', notes: [[660, 0, 0.14, 0.22]] },
-      go: { wave: 'triangle', notes: [[1320, 0, 0.4, 0.25]] },
       lap: { wave: 'triangle', notes: [[880, 0, 0.12, 0.2], [1320, 0.1, 0.25, 0.2]] },
     },
   },

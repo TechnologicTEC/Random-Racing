@@ -1,6 +1,6 @@
 import './world.css';
 import { createCarSound, type SoundStatus } from '../audio/carSound';
-import { NO_CUES, raceCues, type CueMemory } from '../audio/cues';
+import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
@@ -414,9 +414,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * (and woken again on any later one, should the browser have put it to sleep). It is heard while the car is driven
    * in the chase view, and silent paused, on the cards and from the other cameras.
    */
-  const sound = createCarSound(config.sound);
+  const sound = createCarSound(config.sound, { base: import.meta.env.BASE_URL });
   let soundMemory: SoundMemory = QUIET;
   let cueMemory: CueMemory = NO_CUES;
+  /** Whether a countdown is waiting for its file to be ready, to play it from where it has got to (M6.4g). */
+  let countdownWaiting = false;
   const showSound = (): void => {
     document.body.dataset.sound = !sound.status().started ? 'waiting' : sound.muted() ? 'muted' : 'on';
   };
@@ -719,14 +721,25 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   };
 
   /**
-   * The race's cues for this frame (M6.4e): a beep for each red light, "go", a chime each lap and the finish, from the
-   * race the car is in (none driving freely or behind the title).
+   * The race's cues for this frame (M6.4e), from the race the car is in (none driving freely or behind the title): the
+   * countdown's file from where the countdown has got to, as soon as the file is ready (M6.4g), a chime each lap, and
+   * the finish's file.
    */
   const cueFrame = (): void => {
     const race = sim && !building ? (driving.latest()?.race ?? null) : null;
-    const { cues, memory } = raceCues(cueMemory, race, { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond, look: config.render.race });
+    const setup = { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond };
+    const { cues, memory } = raceCues(cueMemory, race);
     cueMemory = memory;
-    for (const name of cues) sound.cue(name);
+    for (const name of cues) {
+      if (name === 'countdown') countdownWaiting = true;
+      else if (name === 'finish') sound.playFile('finish');
+      else sound.cue(name);
+    }
+    if (countdownWaiting) {
+      const from = race ? countdownFrom(race, setup) : null;
+      if (from === null) countdownWaiting = false;
+      else if (sound.playFile('countdown', from)) countdownWaiting = false;
+    }
   };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {

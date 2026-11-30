@@ -114,17 +114,18 @@ export async function letGo(page: Page, steps = 10): Promise<void> {
   await page.evaluate((count) => window.seedCircuit.drive!.run(count, { throttle: 1 }), steps);
 }
 
+/** The grounds off the road. */
+const OFF_ROAD = ['grass', 'sand', 'rock', 'snow'] as const;
+
 /**
- * Browser test helper (M6.5a): drives the car on the page off the road onto grass, sand, rock or snow at speed, from
- * the start line, so the dust shows. The way is found in Node first (a run-up, then the stick over until a rear wheel
- * is off the road, then half a second more with the stick nearly straight) and replayed on the page.
- *
- * @returns what the rear wheels are on at the end, or null if no way off the road was found
+ * A way off the road from the start line onto one of `grounds` at speed, found in Node (M6.5a; the grounds to aim for
+ * since M6.4g): a run-up, then the stick over until a rear wheel is on one, then half a second more with the stick
+ * nearly straight. Null if none is found.
  */
-export async function offRoad(page: Page, seed: number): Promise<string | null> {
+export async function wayOffRoad(seed: number, grounds: readonly string[] = OFF_ROAD): Promise<{ inputs: number[]; ground: string } | null> {
   rapier ??= await loadRapier();
   const world = generateWorld(seed, config);
-  const dusty = (surface: string | null): boolean => surface === 'grass' || surface === 'sand' || surface === 'rock' || surface === 'snow';
+  const dusty = (surface: string | null): boolean => surface !== null && grounds.includes(surface);
   let found: { inputs: number[]; ground: string } | null = null;
   for (const runUp of [120, 200, 300]) {
     for (const steer of [0.6, -0.6, 1, -1]) {
@@ -158,6 +159,18 @@ export async function offRoad(page: Page, seed: number): Promise<string | null> 
     }
     if (found) break;
   }
+  return found;
+}
+
+/**
+ * Browser test helper (M6.5a): drives the car on the page off the road onto grass, sand, rock or snow (or only the
+ * `grounds` given) at speed, from the start line, so the dust shows: the way is found in Node (`wayOffRoad`) and
+ * replayed on the page.
+ *
+ * @returns what the rear wheels are on at the end, or null if no way off the road was found
+ */
+export async function offRoad(page: Page, seed: number, grounds: readonly string[] = OFF_ROAD): Promise<string | null> {
+  const found = await wayOffRoad(seed, grounds);
   if (!found) return null;
   await page.waitForFunction(() => document.body.dataset.effects !== 'loading', null, { timeout: 30_000 });
   await page.evaluate(() => window.seedCircuit.drive!.reset());

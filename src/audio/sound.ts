@@ -41,13 +41,14 @@ export function screech(drift: DriftView, speed: number, wheels: readonly WheelS
 export const GROUND_KINDS = ['rock', 'snow'] as const;
 export type GroundKind = (typeof GROUND_KINDS)[number];
 
-/** Each ground's sound: its gain, and its knocks a second (0 for a steady sound). */
+/** Each ground's sound: its gain, and its rate (snow: knocks a second; rock: the recording's playback rate). */
 export type Ground = Record<GroundKind, { gain: number; rate: number }>;
 
 /**
  * The ground under the wheels (M6.4c): rock and snow each at its own loudness by the share of the wheels touching it,
- * from nothing at `ground.least` m/s to full at `ground.full`, crunching a knock every `every` metres. Everything else
- * is silent, and so is the air.
+ * from nothing at `ground.least` m/s to full at `ground.full`. Snow crunches a knock every `every` metres (its `rate`,
+ * knocks a second); rock is the gravel recording (M6.4g), played faster with the speed (its `rate`, the playback rate,
+ * from `rock.rate[0]` to `rock.rate[1]`). Everything else is silent, and so is the air.
  */
 export function groundSound(wheels: readonly WheelState[], speed: number, setup: SoundSetup): Ground {
   const g = setup.sound.ground;
@@ -55,8 +56,11 @@ export function groundSound(wheels: readonly WheelState[], speed: number, setup:
   const pace = clamp01((fast - g.least) / (g.full - g.least));
   const share = (surface: WheelState['surface']): number =>
     wheels.length === 0 ? 0 : wheels.filter((wheel) => wheel.touching && wheel.surface === surface).length / wheels.length;
-  const at = (kind: GroundKind, on: number, every: number) => ({ gain: g[kind].gain * on * pace, rate: every > 0 ? fast / every : 0 });
-  return { rock: at('rock', share('rock'), g.rock.every), snow: at('snow', share('snow'), g.snow.every) };
+  const [slow, quick] = g.rock.rate;
+  return {
+    rock: { gain: g.rock.gain * share('rock') * pace, rate: slow + (quick - slow) * pace },
+    snow: { gain: g.snow.gain * share('snow') * pace, rate: fast / g.snow.every },
+  };
 }
 
 /** A boost's whoosh `t` seconds after it started: rising in pitch, swelling in, fading out by its end. */

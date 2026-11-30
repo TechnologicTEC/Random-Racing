@@ -109,7 +109,7 @@ Version 1 is a complete solo time trial: generate a track, race 3 laps against y
 | Favourites list | Phones and touch controls |
 | Keyboard and controller support | Underground caves |
 | Menus: new track, enter seed, restart, pause, settings | Biomes other than the coastal island |
-| Sound: the drift's screech, the boost, hits, the ground under the wheels, race and menu cues, and a tune per island; no engine (Tane at check-in 2, 2026-11-30) | Online leaderboards |
+| Sound: recorded files Tane picked (the countdown, gravel under the wheels, the finish, the music, one track an island; credited in `public/sounds/LICENSE.md`) and a few made in code (the drift's screech, the boost, snow, hits, the lap's chime); no engine and no menu sounds (Tane, 2026-11-30) | Online leaderboards |
 | Desktop Chrome, Edge and Firefox | Track editing |
 
 ## Technical direction

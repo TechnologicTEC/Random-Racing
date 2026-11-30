@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { raceSteps, startRace, type RaceState } from '../sim/race';
-import { cueNotes, raceCues, NO_CUES, TONE_CUES, type CueMemory, type CueName, type CueSetup, type ToneCue } from './cues';
+import { countdownFrom, cueNotes, raceCues, NO_CUES, TONE_CUES, type CueMemory, type CueName, type CueSetup } from './cues';
 
 const SPS = config.sim.stepsPerSecond;
 const times = raceSteps(config.sim.race, SPS);
-const setup: CueSetup = { times, stepsPerSecond: SPS, look: config.render.race };
+const setup: CueSetup = { times, stepsPerSecond: SPS };
 const cfg = config.sound;
 
 /** The countdown `elapsed` steps in. */
@@ -27,7 +27,7 @@ function heardOver(states: readonly (RaceState | null)[], from: CueMemory = NO_C
   let memory = from;
   const heard: CueName[] = [];
   for (const race of states) {
-    const next = raceCues(memory, race, setup);
+    const next = raceCues(memory, race);
     heard.push(...next.cues);
     memory = next.memory;
   }
@@ -35,11 +35,18 @@ function heardOver(states: readonly (RaceState | null)[], from: CueMemory = NO_C
 }
 
 describe('raceCues: the race heard, frame by frame (M6.4d)', () => {
-  it('beeps once for each red light of the countdown, and plays the higher note once at "go"', () => {
+  it('plays the countdown once, from its first light: the file has the lights and "go" in it (M6.4g)', () => {
     const states: RaceState[] = [];
     for (let step = 0; step < times.countdown; step++) states.push(counting(step));
     for (let clock = 1; clock < 120; clock++) states.push(racing(clock));
-    expect(heardOver(states)).toEqual(['beep', 'beep', 'beep', 'go']);
+    expect(heardOver(states)).toEqual(['countdown']);
+    expect(countdownFrom(counting(0), setup)).toBe(0);
+  });
+
+  it('heard partway through a countdown, plays it from where it has got to, so it keeps time with the lights', () => {
+    expect(raceCues(NO_CUES, counting(SPS * 1.5)).cues).toEqual(['countdown']);
+    expect(countdownFrom(counting(SPS * 1.5), setup)).toBeCloseTo(1.5, 9);
+    expect(countdownFrom(racing(10), setup)).toBeNull();
   });
 
   it('chimes once a lap, none at the start, and plays the finish jingle in place of the last lap s chime', () => {
@@ -51,40 +58,35 @@ describe('raceCues: the race heard, frame by frame (M6.4d)', () => {
   });
 
   it('plays nothing for a race already under way when it is first heard (a page opened mid-race), only what changes after', () => {
-    const memory = raceCues(NO_CUES, racing(5000, 1), setup).memory;
-    expect(raceCues(NO_CUES, racing(5000, 1), setup).cues).toEqual([]);
+    const memory = raceCues(NO_CUES, racing(5000, 1)).memory;
+    expect(raceCues(NO_CUES, racing(5000, 1)).cues).toEqual([]);
     expect(heardOver([racing(5001, 1), racing(7200, 2)], memory)).toEqual(['lap']);
-    expect(raceCues(NO_CUES, finished(10800, 3), setup).cues).toEqual([]);
+    expect(raceCues(NO_CUES, finished(10800, 3)).cues).toEqual([]);
   });
 
-  it('starts afresh on a restart: the new countdown beeps from its first light, with no stray chime or jingle', () => {
+  it('starts afresh on a restart: the new countdown plays from its first light, with no stray chime or jingle', () => {
     const before = heardOver([racing(7300, 2), finished(10800, 3)]);
     expect(before).toEqual(['finish']);
-    let memory = raceCues(NO_CUES, racing(7300, 2), setup).memory;
-    memory = raceCues(memory, finished(10800, 3), setup).memory;
-    expect(heardOver([counting(0), counting(1), counting(SPS)], memory)).toEqual(['beep', 'beep']);
+    let memory = raceCues(NO_CUES, racing(7300, 2)).memory;
+    memory = raceCues(memory, finished(10800, 3)).memory;
+    expect(heardOver([counting(0), counting(1), counting(SPS)], memory)).toEqual(['countdown']);
   });
 
   it('plays nothing without a race (free driving, the title)', () => {
     expect(heardOver([null, null, null])).toEqual([]);
-    let memory = raceCues(NO_CUES, racing(100, 1), setup).memory;
-    memory = raceCues(memory, null, setup).memory;
-    expect(raceCues(memory, null, setup).cues).toEqual([]);
+    let memory = raceCues(NO_CUES, racing(100, 1)).memory;
+    memory = raceCues(memory, null).memory;
+    expect(raceCues(memory, null).cues).toEqual([]);
   });
 });
 
 describe('cueNotes: what each cue made in code plays', () => {
-  const mean = (name: ToneCue) => {
-    const notes = cueNotes(name, cfg);
-    return notes.reduce((sum, note) => sum + note.pitch, 0) / notes.length;
-  };
-
-  it('is only the countdown s beeps and "go" and the lap s chime: no menu blips and no finish jingle (Tane, M6.4f)', () => {
-    expect([...TONE_CUES]).toEqual(['beep', 'go', 'lap']);
-    expect(Object.keys(cfg.cues).sort()).toEqual(['beep', 'go', 'lap']);
+  it('is only the lap s chime: the countdown and the finish are files (M6.4g), no menu blips (Tane, M6.4f)', () => {
+    expect([...TONE_CUES]).toEqual(['lap']);
+    expect(Object.keys(cfg.cues)).toEqual(['lap']);
   });
 
-  it('is a few short notes for each, audible, and over within a second and a half', () => {
+  it('is a few short notes, audible, and over within a second and a half', () => {
     for (const name of TONE_CUES) {
       const notes = cueNotes(name, cfg);
       expect(notes.length, name).toBeGreaterThan(0);
@@ -98,9 +100,5 @@ describe('cueNotes: what each cue made in code plays', () => {
         expect(note.gain, name).toBeLessThanOrEqual(1);
       }
     }
-  });
-
-  it('goes higher at "go" than for a red light', () => {
-    expect(mean('go')).toBeGreaterThan(mean('beep'));
   });
 });

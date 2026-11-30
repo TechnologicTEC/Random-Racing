@@ -146,7 +146,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.4d** The race and menu cues, pure (2026-11-30)
   - [x] **M6.4e** The cues on the page; Tane listens (2026-11-30; Tane to listen)
   - [x] **M6.4f** Trimmed to Tane's picks (2026-11-30; sound from files, Tane)
-  - [ ] **M6.4g** The sound files in: the countdown, the gravel, the finish
+  - [x] **M6.4g** The sound files in: the countdown, the gravel, the finish (2026-11-30)
   - [ ] **M6.4h** The music: six tracks, one an island; the results loop; Tane listens
 - **M6.6** Settings:
   - [ ] **M6.6a** Settings, pure, kept in `localStorage`

@@ -54,7 +54,6 @@ describe('groundSound: the ground under the wheels (M6.4c; rock and snow only si
       expect(heard[kind].gain, kind).toBeCloseTo(g[kind].gain, 9);
       quiet(heard, kind);
     }
-    expect(g.rock.filter).not.toBe(g.snow.filter);
   });
 
   it('gets louder with the speed, from nothing at its least to its full loudness, either way', () => {
@@ -81,9 +80,18 @@ describe('groundSound: the ground under the wheels (M6.4c; rock and snow only si
     quiet(half, 'rock');
   });
 
-  it('crunches over rock and snow in grains', () => {
-    expect(groundSound(on('rock'), 20, setup).rock.rate).toBeCloseTo(20 / g.rock.every, 9);
+  it('crunches over snow in grains', () => {
     expect(groundSound(on('snow'), 20, setup).snow.rate).toBeCloseTo(20 / g.snow.every, 9);
+  });
+
+  it('plays the gravel recording on rock faster with the speed, from its slowest at its least to its fastest at full (M6.4g)', () => {
+    const rate = (speed: number) => groundSound(on('rock'), speed, setup).rock.rate;
+    expect(rate(0)).toBeCloseTo(g.rock.rate[0], 9);
+    expect(rate(g.full)).toBeCloseTo(g.rock.rate[1], 9);
+    expect(rate(g.full * 2)).toBeCloseTo(g.rock.rate[1], 9);
+    expect(rate((g.least + g.full) / 2)).toBeGreaterThan(g.rock.rate[0]);
+    expect(rate((g.least + g.full) / 2)).toBeLessThan(g.rock.rate[1]);
+    expect(g.rock.rate[1]).toBeGreaterThan(g.rock.rate[0]);
   });
 });
 
