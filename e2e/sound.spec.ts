@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { config } from '../src/config';
-import { letGo, slideTo } from './drifting';
+import { GROUND_KINDS } from '../src/audio/sound';
+import { letGo, offRoad, slideTo } from './drifting';
 
 /**
- * The sound on the 3D page (M6.4b). Browsers allow no sound before the first key or click, so nothing is built
- * before one. What the sound is set to is read from `window.seedCircuit.sound`, not listened to.
+ * The sound on the 3D page (M6.4b; no engine since M6.4c). Browsers allow no sound before the first key or click, so
+ * nothing is built before one. What the sound is set to is read from `window.seedCircuit.sound`, not listened to.
  */
 
 /** Opens the 3D page driving freely, the car held still, and waits until its simulation is built. */
@@ -26,8 +27,19 @@ function collectErrors(page: Page): string[] {
 
 const status = (page: Page) => page.evaluate(() => window.seedCircuit.sound!.status());
 
+/** The loudest of the ground's sounds now, and which it is. */
+async function loudestGround(page: Page): Promise<{ kind: string; gain: number }> {
+  const targets = (await status(page)).targets;
+  let loudest = { kind: 'none', gain: 0 };
+  for (const kind of GROUND_KINDS) {
+    const gain = targets?.ground[kind].gain ?? 0;
+    if (gain > loudest.gain) loudest = { kind, gain };
+  }
+  return loudest;
+}
+
 test.describe('sound', () => {
-  test('is built only after the first key, then plays the engine, higher as the car speeds up', async ({ page }) => {
+  test('is built only after the first key; no engine: silent driving along the road', async ({ page }) => {
     const errors = collectErrors(page);
     await openDriving(page, 'seed=42');
     // A moment for anything that would wrongly start it.
@@ -38,14 +50,29 @@ test.describe('sound', () => {
     await page.keyboard.press('w');
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
     await expect.poll(async () => (await status(page)).context).toBe('running');
-    // Standing on the start line: the engine idles.
-    await expect.poll(async () => (await status(page)).targets?.engine.gain ?? 0).toBeGreaterThan(0);
-    const idle = (await status(page)).targets!.engine.pitch;
-    expect(idle).toBeCloseTo(config.sound.engine.low, 0);
+    await expect.poll(async () => (await status(page)).heard).toBe(true);
+    expect((await status(page)).targets).not.toHaveProperty('engine');
 
     await page.evaluate(() => window.seedCircuit.drive!.run(240, { throttle: 1 }));
-    await expect.poll(async () => (await status(page)).targets!.engine.pitch).toBeGreaterThan(idle + 20);
-    expect((await status(page)).targets!.master).toBe(config.sound.master);
+    await expect.poll(async () => (await status(page)).targets!.master).toBe(config.sound.master);
+    expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
+    expect((await status(page)).targets!.screech.gain).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('plays the ground off the road, and none back on it (M6.4c)', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = collectErrors(page);
+    await openDriving(page, 'seed=42');
+    await page.keyboard.press('w');
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    const ground = await offRoad(page, 42);
+    expect(ground, 'a way off the road').not.toBeNull();
+    await expect.poll(async () => (await loudestGround(page)).gain).toBeGreaterThan(0);
+    expect(['grass', 'sand', 'rock', 'snow']).toContain((await loudestGround(page)).kind);
+    // Coasting to a stop (held brake would reverse), the ground falls silent.
+    await page.evaluate(() => window.seedCircuit.drive!.run(900, {}));
+    await expect.poll(async () => (await loudestGround(page)).gain).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -91,12 +118,13 @@ test.describe('sound', () => {
     const errors = collectErrors(page);
     await openDriving(page, 'seed=42');
     await page.keyboard.press('w');
-    await expect.poll(async () => (await status(page)).targets?.engine.gain ?? 0).toBeGreaterThan(0);
+    await expect.poll(async () => (await status(page)).heard).toBe(true);
     await page.keyboard.press('Escape');
-    await expect.poll(async () => (await status(page)).targets!.engine.gain).toBe(0);
-    expect((await status(page)).heard).toBe(false);
+    await expect.poll(async () => (await status(page)).heard).toBe(false);
+    expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
+    expect((await status(page)).targets!.screech.gain).toBe(0);
     await page.keyboard.press('Escape');
-    await expect.poll(async () => (await status(page)).targets!.engine.gain).toBeGreaterThan(0);
+    await expect.poll(async () => (await status(page)).heard).toBe(true);
     expect(errors).toEqual([]);
   });
 
@@ -107,7 +135,7 @@ test.describe('sound', () => {
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
     await expect.poll(async () => (await status(page)).heard).toBe(false);
-    expect((await status(page)).targets?.engine.gain ?? 0).toBe(0);
+    expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
     expect(errors).toEqual([]);
   });
 });

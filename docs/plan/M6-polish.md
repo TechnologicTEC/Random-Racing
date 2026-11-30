@@ -56,7 +56,11 @@ Each part ends with passing tests and one commit (`docs/PLAN.md`, "The routine f
 | **M6.5e** | **The cost** with `npm run perf` (all effects within 1 ms a frame), and `drive-slide.jpg` and `drive-boost.jpg` taken again. **Done 2026-11-30:** `effects=off`; the sprites cost nothing measurable, everything with the bloom 1.1 to 1.2 ms over none (the bloom, for Tane at check-in 2); the pictures from seed 42 (`docs/STATE.md`) |
 | | **Check-in 2 with Tane**. **Done 2026-11-30** (`docs/STATE.md`): the effects better; the sound "too much ... like a hum" |
 | **M6.5f** | **Tane's tuning at check-in 2:** the flame level, straight back (`flame.lift` taken out, the splay kept); the smoke and sparks a touch smaller. **Done 2026-11-30** (`docs/STATE.md`) |
-| **M6.4c…** | **The sound reworked** (Tane at check-in 2): no engine; effect sounds for the drift, the boost and the ground under the wheels; a background song of our own as the last part (version 2 if it is too much). Split in plan mode |
+| **M6.4c** | **No engine; the ground under the wheels** (Tane at check-in 2; pure and on the page): the screech softer and only on the road or a kerb; grass, sand, rock, snow, a kerb and a wooden deck each a noise through its own band, by the share of the wheels on it and the speed, rock, snow, kerb and deck knocked; the road and the air silent. **Done 2026-11-30** (`docs/STATE.md`) |
+| **M6.4d** | **The race and menu cues, pure** (`src/audio/cues.ts`): a beep a red light and a higher note at go; a chime a lap; a finish jingle, brighter for a new best; a blip when a card's choice moves and a confirm note on Enter |
+| **M6.4e** | **The cues on the page**: a small synth; the browser tests count a beep, a chime and a blip. **Tane listens** |
+| **M6.4f** | **The tune per island, pure** (`src/audio/music.ts`, `createRng(seed, 'music')`): key, tempo, chords, bass, drums and a melody in a 16-bar loop |
+| **M6.4g** | **The tune on the page**: scheduled ahead, a few small voices, on the title and while driving, its own volume. **Tane listens**: kept, or version 2 |
 | **M6.6a** | The settings record, pure, kept in `localStorage` (quality, volume and mute, time of day, camera distance, the controls card) |
 | **M6.6b** | The settings card from the title and the pause card; the browser tests |
 | **M6.7a…** | Speed and size, split at its start once measured |

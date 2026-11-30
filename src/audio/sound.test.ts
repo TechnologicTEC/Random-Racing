@@ -2,7 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { NEUTRAL_INPUT, makeInput } from '../sim/input';
 import type { DriftView, WheelState } from '../sim/car/car';
-import { engineNote, hearCar, noiseSamples, onWoodenDeck, QUIET, screech, soundSetup, soundTargets, whooshAt, type SoundCar } from './sound';
+import {
+  GROUND_KINDS,
+  groundSound,
+  hearCar,
+  noiseSamples,
+  onWoodenDeck,
+  QUIET,
+  screech,
+  soundSetup,
+  soundTargets,
+  whooshAt,
+  type Ground,
+  type GroundKind,
+  type SoundCar,
+} from './sound';
 
 const cfg = config.sound;
 const top = config.car.engine.topSpeed;
@@ -18,37 +32,71 @@ const sliding = (tier: 0 | 1 | 2 | 3): DriftView => ({ ...STILL, phase: 'slide',
 /** The car at a step, going at a speed, with what else is given. */
 const car = (step: number, speed: number, more: Partial<SoundCar> = {}): SoundCar => ({ step, speed, input: NEUTRAL_INPUT, drift: STILL, wheels: DOWN, touch: null, ...more });
 
-describe('engineNote: the engine s two tones', () => {
-  it('rises in pitch with the speed, from its lowest at rest to its highest at top speed', () => {
-    expect(engineNote(0, 0, top, cfg).pitch).toBeCloseTo(cfg.engine.low, 9);
-    expect(engineNote(top, 0, top, cfg).pitch).toBeCloseTo(cfg.engine.high, 9);
-    let last = -Infinity;
-    for (let speed = 0; speed <= top; speed += 2) {
-      const { pitch } = engineNote(speed, 0, top, cfg);
-      expect(pitch).toBeGreaterThan(last);
-      last = pitch;
+describe('groundSound: the ground under the wheels (M6.4c, Tane at check-in 2)', () => {
+  const g = cfg.ground;
+  const on = (surface: WheelState['surface'], count = 4): WheelState[] =>
+    [0, 1, 2, 3].map((i) => (i < count ? wheel(true, surface) : wheel(false)));
+  const quiet = (heard: Ground, but: GroundKind | null = null) => {
+    for (const kind of GROUND_KINDS) if (kind !== but) expect(heard[kind].gain, kind).toBe(0);
+  };
+
+  it('is silent driving along the road: nothing hums', () => {
+    for (const speed of [0, 10, 30, top]) quiet(groundSound(DOWN, speed, false, setup));
+  });
+
+  it('gives each ground off the road its own sound, at its own loudness, and only that one', () => {
+    for (const kind of ['grass', 'sand', 'rock', 'snow'] as const) {
+      const heard = groundSound(on(kind), g.full, false, setup);
+      expect(heard[kind].gain, kind).toBeCloseTo(g[kind].gain, 9);
+      quiet(heard, kind);
     }
+    const kerb = groundSound(on('kerb'), g.full, false, setup);
+    expect(kerb.kerb.gain).toBeCloseTo(g.kerb.gain, 9);
+    quiet(kerb, 'kerb');
   });
 
-  it('is the same going backwards, and holds at its highest above top speed (a boost)', () => {
-    expect(engineNote(-6, 0.5, top, cfg)).toEqual(engineNote(6, 0.5, top, cfg));
-    expect(engineNote(top * 1.15, 0, top, cfg).pitch).toBeCloseTo(cfg.engine.high, 9);
+  it('plays each ground through its own filter, so each sounds different', () => {
+    expect(new Set(GROUND_KINDS.map((kind) => g[kind].filter)).size).toBe(GROUND_KINDS.length);
   });
 
-  it('revs a little with the throttle, even standing on the start line', () => {
-    const idle = engineNote(0, 0, top, cfg);
-    const revved = engineNote(0, 1, top, cfg);
-    expect(revved.pitch).toBeGreaterThan(idle.pitch);
-    expect(revved.pitch).toBeLessThan(cfg.engine.high);
-    expect(revved.gain).toBeGreaterThan(idle.gain);
-    expect(idle.gain).toBeGreaterThan(0);
-  });
-
-  it('plays its second tone at a fixed step above the first', () => {
-    for (const speed of [0, 20, top]) {
-      const note = engineNote(speed, 0.5, top, cfg);
-      expect(note.second).toBeCloseTo(note.pitch * cfg.engine.second, 9);
+  it('gets louder with the speed, from nothing at its least to its full loudness, either way', () => {
+    const at = (speed: number) => groundSound(on('grass'), speed, false, setup).grass.gain;
+    expect(at(0)).toBe(0);
+    expect(at(g.least)).toBe(0);
+    let last = 0;
+    for (let speed = g.least + 1; speed <= g.full; speed += 2) {
+      expect(at(speed)).toBeGreaterThan(last);
+      last = at(speed);
     }
+    expect(at(g.full * 2)).toBeCloseTo(g.grass.gain, 9);
+    expect(groundSound(on('grass'), -12, false, setup)).toEqual(groundSound(on('grass'), 12, false, setup));
+  });
+
+  it('gets louder with more wheels on it, and is silent in the air', () => {
+    const wheels = (count: number) => groundSound(on('sand', count), g.full, false, setup).sand.gain;
+    expect(wheels(2)).toBeCloseTo(wheels(4) / 2, 9);
+    expect(wheels(1)).toBeLessThan(wheels(2));
+    quiet(groundSound(UP, g.full, false, setup));
+    // Two wheels on the grass and two on the road: half the grass, nothing from the road.
+    const half = groundSound([wheel(true, 'grass'), wheel(true, 'grass'), wheel(true), wheel(true)], g.full, false, setup);
+    expect(half.grass.gain).toBeCloseTo(g.grass.gain / 2, 9);
+    quiet(half, 'grass');
+  });
+
+  it('rattles over a kerb once a stripe, crunches over rock and snow in grains, and swishes steadily through grass and sand', () => {
+    expect(groundSound(on('kerb'), 20, false, setup).kerb.rate).toBeCloseTo(20 / config.road.kerbStripe, 9);
+    expect(groundSound(on('rock'), 20, false, setup).rock.rate).toBeCloseTo(20 / g.rock.every, 9);
+    expect(groundSound(on('snow'), 20, false, setup).snow.rate).toBeCloseTo(20 / g.snow.every, 9);
+    expect(groundSound(on('grass'), 20, false, setup).grass.rate).toBe(0);
+    expect(groundSound(on('sand'), 20, false, setup).sand.rate).toBe(0);
+  });
+
+  it('rumbles on a wooden deck, a knock a plank, in place of the road', () => {
+    const heard = groundSound(DOWN, g.full, true, setup);
+    expect(heard.wood.gain).toBeCloseTo(g.wood.gain, 9);
+    expect(heard.wood.rate).toBeCloseTo(g.full / config.road.bridges.look.plank, 9);
+    quiet(heard, 'wood');
+    quiet(groundSound(UP, g.full, true, setup));
   });
 });
 
@@ -65,6 +113,13 @@ describe('screech: the tyres in a slide', () => {
       expect(heard[k]!.filter).toBeGreaterThan(heard[k - 1]!.filter);
     }
     expect(heard[0]!.gain).toBeGreaterThan(0);
+  });
+
+  it('is silent sliding off the road: only tyres on the road or a kerb squeal (the ground has its own sound)', () => {
+    const grass = [wheel(true, 'grass'), wheel(true, 'grass'), wheel(true, 'grass'), wheel(true, 'grass')];
+    expect(screech(sliding(2), 30, grass, cfg).gain).toBe(0);
+    const kerb = [wheel(true, 'kerb'), wheel(true, 'grass'), wheel(false), wheel(false)];
+    expect(screech(sliding(2), 30, kerb, cfg).gain).toBeGreaterThan(0);
   });
 
   it('is silent with every wheel off the ground, and when the car is too slow to squeal', () => {
@@ -122,22 +177,27 @@ describe('soundTargets: what the page sets the sounds to each frame (M6.4b)', ()
   it('passes on what is heard, at the configured volume', () => {
     const targets = soundTargets(heard, false, cfg);
     expect(targets.master).toBe(cfg.master);
-    expect(targets.engine).toEqual(heard.engine);
     expect(targets.screech).toEqual(heard.screech);
-    expect(targets.rumble).toEqual(heard.rumble);
+    expect(targets.ground).toEqual(heard.ground);
+    expect(targets).not.toHaveProperty('engine');
   });
 
-  it('silences the car when it is not heard (paused, on a menu, another camera), keeping the pitches where they were', () => {
-    const targets = soundTargets(null, false, cfg);
-    expect(targets.engine.gain).toBe(0);
+  it('silences the car when it is not heard (paused, on a menu, another camera), keeping the rates where they were', () => {
+    const was = soundTargets(heard, false, cfg);
+    const targets = soundTargets(null, false, cfg, was);
     expect(targets.screech.gain).toBe(0);
-    expect(targets.rumble.gain).toBe(0);
+    expect(targets.screech.filter).toBe(was.screech.filter);
+    for (const kind of GROUND_KINDS) {
+      expect(targets.ground[kind].gain).toBe(0);
+      expect(targets.ground[kind].rate).toBe(was.ground[kind].rate);
+    }
     expect(targets.master).toBe(cfg.master);
+    for (const kind of GROUND_KINDS) expect(soundTargets(null, false, cfg).ground[kind]).toEqual({ gain: 0, rate: 0 });
   });
 
   it('turns everything down to nothing when muted', () => {
     expect(soundTargets(heard, true, cfg).master).toBe(0);
-    expect(soundTargets(heard, true, cfg).engine).toEqual(heard.engine);
+    expect(soundTargets(heard, true, cfg).ground).toEqual(heard.ground);
   });
 });
 
@@ -158,18 +218,22 @@ describe('noiseSamples: the noise the screech, rumble and whoosh are made from (
 });
 
 describe('hearCar: everything heard from the car, frame by frame', () => {
-  it('runs the engine and nothing else on a quiet drive', () => {
-    const { heard } = hearCar(QUIET, car(10, 20), false, setup);
-    expect(heard.engine).toEqual(engineNote(20, 0, top, cfg));
-    expect(heard.screech.gain).toBe(0);
-    expect(heard.rumble.gain).toBe(0);
-    expect(heard.whoosh).toBe(0);
-    expect(heard.thud).toBe(0);
+  it('hears nothing on a quiet drive along the road, full throttle or not: no engine (Tane at check-in 2)', () => {
+    for (const input of [NEUTRAL_INPUT, makeInput({ throttle: 1 })]) {
+      const { heard } = hearCar(QUIET, car(10, 20, { input }), false, setup);
+      expect(heard).not.toHaveProperty('engine');
+      expect(heard.screech.gain).toBe(0);
+      for (const kind of GROUND_KINDS) expect(heard.ground[kind].gain).toBe(0);
+      expect(heard.whoosh).toBe(0);
+      expect(heard.thud).toBe(0);
+    }
   });
 
-  it('reads the throttle from the driver s input', () => {
-    const { heard } = hearCar(QUIET, car(10, 0, { input: makeInput({ throttle: 1 }) }), false, setup);
-    expect(heard.engine).toEqual(engineNote(0, 1, top, cfg));
+  it('hears the ground under the wheels', () => {
+    const grass = [wheel(true, 'grass'), wheel(true, 'grass'), wheel(true, 'grass'), wheel(true, 'grass')];
+    const { heard } = hearCar(QUIET, car(10, 20, { wheels: grass }), false, setup);
+    expect(heard.ground).toEqual(groundSound(grass, 20, false, setup));
+    expect(heard.ground.grass.gain).toBeGreaterThan(0);
   });
 
   it('whooshes once when a boost starts, at its tier, and again when a new one starts while it runs', () => {
@@ -219,15 +283,8 @@ describe('hearCar: everything heard from the car, frame by frame', () => {
   it('screeches in a slide and rumbles on a wooden deck', () => {
     const { heard } = hearCar(QUIET, car(10, 30, { drift: sliding(3) }), true, setup);
     expect(heard.screech).toEqual(screech(sliding(3), 30, DOWN, cfg));
-    expect(heard.rumble.gain).toBeGreaterThan(0);
+    expect(heard.ground.wood.gain).toBeGreaterThan(0);
     // One knock per plank.
-    expect(heard.rumble.rate).toBeCloseTo(30 / config.road.bridges.look.plank, 9);
-  });
-
-  it('rumbles louder the faster the car crosses, up to a limit', () => {
-    const at = (speed: number): number => hearCar(QUIET, car(10, speed), true, setup).heard.rumble.gain;
-    expect(at(5)).toBeLessThan(at(15));
-    expect(at(cfg.rumble.full)).toBeCloseTo(cfg.rumble.gain, 9);
-    expect(at(cfg.rumble.full * 2)).toBeCloseTo(cfg.rumble.gain, 9);
+    expect(heard.ground.wood.rate).toBeCloseTo(30 / config.road.bridges.look.plank, 9);
   });
 });
