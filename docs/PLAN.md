@@ -148,7 +148,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.4f** Trimmed to Tane's picks (2026-11-30; sound from files, Tane)
   - [x] **M6.4g** The sound files in: the countdown, the gravel, the finish (2026-11-30)
   - [x] **M6.4h** The music: six tracks, one an island; the results loop; Tane listens (2026-12-01; Tane listened)
-  - [ ] **M6.4i** The sound's balance (Tane, 2026-12-01): the music quieter; lowered under the countdown; stopped at the finish line
+  - [x] **M6.4i** The sound's balance (Tane, 2026-12-01): the music quieter; lowered under the countdown; stopped at the finish line (2026-12-01; Tane to listen)
 - **M6.6** Settings:
   - [ ] **M6.6a** Settings, pure, kept in `localStorage`
   - [ ] **M6.6b** The settings card on the page
