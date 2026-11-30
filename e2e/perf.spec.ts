@@ -42,10 +42,11 @@ const rows: Row[] = [];
 let card = '';
 
 /**
- * The drift's effects in the driving view (6h-5): a slide held at tier 3, with the bloom and without it. The
- * difference between the two is what the bloom costs; it draws nothing while no effect is shown.
+ * The drift's effects in the driving view (6h-5): a slide held at tier 3, with the bloom, without it, and with no
+ * effects at all (M6.5e, `effects=off`). The difference between the first two is what the bloom costs (it draws
+ * nothing while no effect is shown); between the first and the last, what all the effects cost.
  */
-const drift: Record<string, string> = { bloom: 'still=1', 'no bloom': 'still=1&bloom=0' };
+const drift: Record<string, string> = { bloom: 'still=1', 'no bloom': 'still=1&bloom=0', 'no effects': 'still=1&effects=off' };
 
 /**
  * Brings the car into a tier 3 slide and keeps it there (`still=1` holds it). A held picture is drawn only when

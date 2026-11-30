@@ -226,7 +226,8 @@ const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the la
  * of the lap's longest tunnel, looking in) or `at=x,z` for a close view of one place;
  * `time=17:45` to open at that time of day instead of the seed's own (held to daylight);
  * `decor=off` to leave out the trees, rocks and clouds; `grass=off` to leave out the grass blades;
- * `water=off` to leave out the surface of the sea; `fps=1` to open with the frame times showing (the F key shows and hides them);
+ * `water=off` to leave out the surface of the sea; `effects=off` to leave out the car's effects (sparks, smoke, dust, the
+ * flame and the speed lines; for `npm run perf`); `fps=1` to open with the frame times showing (the F key shows and hides them);
  * `shadows=off` to leave out every shadow; `shadowSky=0.5` for a shadow to take that share of the sky's light (0 to 1); `quality=low` (or high) to open at that quality, which the page otherwise
  * remembers from last time (the Quality button and the Q key switch it);
  * `sync=1` to wait for the graphics card to finish each frame before the next, so frame times are what frames cost (for `npm run perf`);
@@ -272,6 +273,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     shadows: params.get('shadows') !== 'off',
     // `bloom=0` (or `off`) turns off the glow round the drift's effects (6h-5).
     bloom: params.get('bloom') !== '0' && params.get('bloom') !== 'off',
+    // `effects=off` draws none of the car's effects (sparks, smoke, dust, flame, speed lines), to measure their cost (M6.5e).
+    effects: params.get('effects') !== 'off',
   };
   /** The drift effects' pictures, once loaded: kept, so a view rebuilt for another quality level has them too. */
   let effectTextures: EffectTextures | null = null;
@@ -494,14 +497,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    view.setCar(state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null);
+    const pose = state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null;
+    view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
+    // How many of the effects' sprites are drawn with the car, for the tests.
+    const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
+    if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
     ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null ? ghostPlace(ghost.record, moment) : null;
     view.setGhost(ghostShown && restingKart ? ghostPose(ghostShown, restingKart) : null, config.ghost.opacity);
     document.body.dataset.ghostShown = String(ghostShown !== null);
     // Speed lines while a boost runs, in the driving view only.
-    view.setSpeedLines(state && mode === 'chase' ? speedLines(state.drift, state.step, tuned.render.car, tuned.sim.stepsPerSecond) : []);
+    view.setSpeedLines(state && mode === 'chase' && shownParts.effects ? speedLines(state.drift, state.step, tuned.render.car, tuned.sim.stepsPerSecond) : []);
     document.body.dataset.driveCar = state ? 'shown' : 'hidden';
     if (state) {
       const speed = String(Math.round(Math.abs(state.speed) * 3.6));

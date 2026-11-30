@@ -53,7 +53,7 @@ Each part ends with passing tests and one commit (`docs/PLAN.md`, "The routine f
 | **M6.5b** | **Smoke and sparks reworked.** The tyre smoke left in the world like the dust, fuller and longer; the sparks bigger, flying in arcs and falling, readable from the chase camera. **Done 2026-11-30:** `smokeSprites` (`render/trailEffects.ts`), `sparkFlight` (`render/driftEffects.ts`); made slightly smaller at Tane's word (`docs/STATE.md`) |
 | **M6.5c** | **The boost flame** seen from the chase camera (from straight behind it is two dots today). **Done 2026-11-30:** the jets splayed out and lifted (`render.car.flame.splay`, `lift`), the flare a disc in the tier's colour (`docs/STATE.md`) |
 | **M6.5d** | **Speed lines** that can be seen while a boost runs (faint 1-pixel lines today), still never over the picture's middle. **Done 2026-11-30:** thin wedges up to 3 pixels of a 720-pixel picture wide (`speedLineWedge`, `render.car.speedLines.width`), longer and half opaque (`docs/STATE.md`) |
-| **M6.5e** | **The cost** with `npm run perf` (all effects within 1 ms a frame), and `drive-slide.jpg` and `drive-boost.jpg` taken again |
+| **M6.5e** | **The cost** with `npm run perf` (all effects within 1 ms a frame), and `drive-slide.jpg` and `drive-boost.jpg` taken again. **Done 2026-11-30:** `effects=off`; the sprites cost nothing measurable, everything with the bloom 1.1 to 1.2 ms over none (the bloom, for Tane at check-in 2); the pictures from seed 42 (`docs/STATE.md`) |
 | | **Check-in 2 with Tane** |
 | **M6.6a** | The settings record, pure, kept in `localStorage` (quality, volume and mute, time of day, camera distance, the controls card) |
 | **M6.6b** | The settings card from the title and the pause card; the browser tests |
