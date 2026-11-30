@@ -139,7 +139,9 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.5c** The boost flame seen from the chase camera (2026-11-30)
   - [x] **M6.5d** Speed lines that can be seen (2026-11-30)
   - [x] **M6.5e** The cost (`npm run perf`) and the visual bar's drive pictures taken again (2026-11-30)
-- [ ] **Check-in 2 with Tane** after M6.5 (after M6.4 if M6.5 is cut): listen and look
+- [x] **Check-in 2 with Tane** after M6.5 (after M6.4 if M6.5 is cut): listen and look (2026-11-30; answers in STATE.md, "Check-in 2 with Tane")
+  - [x] **M6.5f** Tane's tuning: the flame straight back, the smoke and sparks a touch smaller (2026-11-30)
+- [ ] **M6.4 reworked** (Tane at check-in 2): no engine sound; effect sounds for the drift, the boost and the ground; a background song as the last part (version 2 if too much). Planned and split in plan mode
 - **M6.6** Settings:
   - [ ] **M6.6a** Settings, pure, kept in `localStorage`
   - [ ] **M6.6b** The settings card on the page

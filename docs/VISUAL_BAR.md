@@ -85,7 +85,7 @@ The car was drawn in step 5c, to the proposal below, and Tane approved it at che
 - **The readout** is a card like the others, in a bottom corner: the speed in large figures, the surface, the place on the lap in small figures ("1.23 of 2.61 km · next checkpoint 13 of 25"), the drift tier as a dot of the tier's colour.
 - **A respawn** (8c) whites the picture out into the cards' pale off-white (`RESPAWN_FADE`) over the last 0.3 s of the wait and clears it over 0.4 s with the car back on the road; the cards stay on top, readable. Nothing else is drawn for it.
 
-`drive-slide.jpg` and `drive-boost.jpg` were taken on 2026-11-18 (6h-5) from the browser suite's `world-00007-drive-slide.png` and `-drive-boost.png` (headless Chromium, 1280 by 720, saved as JPEG at quality 85 like the others), and Tane accepted them at Milestone 3's sign-off (2026-11-23). **Taken again on 2026-11-30 (M6.5e)** the same way from `world-00042-drive-slide.png` and `-drive-boost.png`, after the effects of M6.5: seed 42's tier 3 slide stays on the road, so the smoke shows with the sparks, and its boost is seen from straight behind.
+`drive-slide.jpg` and `drive-boost.jpg` were taken on 2026-11-18 (6h-5) from the browser suite's `world-00007-drive-slide.png` and `-drive-boost.png` (headless Chromium, 1280 by 720, saved as JPEG at quality 85 like the others), and Tane accepted them at Milestone 3's sign-off (2026-11-23). **Taken again on 2026-11-30 (M6.5e, and again in M6.5f with the level flame and the smaller smoke and sparks)** the same way from `world-00042-drive-slide.png` and `-drive-boost.png`, after the effects of M6.5: seed 42's tier 3 slide stays on the road, so the smoke shows with the sparks, and its boost is seen from straight behind.
 
 ## What fails the bar
 

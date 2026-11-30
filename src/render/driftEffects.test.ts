@@ -138,13 +138,13 @@ describe('the sparks', () => {
     }
   });
 
-  it('are big enough to read from the chase camera: heads nine pixels across and streaks two dozen long on a 720-pixel picture', () => {
+  it('are big enough to read from the chase camera: heads eight pixels across and streaks two dozen long on a 720-pixel picture', () => {
     const { back, height, fieldOfView } = config.camera.chase;
     const away = Math.hypot(back - WHEELS[1].z, height - WHEELS[1].y);
     const pixelsPerMetre = 720 / (2 * away * Math.tan((fieldOfView * Math.PI) / 360));
     const all = sprites(sliding(3));
     const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
-    expect(2 * middle(ofKind(all, 'star').map((s) => s.width)) * pixelsPerMetre).toBeGreaterThanOrEqual(9);
+    expect(2 * middle(ofKind(all, 'star').map((s) => s.width)) * pixelsPerMetre).toBeGreaterThanOrEqual(8);
     expect(2 * middle(ofKind(all, 'streak').map((s) => s.length)) * pixelsPerMetre).toBeGreaterThanOrEqual(24);
   });
 
@@ -214,12 +214,13 @@ describe('the boost flame', () => {
       expect(outer).toHaveLength(2);
       expect(new Set(outer.map((s) => Math.sign(s.at.x)))).toEqual(new Set([-1, 1]));
       for (const s of outer) {
-        // Back, splayed out to its own side and lifted a little, so the chase camera behind sees its length (M6.5c).
-        const { splay, lift } = look.flame;
+        // Back and level, splayed out to its own side so the chase camera behind sees its length (M6.5c); not
+        // pointing up (Tane at check-in 2: straight back).
+        const { splay } = look.flame;
         expect(Math.hypot(s.axis.x, s.axis.y, s.axis.z)).toBeCloseTo(1, 9);
-        expect(s.axis.x).toBeCloseTo(Math.sign(s.at.x) * Math.sin(splay) * Math.cos(lift), 9);
-        expect(s.axis.y).toBeCloseTo(Math.sin(lift), 9);
-        expect(s.axis.z).toBeCloseTo(Math.cos(splay) * Math.cos(lift), 9);
+        expect(s.axis.x).toBeCloseTo(Math.sign(s.at.x) * Math.sin(splay), 9);
+        expect(s.axis.y).toBeCloseTo(0, 9);
+        expect(s.axis.z).toBeCloseTo(Math.cos(splay), 9);
         expect(s.axis.z).toBeGreaterThan(0.8);
         expect(s.at.z).toBeGreaterThan(1);
         expect(2 * s.length).toBeCloseTo(flameLength(drift, 42, look), 9);

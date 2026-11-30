@@ -1420,9 +1420,9 @@ export interface KartViewConfig {
     surfaces: { grass: number; sand: number; rock: number; snow: number };
   };
   /**
-   * The boost flame: two jets pointing back from the engine, `spread` metres either side of its middle, splayed out to
-   * their own sides by `splay` and lifted by `lift` (radians, M6.5c: straight back, the chase camera saw each end on, as
-   * a dot), in the boost's tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by
+   * The boost flame: two level jets pointing back from the engine, `spread` metres either side of its middle, splayed
+   * out to their own sides by `splay` radians (M6.5c: straight back, the chase camera saw each end on, as a dot; lifted
+   * too until check-in 2, when Tane wanted them straight back), in the boost's tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by
    * `flicker` of the length either way, step by step; a pale core `core` of the width inside each, and a flare
    * `flare` across (half, by tier) where each leaves the exhaust. Never longer than the car.
    */
@@ -1433,7 +1433,6 @@ export interface KartViewConfig {
     flicker: number;
     spread: number;
     splay: number;
-    lift: number;
     flare: readonly [number, number, number];
   };
   /** In a slide the body leans out of the corner by up to `lean` radians, and the front wheels are drawn turned `counterSteer` radians against it; the hop squashes the body by up to `squash` of its height as it lands. All drawn only. */
@@ -2733,10 +2732,10 @@ export const config: GameConfig = {
       // 6h-5 (Tane: sprites and bloom): a trickle at the first tier, a spray at the third. Twice as bright as the screen
       // shows for the bloom: at 3 the many sparks where they are born summed to a white glow. M6.5b: starting values
       // for arcs that read from the chase camera, for Tane on pictures.
-      sparks: { perStep: [1, 2, 3], life: 0.4, speed: [3, 4, 5], spread: [0.35, 0.6, 0.9], gravity: 12, patch: [0.1, 0.15], length: 0.18, width: 0.025, head: 0.07, glow: 2 },
+      sparks: { perStep: [1, 2, 3], life: 0.4, speed: [3, 4, 5], spread: [0.35, 0.6, 0.9], gravity: 12, patch: [0.1, 0.15], length: 0.16, width: 0.022, head: 0.062, glow: 2 },
       burst: { life: 0.2, count: 14, reach: 1.8, size: 0.22 },
       // M6.5b: starting values, for Tane on pictures.
-      smoke: { every: 2, life: 1, size: [0.4, 1.4], rise: 0.9, spread: 0.8, alpha: 0.55, fadeIn: 0.05, carry: 0.45 },
+      smoke: { every: 2, life: 1, size: [0.35, 1.2], rise: 0.9, spread: 0.8, alpha: 0.55, fadeIn: 0.05, carry: 0.45 },
       // M6.5a: starting values, for Tane on pictures.
       dust: {
         every: 2,
@@ -2753,7 +2752,7 @@ export const config: GameConfig = {
         surfaces: { grass: 0.7, sand: 1, rock: 0.5, snow: 1 },
       },
       // M6.5c: starting values, for Tane at check-in 2. About 26 degrees out and 17 up.
-      flame: { lengths: [0.7, 1, 1.3], width: 0.2, core: 0.5, flicker: 1 / 6, spread: 0.2, splay: 0.45, lift: 0.3, flare: [0.16, 0.2, 0.24] },
+      flame: { lengths: [0.7, 1, 1.3], width: 0.2, core: 0.5, flicker: 1 / 6, spread: 0.2, splay: 0.45, flare: [0.16, 0.2, 0.24] },
       // About 4 degrees of lean, 14 of counter-steer, 6% of squash.
       lean: 0.07,
       counterSteer: 0.25,

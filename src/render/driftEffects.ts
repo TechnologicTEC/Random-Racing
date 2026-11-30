@@ -173,12 +173,13 @@ function burst({ rear }: EffectInput, tier: 1 | 2 | 3, age: number, look: KartVi
 
 /**
  * Two jets pointing back from the exhaust and out to their own sides in the tier's colour, each with a pale core and a
- * flare where it leaves: splayed and lifted so the chase camera straight behind sees their length (M6.5c).
+ * flare where it leaves: level, splayed out so the chase camera straight behind sees their length (M6.5c; the lift
+ * taken out at check-in 2, Tane: straight back).
  */
 function flame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite[]): void {
   const length = flameLength(drift, step, look);
   const tier = drift.boostTier as 1 | 2 | 3;
-  const { width, core, spread, splay, lift } = look.flame;
+  const { width, core, spread, splay } = look.flame;
   const flare = look.flame.flare[tier - 1]!;
   const glow = look.sparks.glow;
   const outer = blend(linear(SPARK[tier - 1]!), linear(SPARK[tier - 1]!), 0, glow);
@@ -187,7 +188,7 @@ function flame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite
   const mid = blend(linear(FLAME.core), linear(SPARK[tier - 1]!), 0.9, glow);
   for (const side of [-1, 1]) {
     const x = EXHAUST.x + side * spread;
-    const axis = { x: side * Math.sin(splay) * Math.cos(lift), y: Math.sin(lift), z: Math.cos(splay) * Math.cos(lift) };
+    const axis = { x: side * Math.sin(splay), y: 0, z: Math.cos(splay) };
     const along = (d: number): Vec3 => ({ x: x + axis.x * d, y: EXHAUST.y + axis.y * d, z: EXHAUST.z + axis.z * d });
     out.push({ kind: 'flame', at: along(length / 2), axis, width, length: length / 2, colour: outer, alpha: 1 });
     out.push({ kind: 'flame', at: along(length * 0.35), axis, width: width * core, length: length * 0.35, colour: pale, alpha: 1 });
