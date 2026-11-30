@@ -2134,6 +2134,17 @@ export interface GameConfig {
   render: RenderConfig;
   camera: CameraConfig;
   sound: SoundConfig;
+  settings: SettingsConfig;
+}
+
+/** The player's settings (M6.6, `app/settings.ts`): drawing and sound only, never the simulation or the generator. */
+export interface SettingsConfig {
+  /** A volume moves by this many percent a step on the settings card. */
+  volumeStep: number;
+  /** The time of day moves by this many hours a step. */
+  timeStep: number;
+  /** The chase camera's distance behind the car and height above it, as a share of `camera.chase`'s, at each setting. */
+  camera: { near: number; middle: number; far: number };
 }
 
 /** The parts of the config that generation needs. */
@@ -2895,5 +2906,11 @@ export const config: GameConfig = {
     cues: {
       lap: { wave: 'triangle', notes: [[880, 0, 0.12, 0.2], [1320, 0.1, 0.25, 0.2]] },
     },
+  },
+  // M6.6a: starting values (Tane, 2026-12-01: Near, Middle and Far, Middle today's camera; volumes in steps of 10%).
+  settings: {
+    volumeStep: 10,
+    timeStep: 0.5,
+    camera: { near: 0.8, middle: 1, far: 1.3 },
   },
 };

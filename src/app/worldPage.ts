@@ -42,6 +42,7 @@ import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, typ
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
+import { farthestBack } from './settings';
 import { nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
@@ -1105,7 +1106,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         const { line, profile } = result.track.candidates[result.track.winnerIndex]!;
         const { cross, width, tunnels } = result.road;
         // In front of a portal as far as the chase camera stands behind the car.
-        roomAt = tunnels.spans.length > 0 ? tunnelRooms(line, profile.height, cross, width, tunnels.spans, tunnels, config, config.camera.chase.back + 2) : undefined;
+        roomAt = tunnels.spans.length > 0 ? tunnelRooms(line, profile.height, cross, width, tunnels.spans, tunnels, config, farthestBack(config.camera.chase) + 2) : undefined;
       }
       view.load(result, roomAt);
       report = result.report;

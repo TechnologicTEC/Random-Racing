@@ -4,13 +4,18 @@ import { generateWorld } from '../gen/generate';
 import { ROAD_MATERIAL } from '../gen/road/ribbon';
 import { trianglesOf, tunnelBoxes, tunnelRooms } from '../gen/road/tunnels';
 import { generateTrack } from '../gen/track/pipeline';
+import type { ChaseConfig } from '../config';
 import type { DeckBox } from '../gen/road/bridges';
 import type { WorldResult } from '../gen/types';
 import { sampleField } from '../gen/world/heightfield';
 import { quatFromAxes, type Quat } from '../sim/quat';
+import { chaseFor, DEFAULT_SETTINGS, farthestBack } from '../app/settings';
 import { chaseNext, chaseStart, type ChaseCar, type ChaseView } from './chase';
 
-const cfg = config.camera.chase;
+/** The chase camera at each distance the settings offer (M6.6a). */
+const CAMERAS = (['near', 'middle', 'far'] as const).map((camera) => [camera, chaseFor(config.camera.chase, { ...DEFAULT_SETTINGS, camera })] as const);
+/** The tunnels' rooms reach as far round as the page has them: past the farthest camera's distance (M6.6a). */
+const ROOM_REACH = farthestBack(config.camera.chase) + 2;
 /** The car's middle stands this far above the road (as at the start line). */
 const RIDE = 0.56;
 /** A box or a face is only hit this far inside it, so a sight line grazing its surface does not count. */
@@ -76,7 +81,7 @@ function facing(fx: number, fz: number): Quat {
 function tunnelsOf(world: WorldResult) {
   const { line, profile } = world.track.candidates[world.track.winnerIndex]!;
   const { cross, width, tunnels } = world.road;
-  const rooms = tunnelRooms(line, profile.height, cross, width, tunnels.spans, tunnels, config, cfg.back + 2);
+  const rooms = tunnelRooms(line, profile.height, cross, width, tunnels.spans, tunnels, config, ROOM_REACH);
   const boxes = tunnelBoxes(line, profile.height, cross, width, tunnels.spans, config);
   const portal = trianglesOf(tunnels.mesh, ROAD_MATERIAL.portal);
   const faces: [Point, Point, Point][] = [];
@@ -91,7 +96,7 @@ function tunnelsOf(world: WorldResult) {
 type Tunnels = ReturnType<typeof tunnelsOf>;
 
 /** What is wrong with a view of a car in a world's tunnels: the eye in a wall or the ceiling, the car hidden behind one or a portal's face, or the eye above the ceiling's clearance. */
-function problemWith(view: ChaseView, carAt: Point, t: Tunnels): string | null {
+function problemWith(view: ChaseView, carAt: Point, t: Tunnels, cfg: ChaseConfig): string | null {
   const eye = view.eye;
   for (const box of t.boxes) {
     // Most boxes are far from both: skip them at once.
@@ -112,7 +117,7 @@ function onRoad(t: Tunnels, i: number, lateral: number, up: number): Point {
   return { x: line.x[i]! - line.tz[i]! * lateral, y: t.height[i]! + (t.cross ? t.cross[i]! * lateral : 0) + up, z: line.z[i]! + line.tx[i]! * lateral };
 }
 
-describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c)', () => {
+describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c), at every distance (M6.6a)', () => {
   const seeds = Array.from({ length: 200 }, (_, k) => k + 1);
   const tunnelled = seeds.filter((seed) => {
     const track = generateTrack(seed, config);
@@ -124,7 +129,7 @@ describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c)', () => {
     expect(tunnelled).toEqual([11, 13, 35, 50, 82, 130, 136, 140, 146, 171, 174, 176, 179]);
   });
 
-  it('never stands in a wall, behind one or a portal’s face, or over the ceiling, for a car standing anywhere across the road from 20 m before each tunnel to 20 m after it, facing any way', () => {
+  it.each(CAMERAS)('%s: never stands in a wall, behind one or a portal’s face, or over the ceiling, for a car standing anywhere across the road from 20 m before each tunnel to 20 m after it, facing any way', (_name, cfg) => {
     let views = 0;
     for (const [w, t] of worlds.entries()) {
       const n = t.line.count;
@@ -143,7 +148,7 @@ describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c)', () => {
               const car: ChaseCar = { position: at, rotation: facing(fx, fz), velocity: { x: 0, y: 0, z: 0 } };
               const view = chaseStart(car, t.groundAt, cfg, t.rooms);
               views++;
-              const problem = problemWith(view, at, t);
+              const problem = problemWith(view, at, t, cfg);
               expect(problem, `seed ${tunnelled[w]} sample ${i} lateral ${lateral.toFixed(1)} turned ${turn * 30} degrees`).toBeNull();
             }
           }
@@ -153,7 +158,7 @@ describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c)', () => {
     expect(views).toBeGreaterThan(50_000);
   });
 
-  it('never does so for a car driven through each tunnel at 45 m/s, down the middle and weaving from barrier to barrier, sliding', () => {
+  it.each(CAMERAS)('%s: never does so for a car driven through each tunnel at 45 m/s, down the middle and weaving from barrier to barrier, sliding', (_name, cfg) => {
     const dt = 1 / 60;
     const speed = 45;
     for (const [w, t] of worlds.entries()) {
@@ -181,7 +186,7 @@ describe('the chase camera in every tunnel of seeds 1 to 200 (M6.2c)', () => {
               drift: weave ? { phase: 'slide', dir, boostLeft: 0 } : undefined,
             };
             view = view ? chaseNext(view, car, dt, t.groundAt, cfg, t.rooms) : chaseStart(car, t.groundAt, cfg, t.rooms);
-            const problem = problemWith(view, at, t);
+            const problem = problemWith(view, at, t, cfg);
             expect(problem, `seed ${tunnelled[w]} at ${d.toFixed(1)} m${weave ? ', weaving' : ''}`).toBeNull();
           }
         }
