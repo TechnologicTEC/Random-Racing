@@ -61,7 +61,7 @@ Each part ends with passing tests and one commit (`docs/PLAN.md`, "The routine f
 | **M6.4e** | **The cues on the page**: a small synth; the browser tests count a beep, a chime and a blip. **Tane listens**. **Done 2026-11-30** (`docs/STATE.md`) |
 | **M6.4f** | **Trimmed to Tane's picks** (sound from files, Tane 2026-11-30): rock and snow the only grounds heard; no menu blips; no finish made in code. **Done 2026-11-30** (`docs/STATE.md`) |
 | **M6.4g** | **The sound files in** (`public/sounds/`, pinned by SHA-256 with their licences): the countdown from kheetor's file, kept in time with the lights; rock from OBXJohn's gravel recording; MintoDog's Best jingle at the finish. **Done 2026-11-30** (`docs/STATE.md`) |
-| **M6.4h** | **The music**: six tracks, one an island by its seed (`createRng(seed, 'music')`), streamed, its own volume; MintoDog's Best loop on the results card. **Tane listens** |
+| **M6.4h** | **The music**: six tracks, one an island by its seed (`createRng(seed, 'music')`), streamed, its own volume; MintoDog's Best loop on the results card. **Tane listens**. **Done 2026-12-01** (`docs/STATE.md`) |
 | **M6.6a** | The settings record, pure, kept in `localStorage` (quality, volume and mute, time of day, camera distance, the controls card) |
 | **M6.6b** | The settings card from the title and the pause card; the browser tests |
 | **M6.7a…** | Speed and size, split at its start once measured |

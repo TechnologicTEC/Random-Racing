@@ -2058,8 +2058,13 @@ export interface GhostConfig {
  * Tane judges them by ear.
  */
 export interface SoundConfig {
-  /** The volume of everything, before the player's own (M6.6). */
+  /** The volume of everything, before the player's own (M6.6): what M mutes. */
   master: number;
+  /** The effects' volume within it (M6.4h; the screech, the whoosh, the ground, the thud and the cues). */
+  effects: number;
+  /** The music's volume within it (M6.4h; `musicFor`, the results loop), and the share of it played while paused. */
+  music: number;
+  pausedMusic: number;
   /**
    * The tyres' screech in a slide: filtered noise, silent below `least` m/s and full from `full`; its gain and its
    * filter for a slide before its first tier and at tiers 1, 2 and 3.
@@ -2859,7 +2864,11 @@ export const config: GameConfig = {
   },
   // M6.4a: starting values, for Tane's ear at check-in 2.
   sound: {
-    master: 0.5,
+    // Everything at full, the effects at half (as M6.4b's master was), the music under them (M6.4h).
+    master: 1,
+    effects: 0.5,
+    music: 0.35,
+    pausedMusic: 0.4,
     // Softer than at M6.4b (Tane at check-in 2: "too much").
     screech: { least: 8, full: 30, tiers: [0.1, 0.15, 0.2, 0.25], filter: [900, 1150, 1400, 1700] },
     boost: { length: 0.7, from: 250, to: 2600, attack: 0.1, tiers: [0.3, 0.4, 0.5] },

@@ -1,6 +1,8 @@
 /**
- * The recorded sounds the game plays (M6.4g), in `public/sounds/`: picked by Tane by ear from free sound libraries
- * (2026-11-30), each pinned by its SHA-256 and credited in `public/sounds/LICENSE.md`.
+ * The recorded sounds the game plays (M6.4g; the music and the results loop since M6.4h), in `public/sounds/`: picked by
+ * Tane by ear from free sound libraries (2026-11-30), each pinned by its SHA-256 and credited in
+ * `public/sounds/LICENSE.md`. The short ones are decoded whole (`SOUND_FILES`); the music and the results loop are
+ * streamed.
  */
 
 export interface SoundFile {
@@ -41,3 +43,68 @@ export const SOUND_FILES = {
 } as const satisfies Record<string, SoundFile>;
 
 export type SoundFileName = keyof typeof SOUND_FILES;
+
+/** The music (M6.4h): one track an island, picked by its seed (`musicFor`), looped. */
+export const MUSIC_TRACKS: readonly SoundFile[] = [
+  {
+    path: 'music/winning-the-race.ogg',
+    sha256: '5716030703559b68b1e2a158b56024f5233e282673e1c2796a6af279187dc258',
+    title: 'Winning the Race',
+    author: 'section31',
+    licence: 'CC0',
+    source: 'https://opengameart.org/content/winning-the-race',
+  },
+  {
+    path: 'music/awake.mp3',
+    sha256: '462c85304df0ea5369cb98aaae158108c92227fa5f442fb63a2da6febbe82ded',
+    title: 'Awake! (Megawall 10)',
+    author: 'cynicmusic',
+    licence: 'CC0',
+    source: 'https://opengameart.org/content/awake-megawall-10',
+  },
+  {
+    path: 'music/the-rush.mp3',
+    sha256: '25f3056aa69985f878fd70526b4661d3f0492f1c4adb1174dadea837ac265f5d',
+    title: 'The Rush',
+    author: 'tebruno99',
+    licence: 'CC0',
+    source: 'https://opengameart.org/content/the-rush',
+  },
+  {
+    path: 'music/midnight-cruiser.mp3',
+    sha256: 'be0285ba239d85c47c6a0de6466123e3fe8dbc4ad4d9419ccd224ab8ea2b54fc',
+    title: 'Midnight Cruiser',
+    author: 'Zane Little Music',
+    licence: 'CC0',
+    source: 'https://opengameart.org/content/midnight-cruiser',
+  },
+  {
+    path: 'music/raining-bits.ogg',
+    sha256: 'f05601e2154e125e122a5d7bb6c0032525f02652a53a6d55db26c1feaf92beb0',
+    title: 'Raining Bits (low-fi version)',
+    author: 'Gundatsch',
+    licence: 'CC-BY 3.0',
+    source: 'https://opengameart.org/content/raining-bits',
+  },
+  {
+    path: 'music/driving-game-retro-beat.mp3',
+    sha256: '0d8516d487226778b06cb215def844d2c3786eba7a1b3159461aa20361b3db47',
+    title: 'Driving Game Stylish Retro Beat',
+    author: 'ISAo',
+    licence: 'OGA-BY 3.0',
+    source: 'https://opengameart.org/content/driving-game-stylish-retro-beat',
+  },
+];
+
+/** The results card's music (M6.4h), looped. */
+export const RESULTS_LOOP: SoundFile = {
+  path: 'results.ogg',
+  sha256: 'cda0e8ca23e0de9a2136a77ef3645046096805c501615e07f45189917f5a2c67',
+  title: 'Race Finish Best (Loop)',
+  author: 'MintoDog',
+  licence: 'CC0',
+  source: 'https://opengameart.org/node/162666',
+};
+
+/** Every sound file in `public/sounds/`. */
+export const ALL_SOUND_FILES: readonly SoundFile[] = [...Object.values(SOUND_FILES), ...MUSIC_TRACKS, RESULTS_LOOP];

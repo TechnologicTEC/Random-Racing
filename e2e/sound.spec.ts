@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { config } from '../src/config';
+import { musicFor } from '../src/audio/music';
 import { GROUND_KINDS } from '../src/audio/sound';
+import { RESULTS_LOOP } from '../src/audio/soundFiles';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import type { RunRecord } from '../src/sim/record';
@@ -211,6 +213,9 @@ test.describe('cues', () => {
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
     expect(await cues(page)).toEqual({ lap: config.sim.race.laps - 1 });
     expect((await status(page)).played.finish).toBe(1);
+    // The results card plays MintoDog's Best loop in place of the island's track (M6.4h).
+    await expect.poll(async () => (await status(page)).music.track).toBe(RESULTS_LOOP.path);
+    await expect.poll(async () => (await status(page)).music.playing).toBe(true);
     expect(errors).toEqual([]);
   });
 
@@ -226,6 +231,62 @@ test.describe('cues', () => {
     const played = await cues(page);
     expect(Object.values(played).reduce((sum, n) => sum + n, 0)).toBe(0);
     expect(played).not.toHaveProperty('move');
+    expect(errors).toEqual([]);
+  });
+});
+
+/**
+ * The music (M6.4h): one of the six tracks Tane picked for each island, by its seed (`musicFor`), streamed after the
+ * first key or click; quieter while paused.
+ */
+test.describe('music', () => {
+  const opened = async (page: Page, query: string) => {
+    await page.goto(`/?${query}`);
+    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+  };
+
+  test("plays the island's own track behind the title once a key is pressed, the same when opened again", async ({ page }) => {
+    const errors = collectErrors(page);
+    await opened(page, 'seed=42&still=1');
+    await page.waitForTimeout(300);
+    expect((await status(page)).music).toMatchObject({ track: null, playing: false });
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await status(page)).music.track).toBe(musicFor(42).path);
+    await expect.poll(async () => (await status(page)).music.playing).toBe(true);
+    expect((await status(page)).music.level).toBe(config.sound.music);
+    // Opened again in a fresh page (a reload in Firefox reports the sound still loading as an error on leaving).
+    const again = await page.context().newPage();
+    const errorsAgain = collectErrors(again);
+    await opened(again, 'seed=42&still=1');
+    await again.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await status(again)).music.track).toBe(musicFor(42).path);
+    expect(errors).toEqual([]);
+    expect(errorsAgain).toEqual([]);
+  });
+
+  test('plays another track on an island whose seed picks another', async ({ page }) => {
+    const errors = collectErrors(page);
+    let other = 43;
+    while (musicFor(other).path === musicFor(42).path) other++;
+    await opened(page, `seed=${other}&still=1`);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await status(page)).music.track).toBe(musicFor(other).path);
+    await expect.poll(async () => (await status(page)).music.playing).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('is quieter while paused, and back on resuming; M mutes it with everything else', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openDriving(page, 'seed=42');
+    await page.keyboard.press('w');
+    await expect.poll(async () => (await status(page)).music.level).toBe(config.sound.music);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await status(page)).music.level).toBeCloseTo(config.sound.music * config.sound.pausedMusic, 9);
+    expect((await status(page)).music.track).toBe(musicFor(42).path);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await status(page)).music.level).toBe(config.sound.music);
+    await page.keyboard.press('m');
+    await expect.poll(async () => (await status(page)).targets!.master).toBe(0);
     expect(errors).toEqual([]);
   });
 });

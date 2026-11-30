@@ -15,7 +15,7 @@ When a decision is unclear, pick the option that best serves these five principl
 1. **Every seed is a new place.** Variety comes from generation, not hand-made content.
 2. **Drifting is the core skill.** Easy to start, satisfying to master, and always the fastest way through a corner.
 3. **Generated tracks must be fun, not just valid.** Boring or awkward layouts are rejected before the player sees them.
-4. **Instant to play.** Open a browser tab and be racing within about 10 seconds, with nothing to download.
+4. **Instant to play.** Open a browser tab and be racing within about 10 seconds, with nothing to download. (The sound files load after the first key or click and the music streams, so nothing waits on them; Tane, 2026-11-30.)
 5. **Same seed, same everything.** Determinism is what makes saving, ghosts, sharing and future multiplayer possible.
 
 ## Driving and drift-boost

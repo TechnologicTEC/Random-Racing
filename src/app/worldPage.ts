@@ -1,7 +1,9 @@
 import './world.css';
 import { createCarSound, type SoundStatus } from '../audio/carSound';
 import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues';
+import { musicFor } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
+import { RESULTS_LOOP } from '../audio/soundFiles';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
@@ -741,6 +743,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       else if (sound.playFile('countdown', from)) countdownWaiting = false;
     }
   };
+  /**
+   * The music for this frame (M6.4h): the island's own track (`musicFor`) behind the title and while driving, quieter
+   * paused; MintoDog's Best loop on the results card.
+   */
+  const musicFrame = (): void => {
+    const track = !shown ? null : screen.name === 'results' ? RESULTS_LOOP.path : musicFor(shown.seed).path;
+    sound.setMusic(track, screen.name === 'paused' ? config.sound.pausedMusic : 1);
+  };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {
     const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
@@ -786,6 +796,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     checkFinished();
     cueFrame();
     hearFrame();
+    musicFrame();
     // Behind the title and results cards the camera circles the island by itself.
     if (!still && mode === 'orbit' && (screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites') && !dragging) {
       orbit = { ...orbit, angle: orbit.angle + config.camera.orbit.turn * seconds };
