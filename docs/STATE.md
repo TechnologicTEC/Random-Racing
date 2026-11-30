@@ -19,7 +19,8 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **The sound reworked, planned and approved (2026-11-30):** M6.4c to M6.4g (below)
 - **Sound from files (Tane, 2026-11-30):** the music, the countdown, the gravel and the finish from free recorded files Tane picked by ear; the screech, whoosh, snow, thud and lap chime from code; grass, sand, kerbs, wooden decks and the menus silent (below). Planned and approved: M6.4f to h
 - **Tane listened to M6.4f to h (2026-12-01):** good; the music too loud against the drift and boost, over the countdown, and playing on after the finish (below)
-- **Next:** Tane listens to M6.4i; then **M6.6**, the settings (with music and effects volumes)
+- **Tane listened to M6.4i (2026-12-01):** "It sounds good. We can move on." The sound is signed off for now
+- **Next:** **M6.6**, the settings (with music and effects volumes): M6.6a, then M6.6b
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest: `docs/PLAN.md` (every part to release, in order, with its rules, starting values and "done when" tests) and `docs/VISUAL_BAR.md`. Opus 5.5 finished the plan's later sections the same day and builds from here
 
 ## Milestone 6: polish (2026-11-25)
@@ -71,7 +72,7 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | M6.4f | Trimmed to Tane's picks: rock and snow only, no menu blips, no finish made in code | **Done** (below) |
 | M6.4g | The sound files in: the countdown, the gravel, the finish; `public/sounds/` pinned | **Done** (below) |
 | M6.4h | The music: six tracks, one an island; the results loop; Tane listens | **Done** (below); Tane listened: M6.4i |
-| M6.4i | The sound's balance (Tane): the music quieter; lowered under the countdown; stopped at the finish line | **Done** (below); Tane to listen |
+| M6.4i | The sound's balance (Tane): the music quieter; lowered under the countdown; stopped at the finish line | **Done** (below); Tane listened: good |
 | M6.6a | Settings, pure: the record kept in `localStorage` | To do |
 | M6.6b | The settings card from the title and the pause card; survives a reload; the simulation's fingerprint unchanged | To do |
 | M6.7a… | Speed and size measured against the targets, then fixed where missed | To do |
@@ -730,3 +731,4 @@ Entries up to the end of Milestone 2 are in `docs/archive/STATE-milestone-1-2.md
 - **2026-12-01 (Milestone 6, Opus 5.5):** M6.4h done: one of the six tracks an island by its seed, streamed; the results loop on the results card; quieter paused. Next: Tane listens, then M6.6.
 - **2026-12-01 (Milestone 6, Opus 5.5):** Tane listened: good, but the music is too loud against the drift and boost, covers the countdown, and plays on for the delay after the finish. Noted as M6.4i. Next: M6.4i, in a fresh session.
 - **2026-12-01 (Milestone 6, Opus 5.5):** M6.4i done: the music quieter (0.2), lowered under the countdown until its file has played out, silent from the finish line until the results loop. Next: Tane listens, then M6.6.
+- **2026-12-01 (Milestone 6, Opus 5.5):** Tane listened to M6.4i: good, move on. Next: M6.6, the settings, in a fresh session.
