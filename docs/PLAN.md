@@ -150,8 +150,8 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.4h** The music: six tracks, one an island; the results loop; Tane listens (2026-12-01; Tane listened)
   - [x] **M6.4i** The sound's balance (Tane, 2026-12-01): the music quieter; lowered under the countdown; stopped at the finish line (2026-12-01; Tane listened: good)
 - **M6.6** Settings:
-  - [ ] **M6.6a** Settings, pure, kept in `localStorage`
-  - [ ] **M6.6b** The settings card on the page
+  - [x] **M6.6a** Settings, pure, kept in `localStorage` (2026-12-01)
+  - [x] **M6.6b** The settings card on the page (2026-12-01; Tane to try)
 - [ ] **M6.7** Speed and size (split at its start)
 - [ ] **M6.8** Generator `v1`
 - [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release
