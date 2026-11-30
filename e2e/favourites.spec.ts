@@ -69,7 +69,7 @@ test.describe('favourites', () => {
     await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 0, name: 'Halmore Speedway', best: race.total })]);
 
     await open(page, 'seed=7&still=1&bot=off', 'title');
-    await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'New island']);
+    await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
     if (shots) await page.screenshot({ path: 'test-results/screens/menu-00007-title-favourites.png' });
     await openFavourites(page);
     await expect(rows(page)).toHaveCount(1);
@@ -88,7 +88,7 @@ test.describe('favourites', () => {
     expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race?.phase).toBe('countdown');
     // The pause card's star is filled too; taken off and put back, it stays on the pause card.
     await page.keyboard.press('Escape');
-    await expect(choices(page)).toHaveText(['Resume', 'Restart', '★ Favourite', 'Quit to title']);
+    await expect(choices(page)).toHaveText(['Resume', 'Restart', '★ Favourite', 'Settings', 'Quit to title']);
     await choices(page).nth(2).click();
     await expect(choices(page).nth(2)).toHaveText('☆ Favourite');
     await expect(body(page)).toHaveAttribute('data-screen', 'paused');

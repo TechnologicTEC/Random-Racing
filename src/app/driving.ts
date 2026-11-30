@@ -1,5 +1,5 @@
 import { chaseNext, chaseStart, type ChaseRoomAt, type ChaseView } from '../camera/chase';
-import type { GameConfig } from '../config';
+import type { ChaseConfig, GameConfig } from '../config';
 import type { InputRecord } from '../sim/input';
 import type { CarState, Sim } from '../sim/sim';
 import { advance, blendState } from './drive';
@@ -51,8 +51,11 @@ export interface Driving {
   view(): ChaseView | null;
 }
 
-/** @param keep how many of the latest steps' states to keep (`recent`), at least 1 */
-export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1): Driving {
+/**
+ * @param keep how many of the latest steps' states to keep (`recent`), at least 1
+ * @param chaseOf the chase camera's config, read each frame (the player's distance on the tuned config, M6.6b)
+ */
+export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1, chaseOf: () => ChaseConfig = () => cfg.camera.chase): Driving {
   let sim: Sim | null = null;
   let recent: CarState[] = [];
   const remember = (state: CarState): void => {
@@ -120,7 +123,8 @@ export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1)
       moment = blend > 0 && before ? before.step + (after.step - before.step) * blend : after.step;
       const changed = steps > 0 || shown === null || snapNext || wasHeld || drawn !== shown;
       shown = drawn;
-      view = snapNext || !view ? chaseStart(drawn, groundAt, cfg.camera.chase, room) : chaseNext(view, drawn, seconds, groundAt, cfg.camera.chase, room);
+      const chase = chaseOf();
+      view = snapNext || !view ? chaseStart(drawn, groundAt, chase, room) : chaseNext(view, drawn, seconds, groundAt, chase, room);
       snapNext = false;
       return changed;
     },

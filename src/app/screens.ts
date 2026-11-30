@@ -1,6 +1,6 @@
 /**
  * The screens of the 3D page as a pure state machine (M4.4): the title, a new island loading, a race (its countdown
- * and laps), free driving, paused, the results, and the favourites (M5.5). Every move between them is named, and a move a screen does not
+ * and laps), free driving, paused, the results, the favourites (M5.5), and the settings and controls cards (M6.6b). Every move between them is named, and a move a screen does not
  * allow gives null, so the page can never end up somewhere it should not be (no pause on the results, say). The page
  * shows the screen the machine is in; this file knows nothing of the page.
  */
@@ -21,7 +21,13 @@ export type Screen =
   | { name: 'paused'; from: DriveKind }
   | { name: 'results' }
   /** The favourites' own card (Tane, M5.0): a list to race one from or remove one. */
-  | { name: 'favourites' };
+  | { name: 'favourites' }
+  /** The settings card (M6.6b), opened from the title or the pause, and the card listing the controls, opened from it. */
+  | { name: 'settings'; from: SettingsFrom }
+  | { name: 'controls'; from: SettingsFrom };
+
+/** Where the settings card was opened from, and goes back to. */
+export type SettingsFrom = { name: 'title' } | { name: 'paused'; from: DriveKind };
 
 /**
  * `favourites` opens the favourites' card; `raceSeed` races a favourite of another island, built first; `star` saves
@@ -40,7 +46,10 @@ export type Move =
   | 'enterSeed'
   | 'raceSeed'
   | 'loaded'
-  | 'finished';
+  | 'finished'
+  | 'settings'
+  | 'controls'
+  | 'back';
 
 /** Every move, in a fixed order. */
 export const MOVES: readonly Move[] = [
@@ -57,9 +66,12 @@ export const MOVES: readonly Move[] = [
   'raceSeed',
   'loaded',
   'finished',
+  'settings',
+  'controls',
+  'back',
 ];
 
-const TITLE: Screen = { name: 'title' };
+const TITLE: { name: 'title' } = { name: 'title' };
 const LOADING: Screen = { name: 'loading' };
 const LOADING_TO_RACE: Screen = { name: 'loading', then: 'race' };
 const RACE: Screen = { name: 'race' };
@@ -73,6 +85,7 @@ export function move(screen: Screen, m: Move): Screen | null {
       if (m === 'start') return RACE;
       if (m === 'freeDrive') return FREE;
       if (m === 'favourites') return FAVOURITES;
+      if (m === 'settings') return { name: 'settings', from: TITLE };
       if (m === 'newTrack' || m === 'enterSeed') return LOADING;
       return null;
     case 'loading':
@@ -101,7 +114,15 @@ export function move(screen: Screen, m: Move): Screen | null {
     case 'paused':
       if (m === 'resume' || m === 'restart') return screen.from === 'race' ? RACE : FREE;
       if (m === 'star') return screen;
+      if (m === 'settings') return { name: 'settings', from: { name: 'paused', from: screen.from } };
       if (m === 'quit') return TITLE;
+      return null;
+    case 'settings':
+      if (m === 'controls') return { name: 'controls', from: screen.from };
+      if (m === 'back') return screen.from;
+      return null;
+    case 'controls':
+      if (m === 'back') return { name: 'settings', from: screen.from };
       return null;
     case 'results':
       if (m === 'restart') return RACE;
@@ -131,6 +152,7 @@ export function backMove(screen: Screen): Move | null {
   if (screen.name === 'paused') return 'resume';
   if (screen.name === 'results' || screen.name === 'favourites') return 'quit';
   if (screen.name === 'loading' && screen.then === 'race') return 'quit';
+  if (screen.name === 'settings' || screen.name === 'controls') return 'back';
   return null;
 }
 
@@ -141,8 +163,8 @@ export interface Choice {
 }
 
 /**
- * The choices on a screen's card, in order; none while driving or loading, nor on the favourites (that card lists the
- * favourites themselves).
+ * The choices on a screen's card, in order; none while driving or loading, nor on the favourites, the settings or the
+ * controls (those cards list their own rows).
  *
  * @param starred whether the island shown is a favourite: the star on the pause and results cards is filled
  */
@@ -154,10 +176,17 @@ export function menuFor(screen: Screen, starred = false): Choice[] {
         { label: 'Race', move: 'start' },
         { label: 'Free drive', move: 'freeDrive' },
         { label: 'Favourites', move: 'favourites' },
+        { label: 'Settings', move: 'settings' },
         { label: 'New island', move: 'newTrack' },
       ];
     case 'paused':
-      return [{ label: 'Resume', move: 'resume' }, { label: 'Restart', move: 'restart' }, star, { label: 'Quit to title', move: 'quit' }];
+      return [
+        { label: 'Resume', move: 'resume' },
+        { label: 'Restart', move: 'restart' },
+        star,
+        { label: 'Settings', move: 'settings' },
+        { label: 'Quit to title', move: 'quit' },
+      ];
     case 'results':
       return [{ label: 'Race again', move: 'restart' }, star, { label: 'New island', move: 'newTrack' }, { label: 'Title', move: 'quit' }];
     default:

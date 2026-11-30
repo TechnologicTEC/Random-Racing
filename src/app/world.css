@@ -613,6 +613,90 @@ body,
   font-size: 12.5px;
 }
 
+/* The settings card (M6.6b): a row a setting, its name at the left and its value at the right, ◀ and ▶ either side. */
+.world-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 24rem;
+}
+
+.world-setting-row {
+  display: flex;
+  gap: 6px;
+}
+
+.world-menu-choices button.world-setting {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 6px 14px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Controls and Back have no value: as wide as the rows' middles, under them. */
+.world-settings > button.world-setting {
+  margin: 0 calc(2.4rem + 6px);
+}
+
+.world-setting-value {
+  font-weight: 500;
+}
+
+.world-menu-choices button.world-setting-step {
+  flex: none;
+  width: 2.4rem;
+  padding: 0;
+  font-size: 12px;
+  color: #4c665f;
+  border-color: rgba(22, 52, 47, 0.25);
+}
+
+.world-menu-choices button.world-setting-step:hover {
+  color: #ffffff;
+  background: #1a7d77;
+  border-color: #1a7d77;
+}
+
+/* The card's keys, wrapped to its width rather than widening it. */
+.world-settings-kept,
+.world-settings-keys {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+/* The controls card (M6.6b): what each control does, its keys and its controller buttons. */
+.world-controls-list {
+  margin-top: 12px;
+  text-align: left;
+}
+
+.world-menu-body p.world-controls-row {
+  display: grid;
+  grid-template-columns: 13rem 12rem 10rem;
+  gap: 12px;
+  margin: 0;
+  padding: 3px 0;
+  font-size: 13px;
+  border-top: 1px solid rgba(22, 52, 47, 0.08);
+}
+
+.world-menu-body p.world-controls-head {
+  font-weight: 700;
+  color: #4c665f;
+  border-top: none;
+}
+
+.world-controls-action {
+  font-weight: 600;
+}
+
 /* A seed or share code typed on the title card (M4.5): a box and its button under the choices. */
 .world-menu-seed {
   display: flex;

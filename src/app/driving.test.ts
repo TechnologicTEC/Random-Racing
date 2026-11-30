@@ -117,6 +117,20 @@ describe('the driving session', () => {
     expect(driving.view()).toEqual(chaseStart(state, flat, config.camera.chase));
   });
 
+  it('puts the camera where the chase config given says, read each frame (the settings’ distance, M6.6b), with the same steps', () => {
+    let chase = config.camera.chase;
+    const driving = createDriving(config, 1, () => chase);
+    const sim = newSim();
+    driving.setSim(sim);
+    driving.frame(STEP, THROTTLE, true, flat);
+    expect(driving.view()).toEqual(chaseStart(driving.shown()!, flat, config.camera.chase));
+    chase = { ...config.camera.chase, back: 9, height: 3 };
+    driving.snap();
+    driving.frame(STEP, THROTTLE, true, flat);
+    expect(driving.view()).toEqual(chaseStart(driving.shown()!, flat, chase));
+    expect(sim.state().step).toBe(2);
+  });
+
   it('shows the car between the last two steps', () => {
     const driving = createDriving(config);
     const sim = newSim();

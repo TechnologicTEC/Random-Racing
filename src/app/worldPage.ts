@@ -42,7 +42,7 @@ import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, typ
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
-import { farthestBack } from './settings';
+import { changeSetting, chaseFor, CONTROLS, farthestBack, readSettings, settingRows, soundLevels, timeFor, writeSettings, type SettingRow, type Settings } from './settings';
 import { nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
@@ -122,6 +122,8 @@ export interface ViewHandle {
   ghost: GhostHandle;
   /** The car's sound (M6.4b). */
   sound: SoundHandle;
+  /** The player's settings (M6.6b). */
+  settings: { now(): Settings };
 }
 
 /** What the car's sound is set to (M6.4b), for browser tests and the console. */
@@ -192,15 +194,14 @@ const TEMPLATE = `
   </div>
 `;
 
-/** Where the browser keeps the quality level chosen last. */
-const QUALITY_KEY = 'seedCircuit.quality';
-
 /** The keys for driving, said on the corner card in a race and in free driving. */
 const DRIVING_HINT = 'W or up drives, S or down brakes and reverses, A and D steer, Space or Shift held while steering drifts, R goes back to the last checkpoint.';
 /** Whether the ghost is shown or hidden, remembered between visits (M5.3b). */
 const GHOST_SHOWN_KEY = 'seedCircuit.ghostShown';
 /** On a menu card: the keys and the controller's buttons for it. */
 const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B. L opens the lab.';
+/** On the settings card (M6.6b), whose corner card stands aside. */
+const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -260,15 +261,17 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const daylightHour = (hour: number): number => Math.min(latest, Math.max(earliest, hour));
   const fly = config.camera.fly;
 
-  // The quality level: the address's, or the one chosen last time in this browser, or High.
-  const storedQuality = (): string | null => {
+  // The player's settings (M6.6b), kept by the browser, or for this visit only if it refuses storage.
+  const storage = ((): Storage | null => {
     try {
-      return window.localStorage.getItem(QUALITY_KEY);
+      return window.localStorage;
     } catch {
       return null;
     }
-  };
-  let quality: QualityLevel = parseQuality(params.get('quality') ?? storedQuality());
+  })();
+  let settings: Settings = readSettings(storage);
+  // The quality level: the address's for this visit, or the one set.
+  let quality: QualityLevel = params.has('quality') ? parseQuality(params.get('quality')) : settings.quality;
   const shownParts = {
     decor: params.get('decor') !== 'off',
     grass: params.get('grass') !== 'off',
@@ -410,13 +413,20 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** The simulation moved on by the fixed-step loop, and the chase camera. */
   // The last steps' states kept for the effects left behind the car (M6.5a): two seconds, room for any puff's life the
   // tuning panel gives.
-  const driving = createDriving(tuned, 2 * tuned.sim.stepsPerSecond);
+  const driving = createDriving(tuned, 2 * tuned.sim.stepsPerSecond, () => chaseFor(tuned.camera.chase, settings));
   /**
    * The car's sound (M6.4b). A browser allows no sound before a key or a click, so it is built on the first of either
    * (and woken again on any later one, should the browser have put it to sleep). It is heard while the car is driven
    * in the chase view, and silent paused, on the cards and from the other cameras.
    */
   const sound = createCarSound(config.sound, { base: import.meta.env.BASE_URL });
+  /** The settings' volumes and mute given to the sound (M6.6b). */
+  const applySound = (): void => {
+    const levels = soundLevels(config.sound, settings);
+    sound.setLevels({ effects: levels.effects, music: levels.music });
+    sound.setMuted(settings.muted);
+  };
+  applySound();
   let soundMemory: SoundMemory = QUIET;
   let cueMemory: CueMemory = NO_CUES;
   /** Whether a countdown is waiting for its file to be ready, to play it from where it has got to (M6.4g). */
@@ -675,11 +685,6 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Draws the same island again at another quality level, keeping the camera, the time of day and the clocks. */
   const setQuality = (next: QualityLevel): void => {
     quality = next;
-    try {
-      window.localStorage.setItem(QUALITY_KEY, next);
-    } catch {
-      // Without storage the choice lasts until the page is closed.
-    }
     view.dispose();
     view = makeView(next);
     resize();
@@ -749,7 +754,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const musicFrame = (): void => {
     const race = sim && !building ? (driving.latest()?.race ?? null) : null;
-    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: screen.name === 'paused', race, stepsPerSecond: tuned.sim.stepsPerSecond };
+    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
     const { track, level } = musicChoice(scene, config.sound);
     sound.setMusic(track, level);
   };
@@ -787,6 +792,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const count = choiceCount();
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
+    if (screen.name === 'settings' && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -800,7 +806,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     hearFrame();
     musicFrame();
     // Behind the title and results cards the camera circles the island by itself.
-    if (!still && mode === 'orbit' && (screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites') && !dragging) {
+    if (!still && mode === 'orbit' && behindCards() && !dragging) {
       orbit = { ...orbit, angle: orbit.angle + config.camera.orbit.turn * seconds };
       dirty = true;
     }
@@ -1112,15 +1118,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       report = result.report;
       shown = result;
       void loadGhost(result);
-      // Only the page's first island honours the address's time; a new island has its own.
+      // Only the page's first island honours the address's time; then the time set (M6.6b), or the island's own.
       bearing = result.sky.bearing;
       seedHour = result.sky.hour;
-      setTime(opening && askedTime !== null ? askedTime : seedHour);
+      const fromAddress = opening ? askedTime : null;
+      setTime(timeFor(fromAddress, settings, seedHour));
+      // The address names the time set, so a link shares it.
+      if (fromAddress === null) addressTime(settings.time === null ? null : hour);
 
       const winner = result.track.candidates[result.track.winnerIndex]!;
       driven = false;
       // The chase camera, until the simulation is built: behind the car's start pose.
-      waitingView = chaseStart({ ...startPose(result, config), velocity: { x: 0, y: 0, z: 0 } }, groundAt, config.camera.chase, roomAt);
+      waitingView = chaseStart({ ...startPose(result, config), velocity: { x: 0, y: 0, z: 0 } }, groundAt, chaseFor(config.camera.chase, settings), roomAt);
       flight = createFlyPath(winner.line, winner.profile.height, groundAt, fly);
       frameIsland(result);
 
@@ -1180,14 +1189,17 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else url.searchParams.set('time', formatClock(chosen));
     window.history.replaceState(null, '', url);
   };
+  // The time chosen is the player's setting (Tane, M6.6), kept for every island.
   slider.addEventListener('input', () => {
     setTime(Number(slider.value) / 60);
     addressTime(hour);
+    changeSettings({ ...settings, time: hour });
   });
   ref('seedTime').addEventListener('click', () => {
     slider.blur();
     setTime(seedHour);
     addressTime(null);
+    changeSettings({ ...settings, time: null });
   });
   // A seed or share code typed on the title card (M4.5): opened if it reads as a seed of this generator, or why not said under it.
   const seedInput = ref<HTMLInputElement>('seedInput');
@@ -1216,7 +1228,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (event.target instanceof HTMLButtonElement) event.target.blur();
   });
   ref('new').addEventListener('click', () => act('newTrack'));
-  ref('quality').addEventListener('click', () => setQuality(quality === 'high' ? 'low' : 'high'));
+  ref('quality').addEventListener('click', () => changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' }));
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // The time slider takes its own arrow keys.
@@ -1233,6 +1245,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     if (screen.name === 'favourites' && (key === 'x' || key === 'delete')) {
       removeFavouriteAt(choice);
+      event.preventDefault();
+      return;
+    }
+    if (screen.name === 'settings' && (key === 'arrowleft' || key === 'arrowright')) {
+      stepSetting(key === 'arrowleft' ? -1 : 1);
       event.preventDefault();
       return;
     }
@@ -1255,11 +1272,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
     else if (key === 't') panel.toggle();
-    else if (key === 'm') {
-      sound.setMuted(!sound.muted());
-      showSound();
-    }
-    else if (key === 'q') setQuality(quality === 'high' ? 'low' : 'high');
+    else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
+    else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
     else if (key === 'l') window.location.assign(switchAddress(window.location.href, 'lab'));
     else if (key === 'f') {
@@ -1279,15 +1293,29 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   let choice = 0;
   /** The choices' buttons on the card in the middle, in order: a favourite's ✕ is clicked, never chosen. */
-  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove)')];
+  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove):not(.world-setting-step)')];
   /** How many choices the card in the middle has: none while it is hidden. */
-  const choiceCount = (): number => (screen.name === 'favourites' ? favouriteChoices().length : menuFor(screen, starredNow()).length);
+  const choiceCount = (): number => {
+    if (screen.name === 'favourites') return favouriteChoices().length;
+    if (screen.name === 'settings') return settingRows(settings).length;
+    if (screen.name === 'controls') return 1;
+    return menuFor(screen, starredNow()).length;
+  };
   /** Picks the choice shown as chosen. */
   /** The choice on a card moved up (-1) or down (1). */
   const moveChoice = (by: -1 | 1): void => {
     setChoice(choiceAfter(choice, choiceCount(), by));
   };
   const pickChoice = (): void => {
+    if (screen.name === 'settings') {
+      const row = settingRows(settings)[choice];
+      if (row) pickSettingRow(row.row);
+      return;
+    }
+    if (screen.name === 'controls') {
+      act('back');
+      return;
+    }
     if (screen.name !== 'favourites') {
       const picked = menuFor(screen, starredNow())[choice];
       if (picked) act(picked.move);
@@ -1399,6 +1427,118 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     focused.focus();
   };
   /**
+   * The settings changed (M6.6b): kept, and what changed applied at once (the quality drawn again, the sound's volumes
+   * and mute, the time of day, the camera's distance on the next frame); the settings card written again if shown.
+   */
+  function changeSettings(next: Settings): void {
+    const before = settings;
+    settings = next;
+    writeSettings(storage, settings);
+    if (next.quality !== before.quality) setQuality(next.quality);
+    if (next.muted !== before.muted || next.music !== before.music || next.effects !== before.effects) {
+      applySound();
+      showSound();
+    }
+    // The effects' volume heard as it is changed: the lap's chime once.
+    if (next.effects !== before.effects) sound.cue('lap');
+    if (next.time !== before.time && shown && document.activeElement !== ref('slider')) {
+      setTime(next.time ?? seedHour);
+      addressTime(next.time === null ? null : hour);
+    }
+    if (screen.name === 'settings') renderScreen(true);
+  }
+  /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
+  const stepSetting = (step: 1 | -1): void => {
+    const row = settingRows(settings)[choice];
+    if (row?.changes) changeSettings(changeSetting(settings, row.row, step));
+  };
+  /** A row of the settings card picked (Enter, A or a click): a setting stepped on, the controls card, or back. */
+  const pickSettingRow = (row: SettingRow): void => {
+    if (row === 'controls') act('controls');
+    else if (row === 'back') act('back');
+    else changeSettings(changeSetting(settings, row, 1));
+  };
+  /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
+  const renderSettingRows = (): HTMLElement[] => {
+    const parts: HTMLElement[] = [];
+    const list = document.createElement('div');
+    list.className = 'world-settings';
+    settingRows(settings).forEach((row, index) => {
+      const button = choiceButton(
+        index,
+        () => {
+          choice = index;
+          pickSettingRow(row.row);
+        },
+        'settings-row',
+      );
+      button.className = 'world-setting';
+      const label = document.createElement('span');
+      label.className = 'world-setting-label';
+      label.textContent = row.label;
+      button.append(label);
+      if (!row.changes) {
+        list.append(button);
+        return;
+      }
+      const value = document.createElement('span');
+      value.className = 'world-setting-value';
+      value.dataset.testid = 'setting-value';
+      value.textContent = row.value;
+      button.append(value);
+      // Clicked, never chosen with the keys (left and right do that): out of the Tab order.
+      const step = (by: 1 | -1, text: string, testId: string, name: string): HTMLButtonElement => {
+        const arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'world-setting-step';
+        arrow.dataset.testid = testId;
+        arrow.textContent = text;
+        arrow.tabIndex = -1;
+        arrow.setAttribute('aria-label', `${name} ${row.label}`);
+        arrow.addEventListener('click', () => {
+          choice = index;
+          changeSettings(changeSetting(settings, row.row, by));
+        });
+        return arrow;
+      };
+      const holder = document.createElement('div');
+      holder.className = 'world-setting-row';
+      holder.append(step(-1, '◀', 'setting-less', 'Less'), button, step(1, '▶', 'setting-more', 'More'));
+      list.append(holder);
+    });
+    parts.push(list);
+    parts.push(line(storage ? 'Kept in this browser' : 'Kept until the page is closed', 'world-menu-quiet world-settings-kept', 'settings-kept'));
+    parts.push(line(SETTINGS_KEYS, 'world-menu-quiet world-settings-keys', 'settings-keys'));
+    return parts;
+  };
+  /** The controls card (M6.6b): every control by key and by button, then Back. */
+  const renderControlsCard = (): void => {
+    const table = document.createElement('div');
+    table.className = 'world-controls-list';
+    const cell = (text: string, className: string): HTMLSpanElement => {
+      const span = document.createElement('span');
+      span.className = className;
+      span.textContent = text;
+      return span;
+    };
+    const head = document.createElement('p');
+    head.className = 'world-controls-row world-controls-head';
+    head.append(cell('', 'world-controls-action'), cell('Keyboard', 'world-controls-keys'), cell('Controller', 'world-controls-pad'));
+    table.append(head);
+    for (const control of CONTROLS) {
+      const row = document.createElement('p');
+      row.className = 'world-controls-row';
+      row.dataset.testid = 'controls-row';
+      row.append(cell(control.action, 'world-controls-action'), cell(control.keys, 'world-controls-keys'), cell(control.pad || '–', 'world-controls-pad'));
+      table.append(row);
+    }
+    ref('menuBody').replaceChildren(table);
+    const back = choiceButton(0, () => act('back'));
+    back.textContent = 'Back';
+    ref('menuChoices').replaceChildren(back, line('Esc goes back', 'world-menu-quiet world-settings-keys', 'controls-keys'));
+    setChoice(0);
+  };
+  /**
    * Writes the card in the middle for the screen the page is on, or hides it while the car is driven (Tane, M4.0).
    *
    * @param keepChoice keep the choice where it is (the star pressed, a favourite removed) rather than on the first
@@ -1407,10 +1547,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     document.body.dataset.screen = screen.name;
     const menu = menuFor(screen, starredNow());
     const favourites = screen.name === 'favourites';
-    ref('menu').hidden = menu.length === 0 && !favourites;
-    ref('menu').classList.toggle('world-menu-wide', favourites);
-    // On the title and the Favourites card the card in the middle names the islands, so the corner card stands aside.
-    ref('titleCard').hidden = screen.name === 'title' || favourites;
+    const ownCard = screen.name === 'settings' || screen.name === 'controls';
+    ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
+    ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
+    // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
+    ref('titleCard').hidden = screen.name === 'title' || favourites || ownCard;
     // A seed or share code is typed on the title only; what was wrong with the last one goes with it.
     ref('seedForm').hidden = screen.name !== 'title';
     renderGhostNote();
@@ -1432,6 +1573,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       }
       rowAfterRemove = null;
       setChoice(index);
+      return;
+    }
+    if (screen.name === 'settings') {
+      ref('menuHeading').textContent = 'Settings';
+      ref('menuBody').replaceChildren();
+      ref('menuChoices').replaceChildren(...renderSettingRows());
+      setChoice(keepChoice ? Math.min(choice, settingRows(settings).length - 1) : 0);
+      return;
+    }
+    if (screen.name === 'controls') {
+      ref('menuHeading').textContent = 'Controls';
+      renderControlsCard();
       return;
     }
     if (menu.length === 0) return;
@@ -1481,6 +1634,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (!next) return;
     const before = screen;
     screen = next;
+    if (m === 'back' && before.name === 'controls') {
+      // Back on the settings with the choice on Controls.
+      renderScreen();
+      setChoice(settingRows(settings).findIndex((r) => r.row === 'controls'));
+      renderControls();
+      return;
+    }
     if (m === 'start' || m === 'freeDrive' || m === 'restart' || (m === 'loaded' && screen.name === 'race')) {
       // A new simulation of the same island, a race on the race's screen, and the camera behind the car. A favourite's
       // island just in (M5.5) gets its simulation from `buildSim`, straight after.
@@ -1515,6 +1675,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     renderScreen();
     renderControls();
     drawCar();
+  }
+  /** Whether the driving is paused: on the pause card, or on the settings opened from it (M6.6b). */
+  function pausedNow(): boolean {
+    return screen.name === 'paused' || ((screen.name === 'settings' || screen.name === 'controls') && screen.from.name === 'paused');
+  }
+  /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
+  function behindCards(): boolean {
+    if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
+    return screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {
@@ -1607,6 +1776,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     },
     sound: {
       status: () => sound.status(),
+    },
+    settings: {
+      now: () => ({ ...settings }),
     },
   };
 }

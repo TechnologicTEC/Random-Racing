@@ -15,6 +15,8 @@ export interface CarSound {
   start(): void;
   setMuted(muted: boolean): void;
   muted(): boolean;
+  /** The effects' and the music's volumes (M6.6b, the player's settings: `soundLevels`); `config.sound`'s until set. */
+  setLevels(levels: SoundLevels): void;
   /** One frame: what is heard from the car, or null when it is not heard (paused, a menu, another camera). */
   play(heard: Heard | null): void;
   /** Plays a cue made in code now (M6.4e): nothing before `start`, nor for a cue with no tone (the countdown and the finish are files). */
@@ -38,12 +40,20 @@ export type FilePlayed = 'countdown' | 'finish';
 
 export type FileState = 'none' | 'loading' | 'ready' | 'failed';
 
+/** The effects' and the music's volumes, as `config.sound.effects` and `music` are. */
+export interface SoundLevels {
+  effects: number;
+  music: number;
+}
+
 export interface SoundStatus {
   /** Whether `start` has built the sound. */
   started: boolean;
   /** The audio context's own state, or `none` before it is built. */
   context: AudioContextState | 'none';
   muted: boolean;
+  /** The effects' and the music's volumes set (M6.6b). */
+  levels: SoundLevels;
   /** Whether the car was heard in the last frame. */
   heard: boolean;
   /** What the sounds were last set to; null before the first frame after `start`. */
@@ -109,6 +119,9 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
     });
   let graph: Graph | null = null;
   let muted = false;
+  let levels: SoundLevels = { effects: cfg.effects, music: cfg.music };
+  /** The music's level asked for last (`setMusic`), before the music's volume. */
+  let musicAsked = 0;
   let heardLast = false;
   let targets: SoundTargets | null = null;
   let whooshes = 0;
@@ -154,7 +167,7 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
 
     const master = gain(muted ? 0 : cfg.master);
     master.connect(context.destination);
-    const effects = gain(cfg.effects);
+    const effects = gain(levels.effects);
     effects.connect(master);
     // The music (M6.4h): streamed, so only the track wanted is fetched, looping.
     const element = new Audio();
@@ -300,6 +313,17 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       muted = next;
     },
     muted: () => muted,
+    setLevels(next) {
+      const before = levels;
+      levels = { ...next };
+      if (!graph) return;
+      const now = graph.context.currentTime;
+      if (before.effects !== levels.effects) ease(graph.effects.gain, levels.effects, now);
+      if (before.music !== levels.music && musicTrack !== null) {
+        musicLevel = levels.music * musicAsked;
+        if (musicSwap === null) ease(graph.music.level.gain, musicLevel, now);
+      }
+    },
     play(heard) {
       heardLast = heard !== null;
       if (!graph) return;
@@ -341,7 +365,8 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       if (!graph) return;
       const { context, music } = graph;
       const now = context.currentTime;
-      const wanted = path === null ? 0 : cfg.music * level;
+      musicAsked = level;
+      const wanted = path === null ? 0 : levels.music * level;
       if (path === musicTrack) {
         // Lowered and raised over a moment, not at once (M6.4i: under the countdown).
         if (wanted !== musicLevel && musicSwap === null) music.level.gain.setTargetAtTime(wanted, now, MUSIC_FADE / 4);
@@ -371,6 +396,7 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       started: graph !== null,
       context: graph ? graph.context.state : 'none',
       muted,
+      levels: { ...levels },
       heard: heardLast,
       targets,
       whooshes,

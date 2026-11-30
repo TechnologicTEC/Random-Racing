@@ -46,11 +46,11 @@ async function finishRace(page: Page): Promise<RaceRun> {
   return run;
 }
 
-test('opens on the title card over the circling island, with Race, Free drive, Favourites and New island', async ({ page }) => {
+test('opens on the title card over the circling island, with Race, Free drive, Favourites, Settings and New island', async ({ page }) => {
   await openTitle(page);
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByTestId('menu-heading')).toHaveText('Halmore Speedway');
-  await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'New island']);
+  await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
   await expect(choices(page).first()).toBeFocused();
   await expect(screen(page)).toHaveAttribute('data-world-camera', 'orbit');
   await expect(page.getByTestId('race-card')).toBeHidden();
@@ -81,7 +81,7 @@ test('takes the whole round with the keyboard: Race, pause, the results and back
   // Esc pauses: the card in the middle, and no steps taken.
   await page.keyboard.press('Escape');
   await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
-  await expect(choices(page)).toHaveText(['Resume', 'Restart', '☆ Favourite', 'Quit to title']);
+  await expect(choices(page)).toHaveText(['Resume', 'Restart', '☆ Favourite', 'Settings', 'Quit to title']);
   await expect(choices(page).first()).toBeFocused();
   if (shots) await page.screenshot({ path: 'test-results/screens/menu-00007-paused.png' });
   const stepWas = await screen(page).getAttribute('data-drive-step');
@@ -295,7 +295,7 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
     await expectFresh(await pick('Race again'));
   });
 
-  test('keeps a time of day chosen on the title in the address and through a race; a new island has its own', async ({ page }) => {
+  test('keeps a time of day chosen on the title in the address and through a race, and for the next island (M6.6b: a setting)', async ({ page }) => {
     test.setTimeout(120_000);
     await openTitle(page);
     const time = () => new URL(page.url()).searchParams.get('time');
@@ -317,12 +317,19 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
     await page.getByTestId('world-seed-time').click();
     await expect(screen(page)).toHaveAttribute('data-world-time', formatClock(generateWorld(7, config).sky.hour));
     expect(time()).toBeNull();
-    // A typed island comes in at its own time, whatever was chosen for the last.
+    // The time chosen on the title is the player's setting (Tane, M6.6): a typed island comes in at it too.
     await page.getByTestId('world-time-slider').fill(String(7.5 * 60));
     await page.getByTestId('seed-input').fill('42');
     await page.getByTestId('seed-input').press('Enter');
     await expect(screen(page)).toHaveAttribute('data-world-seed', '42', { timeout: 45_000 });
-    await expect(screen(page)).toHaveAttribute('data-world-time', formatClock(generateWorld(42, config).sky.hour));
+    await expect(screen(page)).toHaveAttribute('data-world-time', '07:30');
+    expect(time()).toBe('07:30');
+    // Back to the seed's own: the next island has its own time.
+    await page.getByTestId('world-seed-time').click();
+    await page.getByTestId('seed-input').fill('7');
+    await page.getByTestId('seed-input').press('Enter');
+    await expect(screen(page)).toHaveAttribute('data-world-seed', '7', { timeout: 45_000 });
+    await expect(screen(page)).toHaveAttribute('data-world-time', formatClock(generateWorld(7, config).sky.hour));
     expect(time()).toBeNull();
   });
 });
