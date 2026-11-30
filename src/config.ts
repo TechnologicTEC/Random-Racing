@@ -2066,6 +2066,12 @@ export interface SoundConfig {
   music: number;
   pausedMusic: number;
   /**
+   * The share of the music's volume played under the countdown's file (M6.4i, Tane: "hard to hear because the music is
+   * playing overtop"): through the countdown and `countdownTail` seconds after "go", as the file rings on.
+   */
+  countdownMusic: number;
+  countdownTail: number;
+  /**
    * The tyres' screech in a slide: filtered noise, silent below `least` m/s and full from `full`; its gain and its
    * filter for a slide before its first tier and at tiers 1, 2 and 3.
    */
@@ -2864,11 +2870,15 @@ export const config: GameConfig = {
   },
   // M6.4a: starting values, for Tane's ear at check-in 2.
   sound: {
-    // Everything at full, the effects at half (as M6.4b's master was), the music under them (M6.4h).
+    // Everything at full, the effects at half (as M6.4b's master was), the music well under them (M6.4h; 0.35 until
+    // M6.4i, Tane: "too loud compared to the drifting and boost sounds").
     master: 1,
     effects: 0.5,
-    music: 0.35,
+    music: 0.2,
     pausedMusic: 0.4,
+    // A quarter under the countdown, until its file (4.25 s, "go" at about 3) has played out (M6.4i).
+    countdownMusic: 0.25,
+    countdownTail: 1.3,
     // Softer than at M6.4b (Tane at check-in 2: "too much").
     screech: { least: 8, full: 30, tiers: [0.1, 0.15, 0.2, 0.25], filter: [900, 1150, 1400, 1700] },
     boost: { length: 0.7, from: 250, to: 2600, attack: 0.1, tiers: [0.3, 0.4, 0.5] },

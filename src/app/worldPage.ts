@@ -1,9 +1,8 @@
 import './world.css';
 import { createCarSound, type SoundStatus } from '../audio/carSound';
 import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues';
-import { musicFor } from '../audio/music';
+import { musicChoice } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
-import { RESULTS_LOOP } from '../audio/soundFiles';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
@@ -744,12 +743,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
   };
   /**
-   * The music for this frame (M6.4h): the island's own track (`musicFor`) behind the title and while driving, quieter
-   * paused; MintoDog's Best loop on the results card.
+   * The music for this frame (`musicChoice`; M6.4h, M6.4i): the island's own track behind the title and while driving,
+   * lowered under the countdown and paused, gone from the finish line; MintoDog's Best loop on the results card.
    */
   const musicFrame = (): void => {
-    const track = !shown ? null : screen.name === 'results' ? RESULTS_LOOP.path : musicFor(shown.seed).path;
-    sound.setMusic(track, screen.name === 'paused' ? config.sound.pausedMusic : 1);
+    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: screen.name === 'paused', race, stepsPerSecond: tuned.sim.stepsPerSecond };
+    const { track, level } = musicChoice(scene, config.sound);
+    sound.setMusic(track, level);
   };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {

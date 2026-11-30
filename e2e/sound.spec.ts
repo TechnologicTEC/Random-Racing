@@ -194,6 +194,27 @@ test.describe('cues', () => {
     expect(errors).toEqual([]);
   });
 
+  test('lowers the music while the countdown file plays, and raises it once the file has played out (M6.4i)', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/?seed=7&still=1&mode=race&bot=off');
+    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+    await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+    await page.mouse.click(640, 360);
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    const lowered = config.sound.music * config.sound.countdownMusic;
+    await expect.poll(async () => (await status(page)).music.track).toBe(musicFor(7).path);
+    expect((await status(page)).music.level).toBeCloseTo(lowered, 9);
+    // Past "go", but the file still ringing: still lowered.
+    await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), config.sim.race.countdown * SPS + 2);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect((await status(page)).music.level).toBeCloseTo(lowered, 9);
+    // The file played out: back to the music's own volume.
+    await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), Math.ceil(config.sound.countdownTail * SPS));
+    await expect.poll(async () => (await status(page)).music.level).toBe(config.sound.music);
+    expect((await status(page)).music.track).toBe(musicFor(7).path);
+    expect(errors).toEqual([]);
+  });
+
   test('chimes each lap, then plays the finish file (M6.4g)', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/?seed=7&still=1&mode=race&bot=off');
@@ -209,6 +230,10 @@ test.describe('cues', () => {
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     }
     await expect.poll(async () => (await cues(page)).lap).toBe(config.sim.race.laps - 1);
+    // Over the finish line, before the results card: the island's track stops with the finish jingle (M6.4i).
+    await expect.poll(async () => (await status(page)).played.finish).toBe(1);
+    await expect(page.locator('body')).toHaveAttribute('data-screen', 'race');
+    await expect.poll(async () => (await status(page)).music).toMatchObject({ track: null, playing: false, level: 0 });
     await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), config.sim.race.finishedFor * SPS + 1);
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
     expect(await cues(page)).toEqual({ lap: config.sim.race.laps - 1 });

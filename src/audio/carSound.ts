@@ -25,7 +25,8 @@ export interface CarSound {
   playFile(name: FilePlayed, from?: number): boolean;
   /**
    * The music for this frame (M6.4h): a file in `public/sounds/` to loop at `level` of the music's volume, or null for
-   * none. A new track fades the old one out and the new one in; nothing before `start`.
+   * none. A new track fades the old one out and the new one in (at once after silence, M6.4i); a new level eases in;
+   * nothing before `start`.
    */
   setMusic(path: string | null, level: number): void;
   /** What the sound is set to now, for browser tests and the console. */
@@ -342,10 +343,14 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       const now = context.currentTime;
       const wanted = path === null ? 0 : cfg.music * level;
       if (path === musicTrack) {
-        if (wanted !== musicLevel && musicSwap === null) ease(music.level.gain, wanted, now);
+        // Lowered and raised over a moment, not at once (M6.4i: under the countdown).
+        if (wanted !== musicLevel && musicSwap === null) music.level.gain.setTargetAtTime(wanted, now, MUSIC_FADE / 4);
         musicLevel = wanted;
         return;
       }
+      // Only a track still heard (or fading out) is waited for; after silence the new one starts at once (M6.4i: the
+      // results loop after the quiet from the finish line).
+      const heard = musicTrack !== null || musicSwap !== null;
       musicTrack = path;
       musicLevel = wanted;
       if (musicSwap !== null) clearTimeout(musicSwap);
@@ -360,7 +365,7 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
         music.element.src = `${base}sounds/${musicTrack}`;
         void music.element.play().catch(() => undefined);
         music.level.gain.setTargetAtTime(musicLevel, context.currentTime, MUSIC_FADE / 4);
-      }, music.element.src ? MUSIC_FADE * 1000 : 0);
+      }, heard && music.element.src ? MUSIC_FADE * 1000 : 0);
     },
     status: () => ({
       started: graph !== null,
