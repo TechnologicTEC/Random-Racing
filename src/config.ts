@@ -2092,6 +2092,19 @@ export interface SoundConfig {
     kerb: GroundTone;
     wood: GroundTone;
   };
+  /**
+   * The race's and the menus' cues (M6.4d, Tane at check-in 2): each a few notes, `[pitch in hertz, start and length in
+   * seconds from the cue's start, gain]`, on a `wave`. `beep` for each red light and `go` at "go"; `lap` when a lap is
+   * done; `finish` at the finish and `best` in its place for a new best; `move` when a card's choice moves and `pick` on
+   * Enter. Our own notes: plain rising major chords.
+   */
+  cues: Record<'beep' | 'go' | 'lap' | 'finish' | 'best' | 'move' | 'pick', CueTone>;
+}
+
+/** One cue's sound (`SoundConfig.cues`). */
+export interface CueTone {
+  wave: 'sine' | 'triangle' | 'square';
+  notes: readonly (readonly [number, number, number, number])[];
 }
 
 /** One ground's sound (`SoundConfig.ground`): its gain with every wheel on it, and its band's middle and width. */
@@ -2863,6 +2876,17 @@ export const config: GameConfig = {
       snow: { gain: 0.1, filter: 800, q: 0.8, every: 0.4 },
       kerb: { gain: 0.18, filter: 350, q: 1 },
       wood: { gain: 0.3, filter: 220, q: 0.7 },
+    },
+    cues: {
+      // About E5 for a red light, E6 at "go".
+      beep: { wave: 'triangle', notes: [[660, 0, 0.14, 0.22]] },
+      go: { wave: 'triangle', notes: [[1320, 0, 0.4, 0.25]] },
+      lap: { wave: 'triangle', notes: [[880, 0, 0.12, 0.2], [1320, 0.1, 0.25, 0.2]] },
+      // C major rising (C5 E5 G5 C6); a new best G major rising, higher (G5 B5 D6 G6).
+      finish: { wave: 'triangle', notes: [[523.25, 0, 0.18, 0.22], [659.25, 0.12, 0.18, 0.22], [783.99, 0.24, 0.18, 0.22], [1046.5, 0.36, 0.5, 0.24]] },
+      best: { wave: 'triangle', notes: [[783.99, 0, 0.15, 0.22], [987.77, 0.1, 0.15, 0.22], [1174.66, 0.2, 0.15, 0.22], [1567.98, 0.3, 0.6, 0.25]] },
+      move: { wave: 'sine', notes: [[1200, 0, 0.04, 0.06]] },
+      pick: { wave: 'sine', notes: [[900, 0, 0.05, 0.08], [1350, 0.05, 0.07, 0.08]] },
     },
   },
 };
