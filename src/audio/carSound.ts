@@ -1,4 +1,5 @@
 import type { SoundConfig } from '../config';
+import { CUE_NAMES, cueNotes, type CueName } from './cues';
 import { GROUND_KINDS, noiseSamples, soundTargets, type GroundKind, type Heard, type SoundTargets } from './sound';
 
 /**
@@ -13,6 +14,8 @@ export interface CarSound {
   muted(): boolean;
   /** One frame: what is heard from the car, or null when it is not heard (paused, a menu, another camera). */
   play(heard: Heard | null): void;
+  /** Plays a cue of the race or the menus now (M6.4e): nothing before `start`. */
+  cue(name: CueName): void;
   /** What the sound is set to now, for browser tests and the console. */
   status(): SoundStatus;
 }
@@ -30,6 +33,8 @@ export interface SoundStatus {
   /** How many whooshes and thuds have been started. */
   whooshes: number;
   thuds: number;
+  /** How many of each cue have been played (M6.4e). */
+  cues: Record<CueName, number>;
 }
 
 /** How quickly a sound eases to what it is set to, in seconds: quick enough to follow the car, slow enough not to click. */
@@ -62,6 +67,7 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
   let targets: SoundTargets | null = null;
   let whooshes = 0;
   let thuds = 0;
+  const cues = Object.fromEntries(CUE_NAMES.map((name) => [name, 0])) as Record<CueName, number>;
 
   const build = (): Graph => {
     const context = makeContext();
@@ -176,6 +182,28 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
     thuds++;
   };
 
+  /** A cue (M6.4e): each of its notes a tone on the cue's wave, starting quickly and dying away over its length. */
+  const playCue = (g: Graph, name: CueName): void => {
+    const { context } = g;
+    const now = context.currentTime;
+    for (const note of cueNotes(name, cfg)) {
+      const start = now + note.at;
+      const end = start + note.length;
+      const tone = context.createOscillator();
+      tone.type = cfg.cues[name].wave;
+      tone.frequency.value = note.pitch;
+      const level = context.createGain();
+      level.gain.setValueAtTime(0, start);
+      level.gain.linearRampToValueAtTime(note.gain, start + 0.005);
+      level.gain.exponentialRampToValueAtTime(0.001, end);
+      tone.connect(level);
+      level.connect(g.master);
+      tone.start(start);
+      tone.stop(end);
+    }
+    cues[name]++;
+  };
+
   const ease = (param: AudioParam, value: number, now: number): void => {
     param.setTargetAtTime(value, now, EASE);
   };
@@ -207,6 +235,9 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
       if (heard?.whoosh) whoosh(g, heard.whoosh);
       if (heard && heard.thud > 0) thud(g, heard.thud);
     },
+    cue(name) {
+      if (graph) playCue(graph, name);
+    },
     status: () => ({
       started: graph !== null,
       context: graph ? graph.context.state : 'none',
@@ -215,6 +246,7 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
       targets,
       whooshes,
       thuds,
+      cues: { ...cues },
     }),
   };
 }

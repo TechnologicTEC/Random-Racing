@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { config } from '../src/config';
 import { GROUND_KINDS } from '../src/audio/sound';
+import { generateWorld } from '../src/gen';
+import { loadRapier } from '../src/sim/physics/rapier';
+import type { RunRecord } from '../src/sim/record';
+import { botRecord } from '../src/testing/botDriver';
 import { letGo, offRoad, slideTo } from './drifting';
 
 /**
@@ -136,6 +140,79 @@ test.describe('sound', () => {
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
     await expect.poll(async () => (await status(page)).heard).toBe(false);
     expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
+    expect(errors).toEqual([]);
+  });
+});
+
+/**
+ * The race's and the menus' cues (M6.4e): counted as they are played, from `seedCircuit.sound.status().cues`. The race
+ * is the bot's race of seed 7, worked out in Node and fed in through `drive.replay` as if the player had driven it.
+ */
+test.describe('cues', () => {
+  test.setTimeout(240_000);
+  const SPS = config.sim.stepsPerSecond;
+  let race: RunRecord;
+  test.beforeAll(async () => {
+    race = botRecord(await loadRapier(), generateWorld(7, config), config)!;
+  });
+  const cues = async (page: Page) => (await status(page)).cues;
+
+  test('beeps for each red light of the countdown, then plays "go"', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/?seed=7&still=1&mode=race&bot=off');
+    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+    await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+    await page.mouse.click(640, 360);
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    // Held still, the countdown waits on its first light until it is stepped. That light came on before the click
+    // started the sound (`mode=race` starts the countdown at once), so its beep was not heard; from the title, the
+    // Enter that starts a race starts the sound too.
+    await expect.poll(async () => (await status(page)).heard).toBe(true);
+    expect((await cues(page)).beep).toBe(0);
+    for (const beeps of [1, 2]) {
+      await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), SPS);
+      await expect.poll(async () => (await cues(page)).beep).toBe(beeps);
+    }
+    expect((await cues(page)).go).toBe(0);
+    await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), SPS);
+    await expect.poll(async () => (await cues(page)).go).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('chimes each lap, then plays the finish and, for a first best, the brighter jingle', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/?seed=7&still=1&mode=race&bot=off');
+    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+    await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+    await page.mouse.click(640, 360);
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    const inputs = Array.from(race.inputs);
+    for (let from = 0; from < inputs.length; from += 600) {
+      await page.evaluate((list) => window.seedCircuit.drive!.replay(list), inputs.slice(from, from + 600));
+      // A frame drawn between the chunks, so the page hears each lap.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    }
+    await expect.poll(async () => (await cues(page)).finish).toBe(1);
+    expect((await cues(page)).lap).toBe(config.sim.race.laps - 1);
+    await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), config.sim.race.finishedFor * SPS + 1);
+    await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
+    await expect(page.locator('body')).toHaveAttribute('data-saved', 'true');
+    await expect.poll(async () => (await cues(page)).best).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('blips as the choice moves on a card, and plays its pick note on Enter', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/?seed=42&still=1');
+    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
+    await expect.poll(async () => (await cues(page)).move).toBe(1);
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(async () => (await cues(page)).move).toBe(2);
+    expect((await cues(page)).pick).toBe(0);
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await cues(page)).pick).toBe(1);
     expect(errors).toEqual([]);
   });
 });

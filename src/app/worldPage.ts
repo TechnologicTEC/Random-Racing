@@ -1,5 +1,6 @@
 import './world.css';
 import { createCarSound, type SoundStatus } from '../audio/carSound';
+import { NO_CUES, raceCues, type CueMemory } from '../audio/cues';
 import { hearCar, onWoodenDeck, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
@@ -415,6 +416,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const sound = createCarSound(config.sound);
   let soundMemory: SoundMemory = QUIET;
+  let cueMemory: CueMemory = NO_CUES;
   const showSound = (): void => {
     document.body.dataset.sound = !sound.status().started ? 'waiting' : sound.muted() ? 'muted' : 'on';
   };
@@ -716,6 +718,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     readout.textContent = `${speed} · ${Math.round(triangles / 1000)}k triangles · ${calls} calls`;
   };
 
+  /**
+   * The race's cues for this frame (M6.4e): a beep for each red light, "go", a chime each lap and the finish, from the
+   * race the car is in (none driving freely or behind the title).
+   */
+  const cueFrame = (): void => {
+    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const { cues, memory } = raceCues(cueMemory, race, { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond, look: config.render.race });
+    cueMemory = memory;
+    for (const name of cues) sound.cue(name);
+  };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {
     const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
@@ -750,7 +762,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // On the Favourites card X removes the favourite chosen (M5.5b).
     if (pressed.ghost && screen.name === 'favourites') removeFavouriteAt(choice);
     const count = choiceCount();
-    if (count > 0 && (pressed.up || pressed.down)) setChoice(choiceAfter(choice, count, pressed.up ? -1 : 1));
+    if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
     if (pressed.back) {
       const back = backMove(screen);
@@ -761,6 +773,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
     if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
     checkFinished();
+    cueFrame();
     hearFrame();
     // Behind the title and results cards the camera circles the island by itself.
     if (!still && mode === 'orbit' && (screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites') && !dragging) {
@@ -960,6 +973,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const verdict = saveVerdict(race.total, { tuned: tunedRace || !record, kept: storeNow?.kept ?? false, own: ownGhost, bot: botWanted ? botGhost : null, today }, config.sim.stepsPerSecond);
     savedLine = verdict.line;
     document.body.dataset.saved = String(verdict.save);
+    // A new best: the brighter jingle as the results come up (M6.4e).
+    if (verdict.save) sound.cue('best');
     if (!verdict.save || !record) return;
     ownGhost = record;
     pickGhost();
@@ -1200,7 +1215,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       return;
     }
     if (count > 0 && (key === 'arrowup' || key === 'arrowdown')) {
-      setChoice(choiceAfter(choice, count, key === 'arrowup' ? -1 : 1));
+      moveChoice(key === 'arrowup' ? -1 : 1);
       event.preventDefault();
       return;
     }
@@ -1246,7 +1261,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** How many choices the card in the middle has: none while it is hidden. */
   const choiceCount = (): number => (screen.name === 'favourites' ? favouriteChoices().length : menuFor(screen, starredNow()).length);
   /** Picks the choice shown as chosen. */
+  /** The choice on a card moved up (-1) or down (1), with its blip (M6.4e). */
+  const moveChoice = (by: -1 | 1): void => {
+    setChoice(choiceAfter(choice, choiceCount(), by));
+    sound.cue('move');
+  };
   const pickChoice = (): void => {
+    sound.cue('pick');
     if (screen.name !== 'favourites') {
       const picked = menuFor(screen, starredNow())[choice];
       if (picked) act(picked.move);
@@ -1283,7 +1304,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.testid = testId;
-    button.addEventListener('click', pick);
+    // Its pick note (M6.4e), clicked or pressed by Enter while it has the focus.
+    button.addEventListener('click', () => {
+      sound.cue('pick');
+      pick();
+    });
     button.addEventListener('focus', () => {
       choice = index;
       choiceButtons().forEach((other) => other.classList.toggle('chosen', other === button));
