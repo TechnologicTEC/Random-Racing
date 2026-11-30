@@ -1,5 +1,5 @@
 import type { SoundConfig } from '../config';
-import { CUE_NAMES, cueNotes, type CueName } from './cues';
+import { cueNotes, TONE_CUES, type CueName, type ToneCue } from './cues';
 import { GROUND_KINDS, noiseSamples, soundTargets, type GroundKind, type Heard, type SoundTargets } from './sound';
 
 /**
@@ -14,7 +14,7 @@ export interface CarSound {
   muted(): boolean;
   /** One frame: what is heard from the car, or null when it is not heard (paused, a menu, another camera). */
   play(heard: Heard | null): void;
-  /** Plays a cue of the race or the menus now (M6.4e): nothing before `start`. */
+  /** Plays a cue of the race now (M6.4e): nothing before `start`, nor for a cue with no sound (the finish until M6.4g). */
   cue(name: CueName): void;
   /** What the sound is set to now, for browser tests and the console. */
   status(): SoundStatus;
@@ -34,7 +34,7 @@ export interface SoundStatus {
   whooshes: number;
   thuds: number;
   /** How many of each cue have been played (M6.4e). */
-  cues: Record<CueName, number>;
+  cues: Record<ToneCue, number>;
 }
 
 /** How quickly a sound eases to what it is set to, in seconds: quick enough to follow the car, slow enough not to click. */
@@ -57,8 +57,7 @@ interface Graph {
   noise: AudioBuffer;
 }
 
-/** The grounds knocked on and off (rock and snow in grains, a kerb by its stripes, a deck by its planks); grass and sand are steady. */
-const KNOCKED: ReadonlySet<GroundKind> = new Set(['rock', 'snow', 'kerb', 'wood']);
+
 
 export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext = () => new AudioContext()): CarSound {
   let graph: Graph | null = null;
@@ -67,7 +66,7 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
   let targets: SoundTargets | null = null;
   let whooshes = 0;
   let thuds = 0;
-  const cues = Object.fromEntries(CUE_NAMES.map((name) => [name, 0])) as Record<CueName, number>;
+  const cues = Object.fromEntries(TONE_CUES.map((name) => [name, 0])) as Record<ToneCue, number>;
 
   const build = (): Graph => {
     const context = makeContext();
@@ -110,19 +109,14 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
     at(screechNoise, screechFilter, screech, master);
     const sources: AudioScheduledSourceNode[] = [screechNoise];
 
-    // The ground (M6.4c): noise through each kind's own band; a knocked one is switched on and off by a square wave on
-    // its gain (from 0 to 1, at the knocks a second the car's speed gives).
+    // The ground (M6.4c): noise through each kind's own band, switched on and off by a square wave on its gain (from 0
+    // to 1, at the knocks a second the car's speed gives).
     const ground = {} as Record<GroundKind, GroundVoice>;
     for (const kind of GROUND_KINDS) {
       const tone = cfg.ground[kind];
       const level = gain(0);
       const source = loop();
       sources.push(source);
-      if (!KNOCKED.has(kind)) {
-        at(source, filter('bandpass', tone.filter, tone.q), level, master);
-        ground[kind] = { level, knock: null };
-        continue;
-      }
       const knocked = gain(0.5);
       at(source, filter('bandpass', tone.filter, tone.q), level, knocked, master);
       const knock = context.createOscillator();
@@ -183,7 +177,7 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
   };
 
   /** A cue (M6.4e): each of its notes a tone on the cue's wave, starting quickly and dying away over its length. */
-  const playCue = (g: Graph, name: CueName): void => {
+  const playCue = (g: Graph, name: ToneCue): void => {
     const { context } = g;
     const now = context.currentTime;
     for (const note of cueNotes(name, cfg)) {
@@ -235,8 +229,8 @@ export function createCarSound(cfg: SoundConfig, makeContext: () => AudioContext
       if (heard?.whoosh) whoosh(g, heard.whoosh);
       if (heard && heard.thud > 0) thud(g, heard.thud);
     },
-    cue(name) {
-      if (graph) playCue(graph, name);
+    cue(name: CueName) {
+      if (graph && (TONE_CUES as readonly string[]).includes(name)) playCue(graph, name as ToneCue);
     },
     status: () => ({
       started: graph !== null,

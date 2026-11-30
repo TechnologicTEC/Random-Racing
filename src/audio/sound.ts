@@ -1,5 +1,4 @@
 import type { GameConfig, SoundConfig } from '../config';
-import type { BridgeKind, BridgeSpan } from '../gen/types';
 import type { CarState } from '../sim/sim';
 import type { DriftView, WheelState } from '../sim/car/car';
 
@@ -17,14 +16,10 @@ export type SoundCar = Pick<CarState, 'step' | 'speed' | 'input' | 'drift' | 'wh
 export interface SoundSetup {
   sound: SoundConfig;
   stepsPerSecond: number;
-  /** A plank's width along a wooden deck, in metres: one knock of the rumble each. */
-  plank: number;
-  /** A kerb's red or white block, in metres: one knock of its rattle each. */
-  stripe: number;
 }
 
-export function soundSetup(cfg: Pick<GameConfig, 'sound' | 'sim' | 'road'>): SoundSetup {
-  return { sound: cfg.sound, stepsPerSecond: cfg.sim.stepsPerSecond, plank: cfg.road.bridges.look.plank, stripe: cfg.road.kerbStripe };
+export function soundSetup(cfg: Pick<GameConfig, 'sound' | 'sim'>): SoundSetup {
+  return { sound: cfg.sound, stepsPerSecond: cfg.sim.stepsPerSecond };
 }
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
@@ -39,34 +34,29 @@ export function screech(drift: DriftView, speed: number, wheels: readonly WheelS
   return { gain: tiers[drift.tier] * clamp01(fast / full), filter: filterHz };
 }
 
-/** The grounds with a sound of their own (M6.4c): off the road, a kerb and a wooden deck. The road itself is silent. */
-export const GROUND_KINDS = ['grass', 'sand', 'rock', 'snow', 'kerb', 'wood'] as const;
+/**
+ * The grounds with a sound of their own: rock and snow (M6.4c; Tane, M6.4f: grass, sand, kerbs and wooden decks are
+ * silent, as is the road).
+ */
+export const GROUND_KINDS = ['rock', 'snow'] as const;
 export type GroundKind = (typeof GROUND_KINDS)[number];
 
 /** Each ground's sound: its gain, and its knocks a second (0 for a steady sound). */
 export type Ground = Record<GroundKind, { gain: number; rate: number }>;
 
 /**
- * The ground under the wheels (M6.4c, Tane at check-in 2): each kind at its own loudness by the share of the wheels
- * touching it, from nothing at `ground.least` m/s to full at `ground.full`. Grass and sand are steady; rock and snow
- * crunch, a knock every `every` metres; a kerb rattles a knock a stripe; a wooden deck (`wood`, from `onWoodenDeck`)
- * rumbles a knock a plank, in place of the road under it. The road is silent, and so is the air.
+ * The ground under the wheels (M6.4c): rock and snow each at its own loudness by the share of the wheels touching it,
+ * from nothing at `ground.least` m/s to full at `ground.full`, crunching a knock every `every` metres. Everything else
+ * is silent, and so is the air.
  */
-export function groundSound(wheels: readonly WheelState[], speed: number, wood: boolean, setup: SoundSetup): Ground {
+export function groundSound(wheels: readonly WheelState[], speed: number, setup: SoundSetup): Ground {
   const g = setup.sound.ground;
   const fast = Math.abs(speed);
   const pace = clamp01((fast - g.least) / (g.full - g.least));
   const share = (surface: WheelState['surface']): number =>
     wheels.length === 0 ? 0 : wheels.filter((wheel) => wheel.touching && wheel.surface === surface).length / wheels.length;
   const at = (kind: GroundKind, on: number, every: number) => ({ gain: g[kind].gain * on * pace, rate: every > 0 ? fast / every : 0 });
-  return {
-    grass: at('grass', share('grass'), 0),
-    sand: at('sand', share('sand'), 0),
-    rock: at('rock', share('rock'), g.rock.every),
-    snow: at('snow', share('snow'), g.snow.every),
-    kerb: at('kerb', share('kerb'), setup.stripe),
-    wood: at('wood', wood ? share('road') : 0, setup.plank),
-  };
+  return { rock: at('rock', share('rock'), g.rock.every), snow: at('snow', share('snow'), g.snow.every) };
 }
 
 /** A boost's whoosh `t` seconds after it started: rising in pitch, swelling in, fading out by its end. */
@@ -77,23 +67,6 @@ export function whooshAt(t: number, tier: 1 | 2 | 3, cfg: SoundConfig): { gain: 
   if (t >= length) return { gain: 0, filter };
   const swell = at < attack ? at / attack : 1 - (at - attack) / (length - attack);
   return { gain: tiers[tier - 1] * swell, filter };
-}
-
-/**
- * Whether the car is on a wooden bridge: over one of the lap's wooden spans (they may wrap past the start line) with a
- * wheel on the road, so not in the air and not on the ground under the bridge.
- *
- * @param near the lap's sample nearest the car (`progress.near`)
- * @param count how many samples the lap has
- */
-export function onWoodenDeck(
-  near: number,
-  bridges: { spans: readonly BridgeSpan[]; kinds: readonly BridgeKind[] },
-  count: number,
-  wheels: readonly WheelState[],
-): boolean {
-  if (!wheels.some((wheel) => wheel.touching && wheel.surface === 'road')) return false;
-  return bridges.spans.some((span, s) => bridges.kinds[s] === 'wood' && (near - span.startIndex + count) % count < span.sampleCount);
 }
 
 /** What the sounds remember from one frame to the next. */
@@ -158,12 +131,8 @@ export function noiseSamples(count: number): Float32Array<ArrayBuffer> {
   return out;
 }
 
-/**
- * Everything heard from the car as it is now, and what to remember for the next frame.
- *
- * @param wood whether the car is on a wooden deck (`onWoodenDeck`)
- */
-export function hearCar(memory: SoundMemory, car: SoundCar, wood: boolean, setup: SoundSetup): { heard: Heard; memory: SoundMemory } {
+/** Everything heard from the car as it is now, and what to remember for the next frame. */
+export function hearCar(memory: SoundMemory, car: SoundCar, setup: SoundSetup): { heard: Heard; memory: SoundMemory } {
   const { sound, stepsPerSecond } = setup;
   // A simulation that went back (a reset, a restore) starts afresh: nothing before it starts a sound now.
   const was = car.step < memory.step ? { ...QUIET, step: car.step, speed: Math.abs(car.speed) } : memory;
@@ -176,7 +145,7 @@ export function hearCar(memory: SoundMemory, car: SoundCar, wood: boolean, setup
 
   const heard: Heard = {
     screech: screech(drift, car.speed, car.wheels, sound),
-    ground: groundSound(car.wheels, car.speed, wood, setup),
+    ground: groundSound(car.wheels, car.speed, setup),
     whoosh,
     thud,
   };

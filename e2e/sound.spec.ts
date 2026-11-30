@@ -64,19 +64,17 @@ test.describe('sound', () => {
     expect(errors).toEqual([]);
   });
 
-  test('plays the ground off the road, and none back on it (M6.4c)', async ({ page }) => {
+  test('is silent off the road on grass (Tane, M6.4f: only rock and snow have a sound)', async ({ page }) => {
     test.setTimeout(120_000);
     const errors = collectErrors(page);
     await openDriving(page, 'seed=42');
     await page.keyboard.press('w');
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
-    const ground = await offRoad(page, 42);
-    expect(ground, 'a way off the road').not.toBeNull();
-    await expect.poll(async () => (await loudestGround(page)).gain).toBeGreaterThan(0);
-    expect(['grass', 'sand', 'rock', 'snow']).toContain((await loudestGround(page)).kind);
-    // Coasting to a stop (held brake would reverse), the ground falls silent.
-    await page.evaluate(() => window.seedCircuit.drive!.run(900, {}));
-    await expect.poll(async () => (await loudestGround(page)).gain).toBe(0);
+    // Seed 42's way off the road is onto grass.
+    expect(await offRoad(page, 42), 'a way off the road').toContain('grass');
+    await expect.poll(async () => (await status(page)).heard).toBe(true);
+    await page.waitForTimeout(300);
+    expect(await loudestGround(page)).toEqual({ kind: 'none', gain: 0 });
     expect(errors).toEqual([]);
   });
 
@@ -179,7 +177,7 @@ test.describe('cues', () => {
     expect(errors).toEqual([]);
   });
 
-  test('chimes each lap, then plays the finish and, for a first best, the brighter jingle', async ({ page }) => {
+  test('chimes each lap; the finish made in code is gone (its file comes in M6.4g)', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/?seed=7&still=1&mode=race&bot=off');
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
@@ -192,27 +190,27 @@ test.describe('cues', () => {
       // A frame drawn between the chunks, so the page hears each lap.
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     }
-    await expect.poll(async () => (await cues(page)).finish).toBe(1);
-    expect((await cues(page)).lap).toBe(config.sim.race.laps - 1);
+    await expect.poll(async () => (await cues(page)).lap).toBe(config.sim.race.laps - 1);
     await page.evaluate((steps) => window.seedCircuit.drive!.run(steps), config.sim.race.finishedFor * SPS + 1);
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
-    await expect(page.locator('body')).toHaveAttribute('data-saved', 'true');
-    await expect.poll(async () => (await cues(page)).best).toBe(1);
+    // The replay steps over the red lights in one go, so only "go" is heard of the countdown here (the test above has
+    // its beeps); no finish made in code, and no new best's jingle.
+    expect(await cues(page)).toEqual({ beep: 0, go: 1, lap: config.sim.race.laps - 1 });
     expect(errors).toEqual([]);
   });
 
-  test('blips as the choice moves on a card, and plays its pick note on Enter', async ({ page }) => {
+  test('plays nothing as the choice moves on a card (Tane, M6.4f: no menu sounds)', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/?seed=42&still=1');
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('body')).toHaveAttribute('data-sound', 'on');
-    await expect.poll(async () => (await cues(page)).move).toBe(1);
     await page.keyboard.press('ArrowUp');
-    await expect.poll(async () => (await cues(page)).move).toBe(2);
-    expect((await cues(page)).pick).toBe(0);
-    await page.keyboard.press('Enter');
-    await expect.poll(async () => (await cues(page)).pick).toBe(1);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(300);
+    const played = await cues(page);
+    expect(Object.values(played).reduce((sum, n) => sum + n, 0)).toBe(0);
+    expect(played).not.toHaveProperty('move');
     expect(errors).toEqual([]);
   });
 });

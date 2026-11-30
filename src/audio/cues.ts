@@ -3,14 +3,18 @@ import { countdownLights } from '../app/raceCard';
 import type { RaceSteps, RaceState } from '../sim/race';
 
 /**
- * The race's and the menus' cues (M6.4d, Tane at check-in 2): a beep for each red light of the countdown and a higher
- * note at "go", a chime when a lap is done, a jingle at the finish (a brighter one for a new best), and a blip when a
- * card's choice moves or is picked. Pure: what is heard is worked out from the race's state frame to frame, and nothing
- * here feeds back into it. The page plays each cue's notes (`cueNotes`).
+ * The race's cues (M6.4d, Tane at check-in 2): a beep for each red light of the countdown and a higher note at "go", a
+ * chime when a lap is done, and the finish (made in code until M6.4f, which took it out with the menus' blips). Pure:
+ * what is heard is worked out from the race's state frame to frame, and nothing here feeds back into it. The page plays
+ * each cue's notes (`cueNotes`).
  */
 
-export const CUE_NAMES = ['beep', 'go', 'lap', 'finish', 'best', 'move', 'pick'] as const;
-export type CueName = (typeof CUE_NAMES)[number];
+/** What the race says to play: the countdown's red lights and "go", a lap done, the finish. */
+export type CueName = 'beep' | 'go' | 'lap' | 'finish';
+
+/** The cues made in code (Tane, M6.4f: no menu blips, no code-made finish jingle). */
+export const TONE_CUES = ['beep', 'go', 'lap'] as const;
+export type ToneCue = (typeof TONE_CUES)[number];
 
 /** One note of a cue: its pitch in hertz, when it starts and how long it lasts in seconds from the cue's start, and its gain. */
 export interface CueNote {
@@ -21,7 +25,7 @@ export interface CueNote {
 }
 
 /** A cue's notes, from its settings (`config.sound.cues`). */
-export function cueNotes(name: CueName, cfg: SoundConfig): CueNote[] {
+export function cueNotes(name: ToneCue, cfg: SoundConfig): CueNote[] {
   return cfg.cues[name].notes.map(([pitch, at, length, gain]) => ({ pitch, at, length, gain }));
 }
 
@@ -47,8 +51,7 @@ export const NO_CUES: CueMemory = Object.freeze({ phase: null, lit: 0, laps: nul
 /**
  * The race's cues to play now, and what to remember. A countdown is heard from each light as it comes on; "go", a lap
  * and the finish only as they change from a race already heard, so a race first heard under way (a page opened
- * mid-race) plays nothing until something happens. A restart (back to the countdown) starts afresh. The finish's
- * brighter jingle for a new best is played by the page once it knows (`best`).
+ * mid-race) plays nothing until something changes. A restart (back to the countdown) starts afresh.
  */
 export function raceCues(memory: CueMemory, race: RaceState | null, setup: CueSetup): { cues: CueName[]; memory: CueMemory } {
   if (!race) return { cues: [], memory: NO_CUES };

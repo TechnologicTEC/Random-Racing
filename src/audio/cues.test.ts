@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { raceSteps, startRace, type RaceState } from '../sim/race';
-import { CUE_NAMES, cueNotes, raceCues, NO_CUES, type CueMemory, type CueName, type CueSetup } from './cues';
+import { cueNotes, raceCues, NO_CUES, TONE_CUES, type CueMemory, type CueName, type CueSetup, type ToneCue } from './cues';
 
 const SPS = config.sim.stepsPerSecond;
 const times = raceSteps(config.sim.race, SPS);
@@ -73,15 +73,19 @@ describe('raceCues: the race heard, frame by frame (M6.4d)', () => {
   });
 });
 
-describe('cueNotes: what each cue plays', () => {
-  const mean = (name: CueName) => {
+describe('cueNotes: what each cue made in code plays', () => {
+  const mean = (name: ToneCue) => {
     const notes = cueNotes(name, cfg);
     return notes.reduce((sum, note) => sum + note.pitch, 0) / notes.length;
   };
-  const loudest = (name: CueName) => Math.max(...cueNotes(name, cfg).map((note) => note.gain));
 
-  it('is a few short notes for each cue, audible, and over within a second and a half', () => {
-    for (const name of CUE_NAMES) {
+  it('is only the countdown s beeps and "go" and the lap s chime: no menu blips and no finish jingle (Tane, M6.4f)', () => {
+    expect([...TONE_CUES]).toEqual(['beep', 'go', 'lap']);
+    expect(Object.keys(cfg.cues).sort()).toEqual(['beep', 'go', 'lap']);
+  });
+
+  it('is a few short notes for each, audible, and over within a second and a half', () => {
+    for (const name of TONE_CUES) {
       const notes = cueNotes(name, cfg);
       expect(notes.length, name).toBeGreaterThan(0);
       for (const note of notes) {
@@ -96,20 +100,7 @@ describe('cueNotes: what each cue plays', () => {
     }
   });
 
-  it('goes higher at "go" than for a red light, and brighter for a new best than for a plain finish', () => {
+  it('goes higher at "go" than for a red light', () => {
     expect(mean('go')).toBeGreaterThan(mean('beep'));
-    expect(mean('best')).toBeGreaterThan(mean('finish'));
-    // A jingle rises: each note no lower than the one before.
-    for (const name of ['finish', 'best'] as const) {
-      const pitches = cueNotes(name, cfg).map((note) => note.pitch);
-      for (let k = 1; k < pitches.length; k++) expect(pitches[k]).toBeGreaterThanOrEqual(pitches[k - 1]!);
-    }
-  });
-
-  it('keeps the menu s blips quieter and shorter than the race s cues', () => {
-    for (const blip of ['move', 'pick'] as const) {
-      for (const cue of ['beep', 'lap', 'finish'] as const) expect(loudest(blip)).toBeLessThan(loudest(cue));
-      for (const note of cueNotes(blip, cfg)) expect(note.at + note.length).toBeLessThanOrEqual(0.2);
-    }
   });
 });

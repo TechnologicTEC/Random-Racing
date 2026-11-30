@@ -59,8 +59,9 @@ Each part ends with passing tests and one commit (`docs/PLAN.md`, "The routine f
 | **M6.4c** | **No engine; the ground under the wheels** (Tane at check-in 2; pure and on the page): the screech softer and only on the road or a kerb; grass, sand, rock, snow, a kerb and a wooden deck each a noise through its own band, by the share of the wheels on it and the speed, rock, snow, kerb and deck knocked; the road and the air silent. **Done 2026-11-30** (`docs/STATE.md`) |
 | **M6.4d** | **The race and menu cues, pure** (`src/audio/cues.ts`): a beep a red light and a higher note at go; a chime a lap; a finish jingle, brighter for a new best; a blip when a card's choice moves and a confirm note on Enter. **Done 2026-11-30** (`docs/STATE.md`) |
 | **M6.4e** | **The cues on the page**: a small synth; the browser tests count a beep, a chime and a blip. **Tane listens**. **Done 2026-11-30** (`docs/STATE.md`) |
-| **M6.4f** | **The tune per island, pure** (`src/audio/music.ts`, `createRng(seed, 'music')`): key, tempo, chords, bass, drums and a melody in a 16-bar loop |
-| **M6.4g** | **The tune on the page**: scheduled ahead, a few small voices, on the title and while driving, its own volume. **Tane listens**: kept, or version 2 |
+| **M6.4f** | **Trimmed to Tane's picks** (sound from files, Tane 2026-11-30): rock and snow the only grounds heard; no menu blips; no finish made in code. **Done 2026-11-30** (`docs/STATE.md`) |
+| **M6.4g** | **The sound files in** (`public/sounds/`, pinned by SHA-256 with their licences): the countdown from kheetor's file, kept in time with the lights; rock from OBXJohn's gravel recording; MintoDog's Best jingle at the finish |
+| **M6.4h** | **The music**: six tracks, one an island by its seed (`createRng(seed, 'music')`), streamed, its own volume; MintoDog's Best loop on the results card. **Tane listens** |
 | **M6.6a** | The settings record, pure, kept in `localStorage` (quality, volume and mute, time of day, camera distance, the controls card) |
 | **M6.6b** | The settings card from the title and the pause card; the browser tests |
 | **M6.7a…** | Speed and size, split at its start once measured |
