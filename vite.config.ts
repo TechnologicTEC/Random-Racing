@@ -35,6 +35,14 @@ function rapierWasm(shared: { base: string }, emit: boolean): Plugin {
         response.end(wasm);
       });
     },
+    // Asked for as the page opens (M6.7c-2, Tane): otherwise it waits for three files of code one after another,
+    // 4 s on Slow 4G. `as="fetch"` and `crossorigin` match wasm-bindgen's own fetch, so the browser uses this download.
+    transformIndexHtml() {
+      if (!emit) return [];
+      return [
+        { tag: 'link', attrs: { rel: 'preload', href: `${shared.base}${file}`, as: 'fetch', type: 'application/wasm', crossorigin: true }, injectTo: 'head-prepend' },
+      ];
+    },
     transform(code, id) {
       if (!IS_RAPIER_COMPAT.test(id.split('?')[0]!)) return null;
       return { code: takeEmbeddedWasm(code).withAddress(JSON.stringify(`${shared.base}${file}`)), map: null };

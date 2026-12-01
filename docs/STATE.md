@@ -23,9 +23,10 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Tane after M6.6b (2026-12-01):** players should not tune the car or open the lab; too many times of day. Planned and approved: M6.6c and M6.6d (below)
 - **Tane tried M6.6c and M6.6d (2026-12-01):** "this looks good. we can move on." The settings are signed off
 - **M6.7 measured and planned (2026-12-01):** frame times and world times meet the brief; the built game on Slow 4G takes about 20 s to be raced, against 10 s. Tane's answers and the parts M6.7a to d below
-- **Last finished part:** M6.7c, the loading order (2026-12-01): Slow 4G 11.9 s to 10.6 s; Tane: preload the engine (M6.7c-2)
+- **M6.7 done (2026-12-01):** all three of the brief's targets met on the Arc laptop: 60 frames a second at 1080p (driving at most 10 ms), a world in at most 1.7 s, Race can be picked within 8.8 s on Slow 4G (was 20 s) (below, "M6.7d")
+- **Last finished part:** M6.7d, the numbers recorded (2026-12-01)
 - **Found 2026-12-01:** four files broke the exact-maths rule unseen, since Vitest 5's module cache kept `architecture.test.ts` checking the files of 23 November; fixed, every pinned fingerprint unchanged (below)
-- **Next:** **M6.7c-2**, the engine preloaded as the page opens (`docs/plan/M6-polish.md`)
+- **Next:** **M6.8**, generator `v1`: first Tane's answer on keeping released versions so saved favourites rebuild (`docs/plan/M6-polish.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest: `docs/PLAN.md` (every part to release, in order, with its rules, starting values and "done when" tests) and `docs/VISUAL_BAR.md`. Opus 5.5 finished the plan's later sections the same day and builds from here
 
 ## Milestone 6: polish (2026-11-25)
@@ -85,8 +86,8 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | M6.7a | `npm run load`: the built game's load time on Slow 4G and Fast 4G | **Done** (below) |
 | M6.7b | Rapier's WebAssembly in its own file, shared by the page and the bot worker | **Done** (below): Slow 4G 11.9 s |
 | M6.7c | The loading order: the bot's race and the effect pictures after the engine | **Done** (below): Slow 4G 10.6 s |
-| M6.7c-2 | The engine preloaded as the page opens (Tane) | To do |
-| M6.7d | The numbers recorded against the targets | To do |
+| M6.7c-2 | The engine preloaded as the page opens (Tane) | **Done** (below): Slow 4G 8.8 s |
+| M6.7d | The numbers recorded against the targets | **Done** (below): all three met |
 | M6.8 | Generator `v1` (Tane's answer on keeping old versions first); the pin test | To do |
 | M6.9 | The version 1 table checked by hand; README; the pull request; **Tane's sign-off**; merge; release | To do |
 
@@ -191,6 +192,33 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 Slow 4G still misses by 1.9 s (M6.7c next: the bot worker still starts as the title shows, and the effect pictures load at open).
 
 **M6.7c, done 2026-12-01.** **The loading order** (`src/app/worldPage.ts`). The effects' pictures (`loadEffects`, once) and the bot's race (`askBot`) wait for the engine: `buildSim` builds the first simulation and then, in the next task (`setTimeout` 0, so the car is drivable and its picture drawn first), `afterEngine` fetches the pictures and asks for the bot's race if the page is on the title or racing; `askBot` refuses while `rapier` is not in, and `loadGhost` asks again as before once the stored ghosts are read. So the bot worker loads the engine from the browser's cache, never alongside the page's download. The title's circling view draws no effects. Tests first, seen failing on the old page: `e2e/loading.spec.ts` (2, in both browsers; the engine's file held back 3 s by `page.route`, as on a slow connection, since from the dev server it comes so soon that the old order passed): the bot's worker made only after the car is drivable, and its ghost still comes; the effects' 4 pictures (the streak and the glow share `circle_05.png`; `trace_01.png` has gone unused since M6.5b) asked for only after, and still ready. Type check clean; full browser suite 523 passed, 145 skipped (47.4 min). **`npm run load` after M6.7c:** Slow 4G 10.6 s on all three seeds (bot ghost 16.7 to 18.2 s); no throttle 2.8 to 3.5 s; Fast 4G 2.6 to 3.0 s; 1.80 MB. **The waterfall on Slow 4G** (seed 7, seconds from opening): the page by 0.58; `index.js` (22 KB) by 1.29; `worldPage.js` (189 KB) by 2.93; Rapier's glue (39 KB) by 3.99, with the gen worker's (39 KB); only then the engine (1,180 KB), 3.99 to 10.51; the world shown at 5.56, drivable at 10.62. So the engine waits on a chain of three files. **Tane (2026-12-01), offered preloading the engine, accepting 10.6 s, or brotli at the host (M6.9):** preload it, M6.7c-2.
+
+**M6.7c-2, done 2026-12-01.** **The engine preloaded.** The plugin's `transformIndexHtml` writes `<link rel="preload" href="/assets/rapier3d-4e9890fd.wasm" as="fetch" type="application/wasm" crossorigin>` at the top of `index.html`'s head (dev and build), so the browser starts the engine's download as the page opens, alongside the code, instead of at 4 s; `as="fetch"` with `crossorigin` matches wasm-bindgen's own `fetch`, so the browser hands it the same download (one request in both browsers). Tests first, seen failing: `e2e/rapierWasm.spec.ts` (the page asks for the engine before Rapier's code, and once; a build's `index.html` carries the preload). Type check clean; full browser suite 525 passed, 145 skipped (47.5 min). **`npm run load` after M6.7c-2** (seconds; 1.80 MB, nothing sent twice):
+
+| Seed | Network | World shown | Race can be picked | Bot ghost |
+| --- | --- | --- | --- | --- |
+| 3 | no throttle | 2.9 | 3.0 | 9.5 |
+| 3 | Fast 4G | 3.1 | 3.2 | 9.7 |
+| 3 | Slow 4G | 6.8 | 8.8 | 16.6 |
+| 7 | no throttle | 1.6 | 1.7 | 7.8 |
+| 7 | Fast 4G | 2.6 | 2.7 | 8.9 |
+| 7 | Slow 4G | 6.4 | 8.8 | 16.0 |
+| 42 | no throttle | 2.2 | 2.3 | 7.2 |
+| 42 | Fast 4G | 2.9 | 3.0 | 8.0 |
+| 42 | Slow 4G | 6.7 | 8.8 | 14.8 |
+
+The world is shown about 1 s later on Slow 4G than before (the code shares the line with the engine now), but Race can be picked 1.8 s sooner.
+
+**M6.7d, done 2026-12-01.** **The brief's targets, on the Intel Arc laptop (Core Ultra 7 155H):**
+
+| Target | Before M6.7 | After M6.7 | |
+| --- | --- | --- | --- |
+| 60 frames a second at 1080p | driving 7.7 to 10.0 ms median (95th at most 11.3), a tier 3 slide at most 9.2, flying and the summit at most 10.5, circling the title island 11.0 to 12.0 | unchanged (nothing drawn changed) | **Met** |
+| A world in under 3 s | median 1.17 s, slowest 1.74 s (seeds 1 to 40, Node); 1.0 to 1.5 s in the page's worker | unchanged | **Met** |
+| Racing within about 10 s (Slow 4G; Race can be picked) | 19.7 to 20.1 s; Fast 4G 2.9 to 3.1 s | **8.8 s**; Fast 4G 2.7 to 3.2 s | **Met** |
+| What is downloaded before racing (gzipped) | 3.85 MB: two copies of Rapier as text (1.66 and 1.71 MB) | 1.80 MB: the engine once (1.19 MB), the code (about 0.3 MB), the effects' pictures (0.23 MB, after the engine) | |
+
+The built files: the page's Rapier chunk 4.36 MB to 222 KB, the bot worker 4.5 MB to 361 KB, the engine one 3.1 MB `.wasm`; `worldPage.js` (three.js and the game, 190 KB gzipped) unchanged. Left for later, none needed for the targets: brotli at the host (the engine 0.86 MB; hosting is decided at M6.9), the effects' pictures at 512 by 512 (a picture change), `public/effects/trace_01.png` unused since M6.5b (never fetched). A weaker graphics card than the Arc has the Low setting; nothing measured on one.
 
 **Claude's calls in M6.7, for Tane to judge:** the load measured headless on the real graphics card (no window), on seeds 3 (the slowest world of 1 to 40), 7 and 42, with Chrome DevTools' Fast 4G and Slow 4G numbers; Fast 4G held to 5 s so a slip there shows; the world time checked once over seeds 1 to 40 and kept by the existing budget test on seed 7 (timing tests over many seeds would be flaky).
 
@@ -804,3 +832,4 @@ Entries up to the end of Milestone 2 are in `docs/archive/STATE-milestone-1-2.md
 - **2026-12-01 (Milestone 6, Opus 5.5):** Tane: the settings fine; no tuning or lab for players, fewer times of day. M6.6c (four periods) and M6.6d (developer mode, `dev=1`) planned and done. Next: Tane tries them, then M6.7.
 - **2026-12-01 (Milestone 6, Opus 5.5):** Tane tried M6.6c and M6.6d: good, move on. Next: M6.7, speed and size, in a fresh session.
 - **2026-12-01 (Milestone 6, Opus 5.5):** M6.7 measured (frame times and world times met; about 20 s to be raced on Slow 4G) and planned with Tane's answers; M6.7a done: `npm run load`. The M6.5e table moved back under its paragraph. Next: M6.7b, Rapier's wasm in its own file.
+- **2026-12-01 (Milestone 6, Opus 5.5):** M6.7 measured and planned; M6.7a (`npm run load`), a fix for four files that broke the exact-maths rule unseen behind Vitest's module cache, M6.7b (Rapier's wasm in its own file), M6.7c (the bot and the pictures after the engine) and, at Tane's word, M6.7c-2 (the engine preloaded); M6.7d: all three targets met, Race can be picked within 8.8 s on Slow 4G (was 20 s). Next: M6.8, generator `v1`, starting with Tane's answer on keeping released versions.

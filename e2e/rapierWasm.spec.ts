@@ -40,6 +40,19 @@ test.describe("Rapier's engine in its own file (M6.7b)", () => {
     expect(asked).toEqual([`/assets/${FILE}`]);
   });
 
+  test("the page asks for it as it opens (M6.7c-2), before Rapier's own code, and once", async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto('/?seed=7&mode=free&still=1');
+    await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 45_000 });
+    const engine = asked.indexOf(`/assets/${FILE}`);
+    const code = asked.findIndex((path) => path.endsWith('/rapier3d-deterministic-compat/dist/rapier.mjs'));
+    expect(engine, 'the engine asked for').toBeGreaterThanOrEqual(0);
+    expect(code, "Rapier's code asked for").toBeGreaterThanOrEqual(0);
+    expect(engine, "the engine before Rapier's code").toBeLessThan(code);
+    expect(asked.filter((path) => path.endsWith('.wasm'))).toEqual([`/assets/${FILE}`]);
+  });
+
   test('a build holds it once, no JavaScript still carries it, and the page and the bot worker both name it', () => {
     test.setTimeout(120_000);
     const out = 'test-results/rapier-build';
@@ -52,5 +65,7 @@ test.describe("Rapier's engine in its own file (M6.7b)", () => {
     for (const name of scripts) expect(readFileSync(`${out}/assets/${name}`, 'utf8'), name).not.toContain('toByteArray("AGFzbQ');
     expect(naming.some((name) => name.startsWith('rapier-')), `a page chunk naming ${FILE}: ${naming.join(', ')}`).toBe(true);
     expect(naming.some((name) => name.startsWith('bot.worker-')), `the bot worker naming ${FILE}: ${naming.join(', ')}`).toBe(true);
+    // Preloaded as the page opens (M6.7c-2), in the same mode as wasm-bindgen's fetch, so the browser uses the one download.
+    expect(readFileSync(`${out}/index.html`, 'utf8')).toContain(`<link rel="preload" href="/assets/${FILE}" as="fetch" type="application/wasm" crossorigin`);
   });
 });
