@@ -119,8 +119,8 @@ test.describe('personal bests', () => {
     await expect(page.getByTestId('menu-times')).toHaveText(`Your best ${formatRaceTime(race.total, SPS)}`);
   });
 
-  test('never saves a race in which the tuning panel changed anything', async ({ page }) => {
-    await open(page, 'seed=7&still=1&mode=race&bot=off');
+  test('never saves a race in which the tuning panel changed anything (developer mode)', async ({ page }) => {
+    await open(page, 'seed=7&still=1&mode=race&bot=off&dev=1');
     // A camera slider: the race itself is not changed, but the panel was used.
     await page.evaluate(() => {
       const slider = document.querySelector<HTMLInputElement>('input[data-path="camera.chase.back"]')!;

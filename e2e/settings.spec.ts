@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CONTROLS, DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from '../src/app/settings';
+import { controlsFor, DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from '../src/app/settings';
 import { config } from '../src/config';
 import { formatClock } from '../src/debug/trackLab/format';
 import { generateWorld } from '../src/gen';
@@ -78,7 +78,7 @@ test.describe('the settings card (M6.6b)', () => {
     await page.keyboard.press('Enter');
     await expect(screen(page)).toHaveAttribute('data-screen', 'controls');
     await expect(page.getByTestId('menu-heading')).toHaveText('Controls');
-    await expect(page.getByTestId('controls-row')).toHaveCount(CONTROLS.length);
+    await expect(page.getByTestId('controls-row')).toHaveCount(controlsFor(false).length);
     await expect(page.getByTestId('controls-row').filter({ hasText: 'Drift' })).toContainText('Space or Shift (hold)');
     await page.keyboard.press('Escape');
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
