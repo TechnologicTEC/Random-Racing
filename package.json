@@ -7,13 +7,15 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "npm run typecheck && vite build",
+    "build:pages": "npm run typecheck && vite build --base=/Random-Racing/",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pure.json && tsc -p tsconfig.worker.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "perf": "playwright test -c playwright.perf.config.ts",
-    "load": "playwright test -c playwright.load.config.ts"
+    "load": "playwright test -c playwright.load.config.ts",
+    "hosted": "playwright test -c playwright.hosted.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

@@ -33,7 +33,9 @@ Run from the repo folder in PowerShell.
 - `npm run e2e`: run the Playwright smoke tests and screenshots (starts the dev server itself).
 - `npm run perf`: measure frame times on the real graphics card. Opens a real browser window for about 11 minutes; leave it in front, plugged in, with little else open. Not part of `npm run e2e`. Fewer runs: `$env:SEEDS = "7"; $env:PARTS = "0"; npm run perf`.
 - `npm run load`: build the game, serve it gzipped (`tools/serve.mjs`, port 4173) and time how soon Race can be picked on no throttle, Fast 4G and Slow 4G (seeds 3, 7, 42; `$env:SEEDS` for others). Headless but drawn on the graphics card, about 3 minutes; it needs nothing of you. Not part of `npm run e2e`.
-- `npm run build`: type-check and build to `dist/`.
+- `npm run build`: type-check and build to `dist/`. `npm run build:pages` builds for GitHub Pages' address, `/Random-Racing/`.
+- `npm run hosted`: build for Pages and serve it under `/Random-Racing/` (`tools/serve.mjs`, port 4174), then check the game opens and races there with every file from under it (`e2e/hosted.spec.ts`, under a minute). Not part of `npm run e2e`.
+- Hosting (M6.9b): GitHub Pages, https://technologictec.github.io/Random-Racing/, published by `.github/workflows/pages.yml` on every push to `main`.
 - Screenshots land in `test-results/screens/`. To choose what is captured: `$env:SEEDS = "5,6,7"; $env:SHEETS = "1,21"; npm run e2e` (clear them afterwards with `Remove-Item Env:SEEDS, Env:SHEETS`). `LOOKS` (close views, for example `"cut,water"`), `LAPS` (points of the lap, `"0.1,0.6"`), `TIMES` (`"07:00,19:30"`) and `CANDIDATE` (one lab candidate) choose more. Screenshots only: `npx playwright test --project=chromium -g "screenshots"`.
 - Every Playwright run empties `test-results/`, so copy `test-results/screens/` elsewhere before the next run. Take long screenshot runs in batches of about 10 seeds (13 3D pictures a seed).
 - Milestone 2 was checked on seeds 1 to 20 and 20 fresh seeds (`src/testing/checkSeeds.ts`); `src/gen/seeds1to20.test.ts` and `src/gen/freshSeeds.test.ts` keep them clean.
