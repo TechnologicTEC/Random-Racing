@@ -157,7 +157,8 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
 - **M6.7** Speed and size (measured and planned 2026-12-01; frame times and world times met, the load on Slow 4G missed; Tane's answers in STATE.md):
   - [x] **M6.7a** `npm run load`: the built game's load time on Slow 4G and Fast 4G (2026-12-01)
   - [x] **M6.7b** Rapier's WebAssembly in its own file, shared by the page and the bot worker (our own Vite plugin) (2026-12-01; Slow 4G 20 s to 11.9 s)
-  - [ ] **M6.7c** The loading order: the bot's race and the effect pictures after the engine
+  - [x] **M6.7c** The loading order: the bot's race and the effect pictures after the engine (2026-12-01; Slow 4G 10.6 s)
+  - [ ] **M6.7c-2** The engine preloaded as the page opens (Tane, 2026-12-01)
   - [ ] **M6.7d** The numbers recorded against the targets
 - [ ] **M6.8** Generator `v1`
 - [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release

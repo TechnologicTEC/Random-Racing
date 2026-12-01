@@ -23,9 +23,9 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Tane after M6.6b (2026-12-01):** players should not tune the car or open the lab; too many times of day. Planned and approved: M6.6c and M6.6d (below)
 - **Tane tried M6.6c and M6.6d (2026-12-01):** "this looks good. we can move on." The settings are signed off
 - **M6.7 measured and planned (2026-12-01):** frame times and world times meet the brief; the built game on Slow 4G takes about 20 s to be raced, against 10 s. Tane's answers and the parts M6.7a to d below
-- **Last finished part:** M6.7b, Rapier's WebAssembly in its own file (2026-12-01): Slow 4G 20 s to 11.9 s
+- **Last finished part:** M6.7c, the loading order (2026-12-01): Slow 4G 11.9 s to 10.6 s; Tane: preload the engine (M6.7c-2)
 - **Found 2026-12-01:** four files broke the exact-maths rule unseen, since Vitest 5's module cache kept `architecture.test.ts` checking the files of 23 November; fixed, every pinned fingerprint unchanged (below)
-- **Next:** **M6.7c**, the loading order (`docs/plan/M6-polish.md`)
+- **Next:** **M6.7c-2**, the engine preloaded as the page opens (`docs/plan/M6-polish.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest: `docs/PLAN.md` (every part to release, in order, with its rules, starting values and "done when" tests) and `docs/VISUAL_BAR.md`. Opus 5.5 finished the plan's later sections the same day and builds from here
 
 ## Milestone 6: polish (2026-11-25)
@@ -84,7 +84,8 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | M6.6d | Developer mode, `dev=1` (Tane after M6.6b): T, F, L, the lab and the sheets only for us | **Done** (below); Tane: good |
 | M6.7a | `npm run load`: the built game's load time on Slow 4G and Fast 4G | **Done** (below) |
 | M6.7b | Rapier's WebAssembly in its own file, shared by the page and the bot worker | **Done** (below): Slow 4G 11.9 s |
-| M6.7c | The loading order: the bot's race and the effect pictures after the engine | To do |
+| M6.7c | The loading order: the bot's race and the effect pictures after the engine | **Done** (below): Slow 4G 10.6 s |
+| M6.7c-2 | The engine preloaded as the page opens (Tane) | To do |
 | M6.7d | The numbers recorded against the targets | To do |
 | M6.8 | Generator `v1` (Tane's answer on keeping old versions first); the pin test | To do |
 | M6.9 | The version 1 table checked by hand; README; the pull request; **Tane's sign-off**; merge; release | To do |
@@ -188,6 +189,8 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | 42 | Slow 4G | 6.2 | 11.9 | 15.5 | 1.80 |
 
 Slow 4G still misses by 1.9 s (M6.7c next: the bot worker still starts as the title shows, and the effect pictures load at open).
+
+**M6.7c, done 2026-12-01.** **The loading order** (`src/app/worldPage.ts`). The effects' pictures (`loadEffects`, once) and the bot's race (`askBot`) wait for the engine: `buildSim` builds the first simulation and then, in the next task (`setTimeout` 0, so the car is drivable and its picture drawn first), `afterEngine` fetches the pictures and asks for the bot's race if the page is on the title or racing; `askBot` refuses while `rapier` is not in, and `loadGhost` asks again as before once the stored ghosts are read. So the bot worker loads the engine from the browser's cache, never alongside the page's download. The title's circling view draws no effects. Tests first, seen failing on the old page: `e2e/loading.spec.ts` (2, in both browsers; the engine's file held back 3 s by `page.route`, as on a slow connection, since from the dev server it comes so soon that the old order passed): the bot's worker made only after the car is drivable, and its ghost still comes; the effects' 4 pictures (the streak and the glow share `circle_05.png`; `trace_01.png` has gone unused since M6.5b) asked for only after, and still ready. Type check clean; full browser suite 523 passed, 145 skipped (47.4 min). **`npm run load` after M6.7c:** Slow 4G 10.6 s on all three seeds (bot ghost 16.7 to 18.2 s); no throttle 2.8 to 3.5 s; Fast 4G 2.6 to 3.0 s; 1.80 MB. **The waterfall on Slow 4G** (seed 7, seconds from opening): the page by 0.58; `index.js` (22 KB) by 1.29; `worldPage.js` (189 KB) by 2.93; Rapier's glue (39 KB) by 3.99, with the gen worker's (39 KB); only then the engine (1,180 KB), 3.99 to 10.51; the world shown at 5.56, drivable at 10.62. So the engine waits on a chain of three files. **Tane (2026-12-01), offered preloading the engine, accepting 10.6 s, or brotli at the host (M6.9):** preload it, M6.7c-2.
 
 **Claude's calls in M6.7, for Tane to judge:** the load measured headless on the real graphics card (no window), on seeds 3 (the slowest world of 1 to 40), 7 and 42, with Chrome DevTools' Fast 4G and Slow 4G numbers; Fast 4G held to 5 s so a slip there shows; the world time checked once over seeds 1 to 40 and kept by the existing budget test on seed 7 (timing tests over many seeds would be flaky).
 

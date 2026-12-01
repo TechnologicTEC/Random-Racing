@@ -330,16 +330,25 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let view = makeView(quality);
   document.body.dataset.effects = 'loading';
   document.body.dataset.bloom = String(shownParts.bloom);
-  loadEffectTextures(import.meta.env.BASE_URL)
-    .then((textures) => {
-      effectTextures = textures;
-      view.setEffectTextures(textures);
-      document.body.dataset.effects = 'ready';
-    })
-    .catch(() => {
-      // The effects are still drawn, as soft dots.
-      document.body.dataset.effects = 'failed';
-    });
+  /**
+   * The effects' pictures, fetched once the car is drivable (M6.7c, `afterEngine`): the title's circling view draws
+   * no effects, and on a slow connection anything fetched before the engine holds back the moment Race can be picked.
+   */
+  let effectsAsked = false;
+  const loadEffects = (): void => {
+    if (effectsAsked) return;
+    effectsAsked = true;
+    loadEffectTextures(import.meta.env.BASE_URL)
+      .then((textures) => {
+        effectTextures = textures;
+        view.setEffectTextures(textures);
+        document.body.dataset.effects = 'ready';
+      })
+      .catch(() => {
+        // The effects are still drawn, as soft dots.
+        document.body.dataset.effects = 'failed';
+      });
+  };
   // Ghosts and favourites (M5.2): kept by the browser, or in memory if it refuses; `data-storage` says which.
   document.body.dataset.storage = 'opening';
   /** The store once it is open, for what the results say about a save. */
@@ -617,6 +626,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     rapier = await engine;
     if (wantedSeed !== world.seed || shown !== world) return;
     startSim(world, rapier);
+    // In the next task, so the car is drivable (and its first picture drawn) before anything else starts.
+    setTimeout(() => afterEngine(world), 0);
+  };
+  /**
+   * What waits for the engine (M6.7c): the effects' pictures and the bot's race, whose worker loads the engine too
+   * (from the browser's cache once the page has it). Started before, on a slow connection they share its download.
+   */
+  const afterEngine = (world: WorldResult): void => {
+    loadEffects();
+    if (shown === world && (screen.name === 'title' || screen.name === 'race')) askBot(world);
   };
   /** Whether a car setting has been moved on the tuning panel since the simulation was last built, and how many times it has been. */
   let rebuildWanted = false;
@@ -988,7 +1007,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * pictures never spend the computer's time on it.
    */
   const askBot = (world: WorldResult): void => {
-    if (!botWanted || botGhost || ghostsReadFor !== world || botAskedFor === world) return;
+    // Not before the engine is in (M6.7c): `afterEngine` asks again then.
+    if (!botWanted || !rapier || botGhost || ghostsReadFor !== world || botAskedFor === world) return;
     botAskedFor = world;
     botPending = true;
     botRaces++;
