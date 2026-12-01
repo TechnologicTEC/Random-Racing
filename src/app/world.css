@@ -237,6 +237,10 @@ body,
   accent-color: #1a7d77;
 }
 
+.world-time-control input[type="range"][hidden] {
+  display: none;
+}
+
 .world-time-control input[type="range"]:focus-visible {
   outline: 2px solid #15302b;
   outline-offset: 2px;

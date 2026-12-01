@@ -2141,8 +2141,8 @@ export interface GameConfig {
 export interface SettingsConfig {
   /** A volume moves by this many percent a step on the settings card. */
   volumeStep: number;
-  /** The time of day moves by this many hours a step. */
-  timeStep: number;
+  /** The times of day a player may pick, in hours (Tane, M6.6c: four that look clearly different), besides each seed's own. */
+  periods: { dawn: number; morning: number; midday: number; sunset: number };
   /** The chase camera's distance behind the car and height above it, as a share of `camera.chase`'s, at each setting. */
   camera: { near: number; middle: number; far: number };
 }
@@ -2908,9 +2908,10 @@ export const config: GameConfig = {
     },
   },
   // M6.6a: starting values (Tane, 2026-12-01: Near, Middle and Far, Middle today's camera; volumes in steps of 10%).
+  // M6.6c: four times of day rather than half-hour steps (Tane: "especially mid day looks the same").
   settings: {
     volumeStep: 10,
-    timeStep: 0.5,
+    periods: { dawn: 7, morning: 9, midday: 13, sunset: 19.25 },
     camera: { near: 0.8, middle: 1, far: 1.3 },
   },
 };

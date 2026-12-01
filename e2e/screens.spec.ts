@@ -295,37 +295,44 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
     await expectFresh(await pick('Race again'));
   });
 
-  test('keeps a time of day chosen on the title in the address and through a race, and for the next island (M6.6b: a setting)', async ({ page }) => {
+  test('keeps a time of day chosen on the title in the address and through a race, and for the next island (M6.6: a setting, in periods)', async ({ page }) => {
     test.setTimeout(120_000);
     await openTitle(page);
     const time = () => new URL(page.url()).searchParams.get('time');
+    const button = page.getByTestId('world-time-period');
     expect(time()).toBeNull();
-    await page.getByTestId('world-time-slider').fill(String(7.5 * 60));
-    await expect(screen(page)).toHaveAttribute('data-world-time', '07:30');
-    expect(time()).toBe('07:30');
+    await expect(button).toHaveText('Time: Seed’s own');
+    // No exact slider for players (M6.6c): it is for developer mode.
+    await expect(page.getByTestId('world-time-slider')).toBeHidden();
+    await expect(page.getByTestId('world-seed-time')).toBeHidden();
+    await button.click();
+    await expect(button).toHaveText('Time: Dawn');
+    await expect(screen(page)).toHaveAttribute('data-world-time', '07:00');
+    expect(time()).toBe('07:00');
     await page.getByTestId('menu-choice').first().click();
     await expect(screen(page)).toHaveAttribute('data-screen', 'race');
     await page.keyboard.press('Escape');
     await page.getByTestId('menu-choice').filter({ hasText: 'Quit to title' }).click();
     await expect(screen(page)).toHaveAttribute('data-screen', 'title');
-    await expect(screen(page)).toHaveAttribute('data-world-time', '07:30');
-    // The address shares the time: opened again, the island is at 07:30.
-    await page.reload();
-    await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
-    await expect(screen(page)).toHaveAttribute('data-world-time', '07:30');
-    // The seed's own time takes it out of the address again.
-    await page.getByTestId('world-seed-time').click();
-    await expect(screen(page)).toHaveAttribute('data-world-time', formatClock(generateWorld(7, config).sky.hour));
-    expect(time()).toBeNull();
+    await expect(screen(page)).toHaveAttribute('data-world-time', '07:00');
     // The time chosen on the title is the player's setting (Tane, M6.6): a typed island comes in at it too.
-    await page.getByTestId('world-time-slider').fill(String(7.5 * 60));
     await page.getByTestId('seed-input').fill('42');
     await page.getByTestId('seed-input').press('Enter');
     await expect(screen(page)).toHaveAttribute('data-world-seed', '42', { timeout: 45_000 });
-    await expect(screen(page)).toHaveAttribute('data-world-time', '07:30');
-    expect(time()).toBe('07:30');
-    // Back to the seed's own: the next island has its own time.
-    await page.getByTestId('world-seed-time').click();
+    await expect(screen(page)).toHaveAttribute('data-world-time', '07:00');
+    expect(time()).toBe('07:00');
+    // Round the periods: morning, midday, sunset, then the seed's own again, out of the address.
+    for (const [name, clock] of [['Morning', '09:00'], ['Midday', '13:00'], ['Sunset', '19:15']] as const) {
+      await button.click();
+      await expect(button).toHaveText(`Time: ${name}`);
+      await expect(screen(page)).toHaveAttribute('data-world-time', clock);
+      expect(time()).toBe(clock);
+    }
+    await button.click();
+    await expect(button).toHaveText('Time: Seed’s own');
+    await expect(screen(page)).toHaveAttribute('data-world-time', formatClock(generateWorld(42, config).sky.hour));
+    expect(time()).toBeNull();
+    // The next island has its own time.
     await page.getByTestId('seed-input').fill('7');
     await page.getByTestId('seed-input').press('Enter');
     await expect(screen(page)).toHaveAttribute('data-world-seed', '7', { timeout: 45_000 });

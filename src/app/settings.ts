@@ -1,6 +1,5 @@
 import type { ChaseConfig, SettingsConfig, SoundConfig, WorldConfig } from '../config';
 import { config } from '../config';
-import { formatClock, lightName } from '../debug/trackLab/format';
 import type { QualityLevel } from '../render/quality';
 
 /**
@@ -12,6 +11,25 @@ import type { QualityLevel } from '../render/quality';
 /** How far behind the car the chase camera stands (Tane, 2026-12-01: three steps, the middle today's camera). */
 export type CameraDistance = 'near' | 'middle' | 'far';
 
+/** The times of day a player may pick (Tane, M6.6c), at the hours in `config.settings.periods`. */
+export type TimePeriod = 'dawn' | 'morning' | 'midday' | 'sunset';
+
+/** The periods in the order of the day. */
+export const TIME_PERIODS: readonly TimePeriod[] = ['dawn', 'morning', 'midday', 'sunset'];
+
+const PERIOD_NAMES: Record<TimePeriod, string> = { dawn: 'Dawn', morning: 'Morning', midday: 'Midday', sunset: 'Sunset' };
+
+/** What a time setting is called: the period's name, or the seed's own. */
+export function timeName(time: TimePeriod | null): string {
+  return time === null ? 'Seed’s own' : PERIOD_NAMES[time];
+}
+
+/** The title's time button (M6.6c): the next period round the day, from the last back to the seed's own. */
+export function nextPeriod(time: TimePeriod | null): TimePeriod | null {
+  if (time === null) return TIME_PERIODS[0]!;
+  return TIME_PERIODS[TIME_PERIODS.indexOf(time) + 1] ?? null;
+}
+
 export interface Settings {
   /** How much the page draws (`render/quality.ts`). */
   quality: QualityLevel;
@@ -20,8 +38,8 @@ export interface Settings {
   effects: number;
   /** Everything silent (M). */
   muted: boolean;
-  /** The time of day on every island, in hours, or null for the one each seed chooses. */
-  time: number | null;
+  /** The time of day on every island, or null for the one each seed chooses. */
+  time: TimePeriod | null;
   camera: CameraDistance;
 }
 
@@ -41,7 +59,7 @@ type Storing = Pick<Storage, 'getItem' | 'setItem'> | null;
  * out of its range, gets its default and the rest are kept. With no record yet, the quality level kept before M6.6 is
  * used. A storage the browser refused reads as the defaults.
  */
-export function readSettings(storage: Storing, world: Pick<WorldConfig, 'sky'> = config.world): Settings {
+export function readSettings(storage: Storing, cfg: { settings: SettingsConfig; world: Pick<WorldConfig, 'sky'> } = config): Settings {
   let text: string | null = null;
   let oldQuality: string | null = null;
   try {
@@ -59,7 +77,6 @@ export function readSettings(storage: Storing, world: Pick<WorldConfig, 'sky'> =
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_SETTINGS };
   const r = parsed as Record<string, unknown>;
-  const [earliest, latest] = world.sky.hours;
   const volume = (value: unknown, fallback: number): number =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? Math.round(value) : fallback;
   return {
@@ -67,9 +84,22 @@ export function readSettings(storage: Storing, world: Pick<WorldConfig, 'sky'> =
     music: volume(r.music, DEFAULT_SETTINGS.music),
     effects: volume(r.effects, DEFAULT_SETTINGS.effects),
     muted: typeof r.muted === 'boolean' ? r.muted : DEFAULT_SETTINGS.muted,
-    time: typeof r.time === 'number' && Number.isFinite(r.time) && r.time >= earliest && r.time <= latest ? r.time : null,
+    time: readTime(r.time, cfg),
     camera: CAMERAS.includes(r.camera as CameraDistance) ? (r.camera as CameraDistance) : DEFAULT_SETTINGS.camera,
   };
+}
+
+/**
+ * A kept time of day: a period's name, or a number of hours kept before M6.6c read as the nearest period (so a time
+ * chosen then carries over); anything else, or hours out of the day, the seed's own.
+ */
+function readTime(value: unknown, cfg: { settings: SettingsConfig; world: Pick<WorldConfig, 'sky'> }): TimePeriod | null {
+  if (TIME_PERIODS.includes(value as TimePeriod)) return value as TimePeriod;
+  const [earliest, latest] = cfg.world.sky.hours;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < earliest || value > latest) return null;
+  let nearest: TimePeriod = TIME_PERIODS[0]!;
+  for (const period of TIME_PERIODS) if (Math.abs(cfg.settings.periods[period] - value) < Math.abs(cfg.settings.periods[nearest] - value)) nearest = period;
+  return nearest;
 }
 
 /** Keeps the settings; false when the browser refused (they then last until the page is closed). */
@@ -105,7 +135,7 @@ export function settingRows(settings: Settings): SettingRowView[] {
     setting('music', 'Music', `${settings.music}%`),
     setting('effects', 'Effects', `${settings.effects}%`),
     setting('sound', 'Sound', settings.muted ? 'Muted' : 'On'),
-    setting('time', 'Time of day', settings.time === null ? 'Seed’s own' : `${formatClock(settings.time)} · ${lightName(settings.time)}`),
+    setting('time', 'Time of day', timeName(settings.time)),
     setting('camera', 'Camera', CAMERA_NAMES[settings.camera]),
     { row: 'controls', label: 'Controls', value: '', changes: false },
     { row: 'back', label: 'Back', value: '', changes: false },
@@ -114,17 +144,16 @@ export function settingRows(settings: Settings): SettingRowView[] {
 
 /**
  * The settings after one step on a row (1 right, -1 left): a volume by `volumeStep`, held to 0 and 100; the quality
- * and the sound flipped; the time of day by `timeStep` through the hours seeds pick from, the seed's own before the
- * earliest, held at the ends; the camera nearer or farther, held at the ends. Controls and Back change nothing. The
- * record given is never changed.
+ * and the sound flipped; the time of day through the seed's own and the periods, held at the ends; the camera nearer
+ * or farther, held at the ends. Controls and Back change nothing. The record given is never changed.
  */
 export function changeSetting(
   settings: Settings,
   row: SettingRow,
   step: 1 | -1,
-  cfg: { settings: SettingsConfig; world: Pick<WorldConfig, 'sky'> } = config,
+  cfg: { settings: SettingsConfig } = config,
 ): Settings {
-  const { volumeStep, timeStep } = cfg.settings;
+  const { volumeStep } = cfg.settings;
   switch (row) {
     case 'quality':
       return { ...settings, quality: settings.quality === 'high' ? 'low' : 'high' };
@@ -137,14 +166,10 @@ export function changeSetting(
       return { ...settings, [row]: Math.min(100, Math.max(0, next)) };
     }
     case 'time': {
-      const [earliest, latest] = cfg.world.sky.hours;
-      const now = settings.time;
-      if (now === null) return step > 0 ? { ...settings, time: earliest } : settings;
-      // In steps from the earliest; a time between them goes to the step either side (a tiny margin for sums).
-      const steps = (now - earliest) / timeStep;
-      const k = step > 0 ? Math.floor(steps + 1e-9) + 1 : Math.ceil(steps - 1e-9) - 1;
-      if (k < 0) return { ...settings, time: null };
-      return { ...settings, time: Math.min(latest, earliest + k * timeStep) };
+      // The seed's own first, then the periods; held at the ends.
+      const order: Array<TimePeriod | null> = [null, ...TIME_PERIODS];
+      const k = Math.min(order.length - 1, Math.max(0, order.indexOf(settings.time) + step));
+      return { ...settings, time: order[k]! };
     }
     case 'camera': {
       const k = Math.min(CAMERAS.length - 1, Math.max(0, CAMERAS.indexOf(settings.camera) + step));
@@ -177,9 +202,14 @@ export function farthestBack(chase: ChaseConfig, cfg: SettingsConfig = config.se
   return chase.back * Math.max(...CAMERAS.map((c) => cfg.camera[c]));
 }
 
-/** The time of day an island opens at: the address's (a shared link), else the setting's, else the seed's own. */
-export function timeFor(addressTime: number | null, settings: Settings, seedHour: number): number {
-  return addressTime ?? settings.time ?? seedHour;
+/** The hour of a time setting, or null for the seed's own. */
+export function periodHour(time: TimePeriod | null, cfg: SettingsConfig = config.settings): number | null {
+  return time === null ? null : cfg.periods[time];
+}
+
+/** The time of day an island opens at: the address's (a shared link), else the period set, else the seed's own. */
+export function timeFor(addressTime: number | null, settings: Settings, seedHour: number, cfg: SettingsConfig = config.settings): number {
+  return addressTime ?? periodHour(settings.time, cfg) ?? seedHour;
 }
 
 /** One row of the controls card: what it does, its keys and its controller buttons. */

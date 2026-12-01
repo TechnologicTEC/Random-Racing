@@ -42,7 +42,22 @@ import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, typ
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
-import { changeSetting, chaseFor, CONTROLS, farthestBack, readSettings, settingRows, soundLevels, timeFor, writeSettings, type SettingRow, type Settings } from './settings';
+import {
+  changeSetting,
+  chaseFor,
+  CONTROLS,
+  farthestBack,
+  nextPeriod,
+  periodHour,
+  readSettings,
+  settingRows,
+  soundLevels,
+  timeFor,
+  timeName,
+  writeSettings,
+  type SettingRow,
+  type Settings,
+} from './settings';
 import { nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
@@ -149,8 +164,9 @@ const TEMPLATE = `
       <button type="button" data-ref="quality" data-testid="world-quality" title="High draws everything; Low is lighter, for slower machines (Q)"></button>
       <div class="world-time-control">
         <output data-ref="clock" data-testid="world-clock" aria-live="off"></output>
-        <input type="range" data-ref="slider" data-testid="world-time-slider" aria-label="Time of day" step="5" />
-        <button type="button" data-ref="seedTime" data-testid="world-seed-time" title="Back to the time this seed chose">Seed's time</button>
+        <button type="button" data-ref="period" data-testid="world-time-period" title="The time of day on every island: the seed's own, dawn, morning, midday or sunset"></button>
+        <input type="range" data-ref="slider" data-testid="world-time-slider" aria-label="Time of day" step="5" hidden />
+        <button type="button" data-ref="seedTime" data-testid="world-seed-time" title="Back to the time this seed chose" hidden>Seed's time</button>
       </div>
       <button type="button" class="primary" data-ref="new" data-testid="world-new">New island</button>
     </div>
@@ -247,6 +263,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const canvas = ref<HTMLCanvasElement>('canvas');
   const loading = ref('loading');
   const params = new URL(window.location.href).searchParams;
+  /** Developer mode (Tane after M6.6b): `dev=1` in the address. */
+  const dev = params.get('dev') === '1';
+  document.body.dataset.dev = String(dev);
   const look = params.get('look') ?? '';
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
@@ -654,6 +673,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
             ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses, M mutes.`
             : HINTS[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
+    ref('period').textContent = `Time: ${timeName(settings.time)}`;
     ref('dash').hidden = mode !== 'chase';
     // The chase camera sees a wider view than the others.
     view.setFieldOfView(mode === 'chase' ? config.camera.chase.fieldOfView : config.render.fieldOfView);
@@ -1189,17 +1209,19 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else url.searchParams.set('time', formatClock(chosen));
     window.history.replaceState(null, '', url);
   };
-  // The time chosen is the player's setting (Tane, M6.6), kept for every island.
+  // The time of day in periods (Tane, M6.6c), the player's setting kept for every island: the button steps round them.
+  ref('period').addEventListener('click', () => changeSettings({ ...settings, time: nextPeriod(settings.time) }));
+  // The exact time, for us in developer mode: this visit and the address only, not kept.
+  slider.hidden = !dev;
+  ref('seedTime').hidden = !dev;
   slider.addEventListener('input', () => {
     setTime(Number(slider.value) / 60);
     addressTime(hour);
-    changeSettings({ ...settings, time: hour });
   });
   ref('seedTime').addEventListener('click', () => {
     slider.blur();
     setTime(seedHour);
     addressTime(null);
-    changeSettings({ ...settings, time: null });
   });
   // A seed or share code typed on the title card (M4.5): opened if it reads as a seed of this generator, or why not said under it.
   const seedInput = ref<HTMLInputElement>('seedInput');
@@ -1441,9 +1463,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     // The effects' volume heard as it is changed: the lap's chime once.
     if (next.effects !== before.effects) sound.cue('lap');
-    if (next.time !== before.time && shown && document.activeElement !== ref('slider')) {
-      setTime(next.time ?? seedHour);
+    if (next.time !== before.time && shown) {
+      setTime(periodHour(next.time) ?? seedHour);
       addressTime(next.time === null ? null : hour);
+      renderControls();
     }
     if (screen.name === 'settings') renderScreen(true);
   }

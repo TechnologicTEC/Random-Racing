@@ -130,20 +130,21 @@ test.describe('the settings card (M6.6b)', () => {
     await press(page, 'ArrowLeft', 5);
     await expect(value(2)).toHaveText('50%');
     await expect.poll(async () => (await status(page)).cues.lap).toBe(chimes + 5);
-    // The sound muted with Enter (a step forward), then the time of day three steps on: 07:00, 07:30, 08:00.
+    // The sound muted with Enter (a step forward), then the time of day three steps on: dawn, morning, midday (M6.6c).
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(value(3)).toHaveText('Muted');
     await expect(screen(page)).toHaveAttribute('data-sound', 'muted');
     await page.keyboard.press('ArrowDown');
     await press(page, 'ArrowRight', 3);
-    await expect(value(4)).toHaveText('08:00 · morning light');
-    await expect(screen(page)).toHaveAttribute('data-world-time', '08:00');
+    await expect(value(4)).toHaveText('Midday');
+    await expect(screen(page)).toHaveAttribute('data-world-time', '13:00');
+    await expect(page.getByTestId('world-time-period')).toHaveText('Time: Midday');
     // The camera made farther with a click on its ▶.
     await page.getByTestId('setting-more').nth(5).click();
     await expect(value(5)).toHaveText('Far');
 
-    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 8, camera: 'far' };
+    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far' };
     expect(await settingsNow(page)).toEqual(wanted);
     const levels = { effects: (config.sound.effects * 50) / 100, music: (config.sound.music * 70) / 100 };
     expect((await status(page)).levels).toEqual(levels);
@@ -158,8 +159,8 @@ test.describe('the settings card (M6.6b)', () => {
     expect(await settingsNow(second)).toEqual(wanted);
     await expect(screen(second)).toHaveAttribute('data-world-quality', 'low');
     // The time chosen, not the seed's own, on this island too.
-    expect(formatClock(generateWorld(42, config).sky.hour)).not.toBe('08:00');
-    await expect(screen(second)).toHaveAttribute('data-world-time', '08:00');
+    expect(formatClock(generateWorld(42, config).sky.hour)).not.toBe('13:00');
+    await expect(screen(second)).toHaveAttribute('data-world-time', '13:00');
     await second.keyboard.press('w');
     await expect(screen(second)).toHaveAttribute('data-sound', 'muted');
     expect((await status(second)).levels).toEqual(levels);
@@ -170,7 +171,7 @@ test.describe('the settings card (M6.6b)', () => {
     expect(secondErrors).toEqual([]);
   });
 
-  test('keeps M’s mute, Q’s quality and the title slider’s time; the address’s time is used but not kept', async ({ page }) => {
+  test('keeps M’s mute, Q’s quality and the title’s time button; the address’s time is used but not kept', async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, 'seed=7&still=1&time=10:00', 'title');
     await expect(screen(page)).toHaveAttribute('data-world-time', '10:00');
@@ -178,20 +179,34 @@ test.describe('the settings card (M6.6b)', () => {
     await page.keyboard.press('m');
     await page.keyboard.press('q');
     await expect(screen(page)).toHaveAttribute('data-world-quality', 'low');
-    await page.getByTestId('world-time-slider').fill(String(17.5 * 60));
-    await expect(screen(page)).toHaveAttribute('data-world-time', '17:30');
-    expect(await settingsNow(page)).toEqual({ ...DEFAULT_SETTINGS, muted: true, quality: 'low', time: 17.5 });
+    await page.getByTestId('world-time-period').click();
+    await page.getByTestId('world-time-period').click();
+    await expect(page.getByTestId('world-time-period')).toHaveText('Time: Morning');
+    await expect(screen(page)).toHaveAttribute('data-world-time', '09:00');
+    expect(await settingsNow(page)).toEqual({ ...DEFAULT_SETTINGS, muted: true, quality: 'low', time: 'morning' });
 
     const second = await page.context().newPage();
     await open(second, 'seed=42&still=1', 'title');
-    await expect(screen(second)).toHaveAttribute('data-world-time', '17:30');
-    expect(new URL(second.url()).searchParams.get('time')).toBe('17:30');
+    await expect(screen(second)).toHaveAttribute('data-world-time', '09:00');
+    await expect(second.getByTestId('world-time-period')).toHaveText('Time: Morning');
+    expect(new URL(second.url()).searchParams.get('time')).toBe('09:00');
     await expect(screen(second)).toHaveAttribute('data-world-quality', 'low');
-    // The seed's own time again, kept as that.
-    await second.getByTestId('world-seed-time').click();
+    // Round to the seed's own time again, kept as that.
+    for (let k = 0; k < 3; k++) await second.getByTestId('world-time-period').click();
+    await expect(second.getByTestId('world-time-period')).toHaveText('Time: Seed’s own');
     await expect(screen(second)).toHaveAttribute('data-world-time', formatClock(generateWorld(42, config).sky.hour));
     expect((await settingsNow(second)).time).toBeNull();
     expect(new URL(second.url()).searchParams.get('time')).toBeNull();
+  });
+
+  test('keeps the exact time slider for developer mode, for the visit only (M6.6c)', async ({ page }) => {
+    test.setTimeout(120_000);
+    await open(page, 'seed=7&still=1&dev=1', 'title');
+    await expect(page.getByTestId('world-time-slider')).toBeVisible();
+    await page.getByTestId('world-time-slider').fill(String(17.5 * 60));
+    await expect(screen(page)).toHaveAttribute('data-world-time', '17:30');
+    expect(new URL(page.url()).searchParams.get('time')).toBe('17:30');
+    expect((await settingsNow(page)).time).toBeNull();
   });
 
   test('changes a setting with the controller’s D-pad', async ({ page }) => {
@@ -238,7 +253,7 @@ test('the simulation’s fingerprint is the same with every setting changed (M6.
     return (await p.evaluate(() => window.seedCircuit.drive!.hash()))!;
   };
   const plain = await drive(page);
-  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 19.5, camera: 'near' };
+  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near' };
   await page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify(changed)] as const);
   const second = await page.context().newPage();
   const withSettings = await drive(second);

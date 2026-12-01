@@ -10,6 +10,7 @@ import {
   changeSetting,
   chaseFor,
   farthestBack,
+  nextPeriod,
   readSettings,
   settingRows,
   soundLevels,
@@ -40,7 +41,7 @@ const refused: Pick<Storage, 'getItem' | 'setItem'> = {
 };
 
 const [earliest, latest] = config.world.sky.hours;
-const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 18.5, camera: 'far' };
+const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far' };
 
 describe('the settings record (M6.6a)', () => {
   it('starts at High, both volumes full, not muted, the seed’s own time and the middle camera', () => {
@@ -62,13 +63,24 @@ describe('the settings record (M6.6a)', () => {
   });
 
   it('puts back the default of a field it cannot read and keeps the others', () => {
-    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 3, camera: 'miles' };
+    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(bad) }))).toEqual(DEFAULT_SETTINGS);
     const one = { ...changed, music: 'loud' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(one) }))).toEqual({ ...changed, music: 100 });
-    // A volume between the steps is rounded to a whole percent; a time between them is kept.
-    const between = { ...changed, music: 33.4, time: 13.1 };
-    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(between) }))).toMatchObject({ music: 33, time: 13.1 });
+    // A volume between the steps is rounded to a whole percent.
+    const between = { ...changed, music: 33.4 };
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(between) }))).toMatchObject({ music: 33 });
+  });
+
+  it('reads a time kept in hours (M6.6b) as the nearest period (M6.6c), and one out of the day as the seed’s own', () => {
+    const read = (time: unknown) => readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, time }) })).time;
+    expect(read(7.5)).toBe('dawn');
+    expect(read(8.5)).toBe('morning');
+    expect(read(15)).toBe('midday');
+    expect(read(18.5)).toBe('sunset');
+    expect(read(3)).toBeNull();
+    expect(read(null)).toBeNull();
+    for (const period of ['dawn', 'morning', 'midday', 'sunset'] as const) expect(read(period)).toBe(period);
   });
 
   it('keeps a quality chosen before M6.6, when there is no record yet', () => {
@@ -92,7 +104,7 @@ describe('the settings card’s rows (M6.6a)', () => {
     expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'controls', 'back']);
     expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '', '']);
     expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera']);
-    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', '18:30 · afternoon light', 'Far', '', '']);
+    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '', '']);
   });
 
   it('flips the quality and the sound either way', () => {
@@ -114,22 +126,37 @@ describe('the settings card’s rows (M6.6a)', () => {
     expect(changeSetting({ ...DEFAULT_SETTINGS, music: 33 }, 'music', -1).music).toBe(30);
   });
 
-  it('steps the time of day by half an hour from the seed’s own through the day, held at the ends', () => {
+  it('steps the time of day through the seed’s own and four periods (Tane, M6.6c), held at the ends', () => {
     let s: Settings = DEFAULT_SETTINGS;
-    const seen: Array<number | null> = [s.time];
-    for (let k = 0; k < 40; k++) {
+    const seen: Array<string | null> = [s.time];
+    for (let k = 0; k < 6; k++) {
       s = changeSetting(s, 'time', 1);
       seen.push(s.time);
     }
-    const day = Array.from({ length: (latest - earliest) / config.settings.timeStep + 1 }, (_, k) => earliest + k * config.settings.timeStep);
-    expect(seen.slice(0, day.length + 1)).toEqual([null, ...day]);
-    expect(s.time).toBe(latest);
-    for (let k = 0; k < 40; k++) s = changeSetting(s, 'time', -1);
+    expect(seen).toEqual([null, 'dawn', 'morning', 'midday', 'sunset', 'sunset', 'sunset']);
+    for (let k = 0; k < 6; k++) s = changeSetting(s, 'time', -1);
     expect(s.time).toBeNull();
-    expect(changeSetting({ ...DEFAULT_SETTINGS, time: earliest }, 'time', -1).time).toBeNull();
-    // A time the slider left between the steps goes to the step either side.
-    expect(changeSetting({ ...DEFAULT_SETTINGS, time: 13.1 }, 'time', 1).time).toBe(13.5);
-    expect(changeSetting({ ...DEFAULT_SETTINGS, time: 13.1 }, 'time', -1).time).toBe(13);
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'dawn' })[4]!.value).toBe('Dawn');
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'morning' })[4]!.value).toBe('Morning');
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'midday' })[4]!.value).toBe('Midday');
+  });
+
+  it('puts the periods at Tane’s hours, all within the hours seeds pick from', () => {
+    expect(config.settings.periods).toEqual({ dawn: 7, morning: 9, midday: 13, sunset: 19.25 });
+    for (const hour of Object.values(config.settings.periods)) {
+      expect(hour).toBeGreaterThanOrEqual(earliest);
+      expect(hour).toBeLessThanOrEqual(latest);
+    }
+  });
+
+  it('steps the title’s time button round: the seed’s own, the periods, then the seed’s own again', () => {
+    const seen: Array<string | null> = [];
+    let time: Settings['time'] = null;
+    for (let k = 0; k < 6; k++) {
+      time = nextPeriod(time);
+      seen.push(time);
+    }
+    expect(seen).toEqual(['dawn', 'morning', 'midday', 'sunset', null, 'dawn']);
   });
 
   it('moves the camera between Near, Middle and Far, held at the ends', () => {
@@ -173,8 +200,9 @@ describe('what the settings change (M6.6a)', () => {
   });
 
   it('opens at the address’s time, else the setting’s, else the seed’s', () => {
-    expect(timeFor(9, { ...DEFAULT_SETTINGS, time: 18 }, 12)).toBe(9);
-    expect(timeFor(null, { ...DEFAULT_SETTINGS, time: 18 }, 12)).toBe(18);
+    expect(timeFor(9, { ...DEFAULT_SETTINGS, time: 'sunset' }, 12)).toBe(9);
+    expect(timeFor(null, { ...DEFAULT_SETTINGS, time: 'sunset' }, 12)).toBe(19.25);
+    expect(timeFor(null, { ...DEFAULT_SETTINGS, time: 'dawn' }, 12)).toBe(7);
     expect(timeFor(null, DEFAULT_SETTINGS, 12)).toBe(12);
   });
 
