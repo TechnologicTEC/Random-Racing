@@ -307,7 +307,8 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
         graph = build();
         load(graph);
       }
-      if (graph.context.state === 'suspended') void graph.context.resume();
+      // Caught (M6.9c): Firefox rejects a resume still pending when the page is left, "Navigated away from page".
+      if (graph.context.state === 'suspended') void graph.context.resume().catch(() => undefined);
     },
     setMuted(next) {
       muted = next;

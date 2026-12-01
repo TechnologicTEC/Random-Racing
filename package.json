@@ -15,7 +15,8 @@
     "e2e": "playwright test",
     "perf": "playwright test -c playwright.perf.config.ts",
     "load": "playwright test -c playwright.load.config.ts",
-    "hosted": "playwright test -c playwright.hosted.config.ts"
+    "hosted": "playwright test -c playwright.hosted.config.ts",
+    "version1": "playwright test -c playwright.version1.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
