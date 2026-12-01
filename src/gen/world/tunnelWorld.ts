@@ -1,4 +1,5 @@
 import type { GenConfig, TunnelConfig } from '../../config';
+import { dcos, dsin, length2 } from '../../core/dmath';
 import { buildTunnels, type TunnelRoom, type TunnelShape } from '../road/tunnels';
 import type { CenterLine, Cover, CoveredMesh, HeightField, LandformKind, LidTop, Scatter, TunnelSpan } from '../types';
 import { coverSampler } from './cover';
@@ -371,7 +372,7 @@ export function clearOfCeilings(
     for (let p = 0; p <= 2 * ROUND && !through; p++) {
       const out = p === 0 ? 0 : p <= ROUND ? reach : reach / 2;
       const angle = (p * 2 * Math.PI) / ROUND;
-      const room = rooms(x + out * Math.cos(angle), z + out * Math.sin(angle));
+      const room = rooms(x + out * dcos(angle), z + out * dsin(angle));
       if (!room?.under || Math.abs(room.lateral) > room.inner + wall + BETWEEN) continue;
       if (bottom < room.ceiling + gap) through = true;
     }
@@ -393,7 +394,7 @@ export function clearOfRough(scatter: Scatter, ground: HeightField, rough: Uint3
     const [fromZ, toZ] = [Math.max(0, Math.floor((z - clear - origin) / cell)), Math.min(size - 1, Math.ceil((z + clear - origin) / cell))];
     for (let iz = fromZ; iz <= toZ && !near; iz++) {
       for (let ix = fromX; ix <= toX && !near; ix++) {
-        if (marked.has(iz * size + ix) && Math.hypot(origin + ix * cell - x, origin + iz * cell - z) <= clear) near = true;
+        if (marked.has(iz * size + ix) && length2(origin + ix * cell - x, origin + iz * cell - z) <= clear) near = true;
       }
     }
     if (!near) keep.push(k);

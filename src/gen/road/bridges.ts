@@ -1,4 +1,5 @@
 import type { BridgeLookConfig, GenConfig, RoadConfig, TrestleSize } from '../../config';
+import { length2 } from '../../core/dmath';
 import type { BridgeKind, BridgeSpan, CenterLine, MeshData, RoadProfile } from '../types';
 import { MeshBuilder, type Point } from './meshBuilder';
 import { cutAndFill, type RoadEdges } from './profile';
@@ -385,7 +386,7 @@ function drawTrestle(builder: MeshBuilder, left: GateBox, right: GateBox, size: 
   const leftTop = topOf(left);
   const rightTop = topOf(right);
   const span = minus(leftTop, rightTop);
-  const length = Math.hypot(span.x, span.y, span.z);
+  const length = Math.sqrt(span.x * span.x + span.y * span.y + span.z * span.z);
   const across = unit(span);
   const up = crossOf(along, across);
   const beamHalf = size.beam / 2;
@@ -409,7 +410,7 @@ function drawTrestle(builder: MeshBuilder, left: GateBox, right: GateBox, size: 
     start.y -= size.beam;
     const end = groundOf(to);
     const run = minus(start, end);
-    const reach = Math.hypot(run.x, run.y, run.z);
+    const reach = Math.sqrt(run.x * run.x + run.y * run.y + run.z * run.z);
     const lengthwise = unit(run);
     drawOrientedBox(
       builder,
@@ -479,7 +480,7 @@ function layPlanks(
     const rightI = at(i, width[i]! / 2, 0);
     const leftJ = at(j, -width[j]! / 2, 0);
     const rightJ = at(j, width[j]! / 2, 0);
-    const length = Math.hypot(line.x[j]! - line.x[i]!, line.z[j]! - line.z[i]!);
+    const length = length2(line.x[j]! - line.x[i]!, line.z[j]! - line.z[i]!);
     const count = Math.max(1, Math.round(length / look.plank));
     const gap = Math.min(look.plankGap, length / count / 2) / length;
     for (let p = 0; p < count; p++) {
