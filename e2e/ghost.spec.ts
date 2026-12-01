@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { formatRaceTime } from '../src/app/raceCard';
-import { config } from '../src/config';
+import { config, GENERATOR_VERSION } from '../src/config';
+import { formatSeedCode } from '../src/core/seedCode';
 import { generateWorld } from '../src/gen';
 import { makeInput } from '../src/sim/input';
 import { loadRapier } from '../src/sim/physics/rapier';
@@ -48,7 +49,7 @@ async function open(page: Page, query: string): Promise<void> {
  */
 async function raceWithGhost(page: Page, record: RunRecord, query = '&bot=off', status = 'current'): Promise<void> {
   await open(page, `seed=${record.seed}&still=1&mode=free`);
-  await page.evaluate(([key, bytes]) => window.seedCircuit.store!.putGhost(key, bytes), [`v0-${record.seed}`, Array.from(packRun(record))] as const);
+  await page.evaluate(([key, bytes]) => window.seedCircuit.store!.putGhost(key, bytes), [formatSeedCode(record.seed, GENERATOR_VERSION), Array.from(packRun(record))] as const);
   await open(page, `seed=${record.seed}&still=1&mode=race${query}`);
   await expect(page.locator('body')).toHaveAttribute('data-ghost', status, { timeout: 15_000 });
 }

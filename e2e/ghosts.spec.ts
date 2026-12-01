@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { config } from '../src/config';
+import { config, GENERATOR_VERSION } from '../src/config';
+import { formatSeedCode } from '../src/core/seedCode';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { packRun, unpackRun, type RunRecord } from '../src/sim/record';
@@ -49,7 +50,7 @@ async function feed(page: Page, from: number, to: number): Promise<void> {
   }
 }
 
-const keptGhost = (page: Page) => page.evaluate(() => window.seedCircuit.store!.getGhost('v0-7'));
+const keptGhost = (page: Page) => page.evaluate((key) => window.seedCircuit.store!.getGhost(key), formatSeedCode(7, GENERATOR_VERSION));
 
 test('a race of seed 7 saved as a ghost replays exactly after a reload, and is drawn where the car was', async ({ page }) => {
   test.setTimeout(300_000);

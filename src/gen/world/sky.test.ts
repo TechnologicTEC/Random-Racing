@@ -54,9 +54,10 @@ describe('pickSky', () => {
   it('leaves every track exactly as it was: seeds 1 to 40', { timeout: 60_000 }, () => {
     // Fingerprint of the tracks of seeds 1 to 40, taken before the sky was added, again when the road became 20 m wide (6h-3),
     // again when the start area was held level (M4.1), and again when the road became a bridge over deep fill (M6.1a),
-    // and again when it ran in a tunnel under deep cut (M6.2a).
+    // and again when it ran in a tunnel under deep cut (M6.2a), and last when the generator became v1 (M6.8: only the
+    // version in each fingerprint moved; with it at 0 the tracks still give c69410f7).
     const hasher = createHasher();
     for (let seed = 1; seed <= 40; seed++) hasher.text(hashTrack(generateTrack(seed, config)));
-    expect(hasher.digest()).toBe('c69410f7');
+    expect(hasher.digest()).toBe('3250a9d6');
   });
 });

@@ -216,16 +216,17 @@ test('the whole race (M4.6): from the title, 3 laps of seed 7, the results equal
 test.describe('a new island, a typed seed, the time of day and restart (M4.5)', () => {
   const builds = (page: Page) => screen(page).getAttribute('data-world-builds');
 
-  test('opens a typed share code, v0-48213, on the title card', async ({ page }) => {
+  test('opens a typed share code, v1-48213, on the title card (M6.8: generator v1)', async ({ page }) => {
     await openTitle(page);
     await expect(page.getByTestId('seed-problem')).toBeHidden();
-    await page.getByTestId('seed-input').fill('v0-48213');
+    await page.getByTestId('seed-input').fill('v1-48213');
     await page.getByTestId('seed-input').press('Enter');
     await expect(screen(page)).toHaveAttribute('data-world-seed', '48213', { timeout: 45_000 });
     await expect(screen(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
     await expect(screen(page)).toHaveAttribute('data-screen', 'title');
     await expect(page.getByTestId('menu-heading')).toHaveText(generateWorld(48213, config).track.name);
-    await expect(page.getByTestId('menu-code')).toHaveText('Seed 48213 · v0-48213');
+    await expect(page.getByTestId('menu-code')).toHaveText('Seed 48213 · v1-48213');
+    await expect(screen(page)).toHaveAttribute('data-world-version', '1');
     expect(new URL(page.url()).searchParams.get('seed')).toBe('48213');
     await expect(page.getByTestId('seed-problem')).toBeHidden();
   });
@@ -233,14 +234,15 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
   test('says why a typed code is bad, and stays on the island shown', async ({ page, browserName }) => {
     await openTitle(page);
     const before = await builds(page);
-    for (const text of ['v1-48213', 'abc', '5000000000', '']) {
+    // v0-48213: a code from before the release (M6.8), whose island this game does not build.
+    for (const text of ['v0-48213', 'abc', '5000000000', '']) {
       await page.getByTestId('seed-input').fill(text);
       // Enter in the box and the button beside it do the same.
       if (text === 'abc') await page.getByTestId('seed-go').click();
       else await page.getByTestId('seed-input').press('Enter');
       await expect(page.getByTestId('seed-problem')).toHaveText(seedInputProblem(text, GENERATOR_VERSION)!);
       await expect(page.getByTestId('seed-problem')).toBeVisible();
-      if (text === 'v1-48213' && browserName === 'chromium') await page.screenshot({ path: 'test-results/screens/menu-00007-bad-code.png' });
+      if (text === 'v0-48213' && browserName === 'chromium') await page.screenshot({ path: 'test-results/screens/menu-00007-bad-code.png' });
     }
     await expect(screen(page)).toHaveAttribute('data-screen', 'title');
     await expect(screen(page)).toHaveAttribute('data-world-seed', '7');
@@ -291,7 +293,7 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
     await expect(screen(page)).toHaveAttribute('data-screen', 'results');
     // The results say which island this was: its name and its share code.
     await expect(page.getByTestId('menu-name')).toHaveText('Halmore Speedway');
-    await expect(page.getByTestId('menu-code')).toHaveText('Seed 7 · v0-7');
+    await expect(page.getByTestId('menu-code')).toHaveText('Seed 7 · v1-7');
     await expectFresh(await pick('Race again'));
   });
 

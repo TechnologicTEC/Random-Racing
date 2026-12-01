@@ -66,7 +66,7 @@ test.describe('favourites', () => {
     await expect(choices(page).nth(1)).toBeFocused();
     await expect(body(page)).toHaveAttribute('data-screen', 'results');
     if (shots) await page.screenshot({ path: 'test-results/screens/results-00007-starred.png' });
-    await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 0, name: 'Halmore Speedway', best: race.total })]);
+    await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 1, name: 'Halmore Speedway', best: race.total })]);
 
     await open(page, 'seed=7&still=1&bot=off', 'title');
     await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
@@ -74,9 +74,10 @@ test.describe('favourites', () => {
     await openFavourites(page);
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toContainText('Halmore Speedway');
-    await expect(rows(page).first()).toContainText('v0-7');
+    await expect(rows(page).first()).toContainText('v1-7');
     await expect(rows(page).first()).toContainText(formatRaceTime(race.total, SPS));
-    await expect(page.getByTestId('favourites-note')).toHaveText(V0_NOTE);
+    // Saved under v1 (M6.8): no note on islands that may change.
+    await expect(page.getByTestId('favourites-note')).toHaveCount(0);
     await expect(rows(page).first()).toBeFocused();
     if (shots) await page.screenshot({ path: 'test-results/screens/favourites-00007.png' });
 
@@ -110,11 +111,11 @@ test.describe('favourites', () => {
     await expect(rows(page)).toHaveCount(0);
   });
 
-  test('races a favourite of another island once it is built, lists the newest first and removes with Delete', async ({ page }) => {
+  test('races a favourite of another island once it is built, lists the newest first and removes with Delete; a v0 one is noted and raced on v1', async ({ page }) => {
     await open(page, 'seed=7&still=1&bot=off', 'title');
     const saved: Favourite[] = [
       { seed: 42, generator: 0, name: 'Older', best: null, date: '2026-11-20' },
-      { seed: 7, generator: 0, name: 'Halmore Speedway', best: 9000, date: '2026-11-24' },
+      { seed: 7, generator: 1, name: 'Halmore Speedway', best: 9000, date: '2026-11-24' },
     ];
     for (const f of saved) await page.evaluate((fav) => window.seedCircuit.store!.putFavourite(fav), f);
     await open(page, 'seed=7&still=1&bot=off', 'title');
@@ -123,6 +124,8 @@ test.describe('favourites', () => {
     await expect(rows(page).nth(0)).toContainText('Halmore Speedway');
     await expect(rows(page).nth(0)).toContainText(formatRaceTime(9000, SPS));
     await expect(rows(page).nth(1)).toContainText('No time yet');
+    // Seed 42's was saved before the release (M6.8): the note says such islands may change.
+    await expect(page.getByTestId('favourites-note')).toHaveText(V0_NOTE);
 
     // Delete takes the chosen one out, and the choice stays on the list.
     await page.keyboard.press('Delete');
@@ -133,6 +136,8 @@ test.describe('favourites', () => {
     // Seed 42 is not the island shown: it is built, then raced.
     await page.keyboard.press('Enter');
     await expect(body(page)).toHaveAttribute('data-world-seed', '42', { timeout: 45_000 });
+    // A v0 favourite is raced on this game's island of its seed: generator v1's.
+    await expect(body(page)).toHaveAttribute('data-world-version', '1');
     await expect(body(page)).toHaveAttribute('data-screen', 'race');
     await expect(body(page)).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
     await expect.poll(async () => (await page.evaluate(() => window.seedCircuit.drive!.state()))?.race?.phase).toBe('countdown');
@@ -178,12 +183,12 @@ test.describe('favourites', () => {
     await page.keyboard.press('Enter');
     // Added without a race: listed with no time yet, the add gone, the choice on its row.
     await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page).first()).toContainText('v0-7');
+    await expect(rows(page).first()).toContainText('v1-7');
     await expect(rows(page).first()).toContainText('No time yet');
     await expect(rows(page).first()).toBeFocused();
     await expect(page.getByTestId('favourite-add')).toHaveCount(0);
     await expect(page.getByTestId('favourites-empty')).toHaveCount(0);
-    await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 0, name: 'Halmore Speedway', best: null })]);
+    await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 1, name: 'Halmore Speedway', best: null })]);
 
     // Kept through a reload; another island's favourite beside it, removed by a click on its ✕.
     await page.evaluate((fav) => window.seedCircuit.store!.putFavourite(fav), { seed: 42, generator: 0, name: 'Brenmoor Ring', best: null, date: '2026-11-25' });
@@ -195,7 +200,7 @@ test.describe('favourites', () => {
     if (browserName === 'chromium') await page.screenshot({ path: 'test-results/screens/favourites-00007-remove.png' });
     await page.getByTestId('favourite-remove').first().click();
     await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page).first()).toContainText('v0-7');
+    await expect(rows(page).first()).toContainText('v1-7');
     await expect(body(page)).toHaveAttribute('data-screen', 'favourites');
     // Removing the island shown brings its add back.
     await page.getByTestId('favourite-remove').first().click();

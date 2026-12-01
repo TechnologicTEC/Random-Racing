@@ -1213,6 +1213,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ref('scenery').textContent = shortScenery(result.decor.woods, result.clouds.cover);
       document.title = `${result.track.name} · Seed Circuit`;
       document.body.dataset.worldSeed = String(result.seed);
+      // The generator that built it (M6.8), for the browser tests.
+      document.body.dataset.worldVersion = String(result.generatorVersion);
       document.body.dataset.worldMs = ms.toFixed(0);
       loading.hidden = true;
       // A new island comes in on the title card (M4.4).

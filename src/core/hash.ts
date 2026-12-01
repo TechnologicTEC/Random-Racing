@@ -40,3 +40,17 @@ export function createHasher(): Hasher {
   };
   return hasher;
 }
+
+/**
+ * Mixes in a tree of settings: every number, flag and word with its dotted path, keys in sorted order, so the order
+ * they are written in does not matter. Used for the handling's fingerprint and the generator's.
+ */
+export function hashTree(hasher: Hasher, value: unknown, path: string): void {
+  if (typeof value === 'number') hasher.text(path).numbers([value]);
+  else if (typeof value === 'boolean') hasher.text(path).numbers([value ? 1 : 0]);
+  else if (typeof value === 'string') hasher.text(path).text(value);
+  else if (Array.isArray(value)) value.forEach((inner, i) => hashTree(hasher, inner, `${path}.${i}`));
+  else if (value && typeof value === 'object') {
+    for (const key of Object.keys(value).sort()) hashTree(hasher, (value as Record<string, unknown>)[key], `${path}.${key}`);
+  }
+}

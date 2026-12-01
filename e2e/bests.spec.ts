@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { formatGap, formatRaceTime } from '../src/app/raceCard';
-import { config } from '../src/config';
+import { config, GENERATOR_VERSION } from '../src/config';
+import { formatSeedCode } from '../src/core/seedCode';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { unpackInput } from '../src/sim/input';
@@ -15,6 +16,9 @@ import { botRecord } from '../src/testing/botDriver';
  * race with its total made a second slower or faster.
  */
 const SPS = config.sim.stepsPerSecond;
+/** The keys of seed 7's ghosts, the player's and the bot's, under today's generator. */
+const OWN = formatSeedCode(7, GENERATOR_VERSION);
+const BOT = `bot2:${OWN}`;
 const FINISHED_FOR = config.sim.race.finishedFor * SPS;
 let race: RunRecord;
 /** The step after which the race has done 1, 2 and 3 sectors (lap 1), worked out in Node. */
@@ -58,7 +62,7 @@ async function finish(page: Page): Promise<void> {
 
 /** The player's ghost kept for seed 7, read back, once it has a total (the save is written after the results come up). */
 async function keptTotal(page: Page): Promise<number | null> {
-  const bytes = await page.evaluate(() => window.seedCircuit.store!.getGhost('v0-7'));
+  const bytes = await page.evaluate((key) => window.seedCircuit.store!.getGhost(key), OWN);
   return bytes && unpackRun(Uint8Array.from(bytes)).total;
 }
 
@@ -68,20 +72,20 @@ test.describe('personal bests', () => {
   test.setTimeout(240_000);
 
   test("replaces a slower best of the player's and keeps a faster one, saying so", async ({ page }) => {
-    await keep(page, [['v0-7', slower(60)]]);
+    await keep(page, [[OWN, slower(60)]]);
     await open(page, 'seed=7&still=1&mode=race&bot=off');
     await finish(page);
     await expect(page.getByTestId('menu-saved')).toHaveText('New best, ghost saved');
     await expect.poll(() => keptTotal(page)).toBe(race.total);
     // The ghost now kept is the race just driven: its inputs, and the fingerprint the page ended on at the results.
-    const bytes = (await page.evaluate(() => window.seedCircuit.store!.getGhost('v0-7')))!;
+    const bytes = (await page.evaluate((key) => window.seedCircuit.store!.getGhost(key), OWN))!;
     const kept = unpackRun(Uint8Array.from(bytes));
     expect(kept.hash).toBe(await page.evaluate(() => window.seedCircuit.drive!.hash()));
     expect([...kept.inputs.subarray(0, race.inputs.length)]).toEqual([...race.inputs]);
     expect(kept.inputs.length).toBe(race.inputs.length + FINISHED_FOR + 1);
     expect(kept.driver).toBe('player');
 
-    await keep(page, [['v0-7', slower(-60)]]);
+    await keep(page, [[OWN, slower(-60)]]);
     await open(page, 'seed=7&still=1&mode=race&bot=off');
     await finish(page);
     await expect(page.getByTestId('menu-saved')).toHaveText(`Not saved: slower than your best ${formatRaceTime(race.total - 60, SPS)}`);
@@ -91,7 +95,7 @@ test.describe('personal bests', () => {
 
   test("keeps a race slower than the bot's as the best while the bot stays the ghost, and one faster takes the ghost", async ({ page, browserName }) => {
     // The bot's race kept a second faster than the player's: the player's is kept, the bot's is still drawn.
-    await keep(page, [['bot2:v0-7', { ...race, total: race.total - 60 }]]);
+    await keep(page, [[BOT, { ...race, total: race.total - 60 }]]);
     await open(page, 'seed=7&still=1&mode=race');
     await expect(page.locator('body')).toHaveAttribute('data-bot-ghost', 'ready');
     await finish(page);
@@ -105,7 +109,7 @@ test.describe('personal bests', () => {
     await page.screenshot({ path: `test-results/screens/menu-00007-times-${browserName}.png` });
 
     // The bot's a second slower: the player's race takes the ghost.
-    await keep(page, [['bot2:v0-7', { ...race, total: race.total + 60 }], ['v0-7', slower(120)]]);
+    await keep(page, [[BOT, { ...race, total: race.total + 60 }], [OWN, slower(120)]]);
     await open(page, 'seed=7&still=1&mode=race');
     await expect(page.locator('body')).toHaveAttribute('data-ghost-driver', 'bot');
     await expect(page.getByTestId('race-your-best')).toHaveText(`Your best ${formatRaceTime(race.total + 120, SPS)}`);
@@ -165,7 +169,7 @@ test.describe('the split and the older ghost', () => {
 
   test("gives the gap to the player's ghost at the end of each sector, in the accent when ahead", async ({ page, browserName }) => {
     // The same race with every sector half a second slower: this race is 0.5, 1.0 and 1.5 s ahead after sectors 1 to 3.
-    await keep(page, [['v0-7', { ...slower(270), splits: race.splits.map((steps) => steps + 30) }]]);
+    await keep(page, [[OWN, { ...slower(270), splits: race.splits.map((steps) => steps + 30) }]]);
     await open(page, 'seed=7&still=1&mode=race&bot=off');
     const gap = page.getByTestId('race-ghost-gap');
     await expect(page.getByTestId('race-ghost')).toHaveText(`Your best ${formatRaceTime(race.total + 270, SPS)}`);
@@ -187,7 +191,7 @@ test.describe('the split and the older ghost', () => {
   test('draws a ghost of other handling as older, with no split, says so on the title, and replaces it with a slower race', async ({ page, browserName }) => {
     const other = structuredClone(config);
     other.car.engine.topSpeed += 2;
-    await keep(page, [['v0-7', { ...slower(-600), handling: hashHandling(other) }]]);
+    await keep(page, [[OWN, { ...slower(-600), handling: hashHandling(other) }]]);
     await open(page, 'seed=7&still=1&bot=off');
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'title');
     await expect(page.locator('body')).toHaveAttribute('data-ghost', 'older');
@@ -206,7 +210,7 @@ test.describe('the split and the older ghost', () => {
     await expect(page.getByTestId('menu-saved')).toHaveText('New best, ghost saved');
     await expect(page.locator('body')).toHaveAttribute('data-ghost', 'current');
     await expect.poll(async () => {
-      const bytes = await page.evaluate(() => window.seedCircuit.store!.getGhost('v0-7'));
+      const bytes = await page.evaluate((key) => window.seedCircuit.store!.getGhost(key), OWN);
       return bytes && unpackRun(Uint8Array.from(bytes)).handling;
     }).toBe(hashHandling(config));
   });

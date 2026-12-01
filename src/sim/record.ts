@@ -1,5 +1,5 @@
 import type { GameConfig, PhysicsConfig } from '../config';
-import { createHasher, type Hasher } from '../core/hash';
+import { createHasher, hashTree } from '../core/hash';
 import type { WorldResult } from '../gen/types';
 import { packInput, unpackInput } from './input';
 import type { Rapier } from './physics/rapier';
@@ -60,19 +60,9 @@ const HEADER = 44;
  */
 export function hashHandling(cfg: Pick<GameConfig, 'car' | 'sim'>): string {
   const hasher = createHasher();
-  walk(hasher, cfg.car, 'car');
-  walk(hasher, cfg.sim, 'sim');
+  hashTree(hasher, cfg.car, 'car');
+  hashTree(hasher, cfg.sim, 'sim');
   return hasher.digest();
-}
-
-function walk(hasher: Hasher, value: unknown, path: string): void {
-  if (typeof value === 'number') hasher.text(path).numbers([value]);
-  else if (typeof value === 'boolean') hasher.text(path).numbers([value ? 1 : 0]);
-  else if (typeof value === 'string') hasher.text(path).text(value);
-  else if (Array.isArray(value)) value.forEach((inner, i) => walk(hasher, inner, `${path}.${i}`));
-  else if (value && typeof value === 'object') {
-    for (const key of Object.keys(value).sort()) walk(hasher, (value as Record<string, unknown>)[key], `${path}.${key}`);
-  }
 }
 
 /**

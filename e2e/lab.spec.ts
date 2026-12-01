@@ -32,7 +32,7 @@ test('opens on the seed from the URL and draws a track', async ({ page }) => {
   await openLab(page, '?seed=48213');
 
   await expect(page.getByTestId('seed-input')).toHaveValue('48213');
-  await expect(page.getByTestId('facts')).toContainText('v0-48213');
+  await expect(page.getByTestId('facts')).toContainText('v1-48213');
   expect(await brightPixelCount(page)).toBeGreaterThan(2000);
   expect(errors).toEqual([]);
 });

@@ -160,7 +160,9 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.7c** The loading order: the bot's race and the effect pictures after the engine (2026-12-01; Slow 4G 10.6 s)
   - [x] **M6.7c-2** The engine preloaded as the page opens (Tane, 2026-12-01; Slow 4G 8.8 s)
   - [x] **M6.7d** The numbers recorded against the targets (2026-12-01; all three met)
-- [ ] **M6.8** Generator `v1`
+- **M6.8** Generator `v1` (planned 2026-12-01; Tane: keep every released version; v0 favourites keep the note):
+  - [x] **M6.8a** `v1` and the pin test (2026-12-01)
+  - [ ] **M6.8b** The generator picked by version; `docs/GENERATOR_VERSIONS.md`
 - [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release
 
 ## The routine for one part
@@ -229,7 +231,7 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | May a favourite saved before the generator is `v1` stop rebuilding when the generator changes? (Tane, M5.0: yes, with a note on screen) | M5.0 |
 | What is cut from Milestone 6 if it runs long, and in what order are its steps wanted? (Tane, M6.0: the plan's order; only the new effects, M6.5, may be cut) | M6.0 |
 | How should a bridge look on top (wooden planks and timber railings, another colour, or by its size)? Which crossings (a river to the sea, an inlet, a dry ravine), on how many seeds? (Tane, 2026-11-26: by size, wooden for short and low, concrete otherwise; no paint on planks; railings to match; a rumble, grip unchanged. All four kinds (inlet, river to the sea, ravine, river in the hills), about half the seeds, one a lap, up to 250 m) | M6.1c, M6.1d |
-| When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) | M6.8 |
+| When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) (Tane, 2026-12-01: keep every released version; v0 favourites keep the note) | M6.8 |
 | Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? | M6.9 |
 
 ## Where each known issue is dealt with

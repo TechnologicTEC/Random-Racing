@@ -15,7 +15,7 @@ describe('generateWorld', () => {
 
   it('records the seed and generator version', () => {
     expect(world.seed).toBe(48213);
-    expect(world.generatorVersion).toBe(0);
+    expect(world.generatorVersion).toBe(1);
   });
 
   it('contains exactly the track that track generation gives on its own', () => {
