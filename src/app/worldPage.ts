@@ -37,6 +37,7 @@ import { cancelReadout, driftReadout, mainSurface, placeReadout, respawnFade, ty
 import { createDriving } from './driving';
 import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWindow, starWrite, versionNote, writeStar, type CardChoice, type Island } from './favourites';
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
+import { GAME_NAME } from './gameName';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
 import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, type Screen } from './screens';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
@@ -151,7 +152,7 @@ const TEMPLATE = `
     <canvas class="world-canvas" data-ref="canvas" data-testid="world-canvas"></canvas>
     <div class="world-fade" data-ref="fade" data-testid="world-fade" aria-hidden="true"></div>
     <div class="world-card world-title" data-ref="titleCard">
-      <h1 data-ref="name" data-testid="world-name">Seed Circuit</h1>
+      <h1 data-ref="name" data-testid="world-name">${GAME_NAME}</h1>
       <p data-ref="code" data-testid="world-code"></p>
       <p class="world-character" data-ref="character" data-testid="world-character"></p>
       <p class="world-character" data-ref="scenery" data-testid="world-scenery"></p>
@@ -1211,7 +1212,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ref('code').textContent = `Seed ${result.seed} · ${formatSeedCode(result.seed, result.generatorVersion)}`;
       ref('character').textContent = shortCharacter(result.track.character);
       ref('scenery').textContent = shortScenery(result.decor.woods, result.clouds.cover);
-      document.title = `${result.track.name} · Seed Circuit`;
+      document.title = `${result.track.name} · ${GAME_NAME}`;
       document.body.dataset.worldSeed = String(result.seed);
       // The generator that built it (M6.8), for the browser tests.
       document.body.dataset.worldVersion = String(result.generatorVersion);
@@ -1642,7 +1643,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       return;
     }
     if (menu.length === 0) return;
-    const name = shown?.track.name ?? 'Seed Circuit';
+    const name = shown?.track.name ?? GAME_NAME;
     const code = ref('code').textContent ?? '';
     const body: HTMLElement[] = [];
     if (screen.name === 'title') {

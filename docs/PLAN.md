@@ -163,7 +163,12 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
 - **M6.8** Generator `v1` (planned 2026-12-01; Tane: keep every released version; v0 favourites keep the note):
   - [x] **M6.8a** `v1` and the pin test (2026-12-01)
   - [x] **M6.8b** The generator picked by version; `docs/GENERATOR_VERSIONS.md` (2026-12-01)
-- [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release
+- **M6.9** Version 1 (planned 2026-12-02; Tane: GitHub Pages, the name Random Racing, Claude's scripted check and Tane's checklist, no licence):
+  - [x] **M6.9a** The name: Random Racing (2026-12-02)
+  - [ ] **M6.9b** Hosting: the build for `/Random-Racing/`, served under it and tested; the Pages workflow
+  - [ ] **M6.9c** The version 1 table by script in Chrome, Edge and Firefox (`npm run version1`)
+  - [ ] **M6.9d** README for players; `docs/DEVELOPING.md`; version 1.0.0
+  - [ ] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released
 
 ## The routine for one part
 
@@ -232,7 +237,7 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | What is cut from Milestone 6 if it runs long, and in what order are its steps wanted? (Tane, M6.0: the plan's order; only the new effects, M6.5, may be cut) | M6.0 |
 | How should a bridge look on top (wooden planks and timber railings, another colour, or by its size)? Which crossings (a river to the sea, an inlet, a dry ravine), on how many seeds? (Tane, 2026-11-26: by size, wooden for short and low, concrete otherwise; no paint on planks; railings to match; a rumble, grip unchanged. All four kinds (inlet, river to the sea, ravine, river in the hills), about half the seeds, one a lap, up to 250 m) | M6.1c, M6.1d |
 | When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) (Tane, 2026-12-01: keep every released version; v0 favourites keep the note) | M6.8 |
-| Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? | M6.9 |
+| Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? (Tane, 2026-12-02: GitHub Pages; Random Racing) | M6.9 |
 
 ## Where each known issue is dealt with
 

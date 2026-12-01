@@ -21,6 +21,8 @@ test('builds the island in 3D and draws land and sea', async ({ page }) => {
 
   await expect(page.locator('body')).toHaveAttribute('data-world-seed', '42');
   await expect(page.getByTestId('world-name')).toHaveText('Thalgard Circuit');
+  // The game's name (M6.9a, Tane 2026-12-02): Random Racing, no longer the working title.
+  await expect(page).toHaveTitle('Thalgard Circuit · Random Racing');
 
   const stats = await page.evaluate(() => window.seedCircuit.view!.stats());
   expect(stats.chunks).toBeGreaterThan(10);

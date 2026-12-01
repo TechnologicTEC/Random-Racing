@@ -1,12 +1,12 @@
-# Seed Circuit — game design brief
+# Random Racing — game design brief
 
 Nov 10, 2026 · @delta
 
 ## Overview
 
-Seed Circuit is a single-player kart racer for desktop browsers where every race happens on a brand-new world and track, both generated from one number: the seed. You drift through corners to charge speed boosts, chase your best lap against a ghost of your previous run, and save any seed you love to race again.
+Random Racing is a single-player kart racer for desktop browsers where every race happens on a brand-new world and track, both generated from one number: the seed. You drift through corners to charge speed boosts, chase your best lap against a ghost of your previous run, and save any seed you love to race again.
 
-Version 1 is a solo time trial. AI opponents and multiplayer come later, but the code is structured for them from day one. "Seed Circuit" is a working title.
+Version 1 is a solo time trial. AI opponents and multiplayer come later, but the code is structured for them from day one. "Seed Circuit" was the working title; the game is called Random Racing (Tane, 2026-12-02).
 
 ## Design pillars
 

@@ -2,6 +2,7 @@ import './lab.css';
 import { config, GENERATOR_VERSION, type GameConfig, type TrackConfig } from '../../config';
 import { formatSeedCode, MAX_SEED, parseSeedInput } from '../../core/seedCode';
 import { hashTrack, measureProfile, trackRulesFor, widestTrackArea, type Candidate, type FitReport, type TrackResult, type WorldResult } from '../../gen';
+import { GAME_NAME } from '../../app/gameName';
 import { switchAddress } from '../../app/route';
 import { genClient } from '../../worker/client';
 import { drawLab, SECTION_COLORS, type TerrainPicture } from './draw';
@@ -14,7 +15,7 @@ const TEMPLATE = `
   <div class="lab">
     <aside class="lab-side">
       <header>
-        <h1 class="lab-title">Seed Circuit track lab</h1>
+        <h1 class="lab-title">${GAME_NAME} track lab</h1>
         <p class="lab-sub">Generator v${GENERATOR_VERSION} · <a href="?sheet=20&dev=1" data-ref="sheetLink" data-testid="sheet-link">Contact sheet of 20 seeds</a> · <a href="/" data-ref="worldLink" data-testid="world-link">3D view (L)</a></p>
       </header>
 
@@ -133,7 +134,7 @@ function readRuleOverrides(params: URLSearchParams): { values: Partial<TrackConf
 /** Builds the track lab inside the given element. Opened with ?lab=1, or with L from the 3D view. */
 export function mountTrackLab(root: HTMLElement): void {
   root.innerHTML = TEMPLATE;
-  document.title = 'Seed Circuit: track lab';
+  document.title = `${GAME_NAME}: track lab`;
   const ref = <T extends HTMLElement>(name: string): T => {
     const el = root.querySelector<T>(`[data-ref="${name}"]`);
     if (!el) throw new Error(`Track lab template is missing "${name}"`);

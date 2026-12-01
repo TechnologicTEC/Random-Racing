@@ -1,5 +1,6 @@
 import './lab.css';
 import { config, GENERATOR_VERSION, type GameConfig } from '../../config';
+import { GAME_NAME } from '../../app/gameName';
 import { MAX_SEED } from '../../core/seedCode';
 import { trackRulesFor, type TrackResult, type WorldResult } from '../../gen';
 import { genClient } from '../../worker/client';
@@ -23,7 +24,7 @@ export function mountContactSheet(root: HTMLElement, seeds: readonly number[], r
     <div class="sheet">
       <header class="sheet-head">
         <div>
-          <h1 class="lab-title">Seed Circuit contact sheet</h1>
+          <h1 class="lab-title">${GAME_NAME} contact sheet</h1>
           <p class="lab-sub" data-ref="range"></p>
           <p class="lab-sub" data-ref="summary" data-testid="sheet-summary"></p>
         </div>
