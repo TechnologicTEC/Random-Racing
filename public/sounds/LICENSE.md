@@ -19,7 +19,7 @@ Every file is copied unchanged from its source and pinned by its SHA-256 (`e2e/s
 
 ## Credits
 
-These two need their authors named (here, and in the game's README when it is written, M6.9):
+These two need their authors named (here, and in the game's README, `README.md`, since M6.9d):
 
 - **"Raining Bits"** (low-fi version) by **Gundatsch**, https://opengameart.org/content/raining-bits, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Used unchanged (`Raining Bits LowFi.ogg`).
 - **"Driving Game Stylish Retro Beat"** by **ISAo**, https://opengameart.org/content/driving-game-stylish-retro-beat, licensed under OGA-BY 3.0 (https://static.opengameart.org/OGA-BY-3.0.txt). Used unchanged (`dova_DETROIT BEAT_1.mp3`).

@@ -8,6 +8,7 @@ In this order:
 - docs/PLAN.md: everything still to build, in order. Find the first line without a tick in "The build order", read that part in its milestone's file in docs/plan/ (the rules, starting values and the tests that prove it done), and tick lines as parts are finished.
 - docs/GAME_BRIEF.md: the full design brief. Follow its architecture rules.
 - docs/VISUAL_BAR.md: what the game looks like, with reference pictures in docs/visual-bar/. Read it before drawing anything.
+- README.md is for players (how to play, controls, credits); docs/DEVELOPING.md is for running and checking the game from the repository.
 
 ## Rules
 - Plan each milestone in plan mode and wait for approval before writing code.

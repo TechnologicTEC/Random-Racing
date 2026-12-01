@@ -9,6 +9,7 @@ import { ALL_SOUND_FILES } from '../src/audio/soundFiles';
  */
 const root = new URL('../public/sounds/', import.meta.url);
 const licence = readFileSync(new URL('LICENSE.md', root), 'utf8');
+const readme = readFileSync(new URL('../../README.md', root), 'utf8');
 
 test.describe('the sound files (M6.4g)', () => {
   test('are the countdown, the gravel, the finish, the six tracks of music and the results loop', () => {
@@ -36,6 +37,15 @@ test.describe('the sound files (M6.4g)', () => {
     for (const file of ALL_SOUND_FILES) {
       expect(['CC0', 'CC-BY 3.0', 'OGA-BY 3.0']).toContain(file.licence);
       for (const part of [file.path, file.author, file.licence, file.source, file.sha256]) expect(licence, `${file.path}: ${part}`).toContain(part);
+    }
+  });
+
+  test('are credited in the README for players (M6.9d): every author, and the title, licence and source of each that asks for credit', () => {
+    expect(readme).toContain('public/sounds/LICENSE.md');
+    for (const file of ALL_SOUND_FILES) {
+      expect(readme, `${file.path}: ${file.author}`).toContain(file.author);
+      if (file.licence === 'CC0') continue;
+      for (const part of [file.title, file.licence, file.source]) expect(readme, `${file.path}: ${part}`).toContain(part);
     }
   });
 });
