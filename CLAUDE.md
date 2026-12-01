@@ -31,6 +31,7 @@ Run from the repo folder in PowerShell.
 - `npm run typecheck`: type-check everything, then check `src/core`, `src/gen`, `src/sim` and `src/audio/sound.ts` again without browser types.
 - `npm run e2e`: run the Playwright smoke tests and screenshots (starts the dev server itself).
 - `npm run perf`: measure frame times on the real graphics card. Opens a real browser window for about 11 minutes; leave it in front, plugged in, with little else open. Not part of `npm run e2e`. Fewer runs: `$env:SEEDS = "7"; $env:PARTS = "0"; npm run perf`.
+- `npm run load`: build the game, serve it gzipped (`tools/serve.mjs`, port 4173) and time how soon Race can be picked on no throttle, Fast 4G and Slow 4G (seeds 3, 7, 42; `$env:SEEDS` for others). Headless but drawn on the graphics card, about 3 minutes; it needs nothing of you. Not part of `npm run e2e`.
 - `npm run build`: type-check and build to `dist/`.
 - Screenshots land in `test-results/screens/`. To choose what is captured: `$env:SEEDS = "5,6,7"; $env:SHEETS = "1,21"; npm run e2e` (clear them afterwards with `Remove-Item Env:SEEDS, Env:SHEETS`). `LOOKS` (close views, for example `"cut,water"`), `LAPS` (points of the lap, `"0.1,0.6"`), `TIMES` (`"07:00,19:30"`) and `CANDIDATE` (one lab candidate) choose more. Screenshots only: `npx playwright test --project=chromium -g "screenshots"`.
 - Every Playwright run empties `test-results/`, so copy `test-results/screens/` elsewhere before the next run. Take long screenshot runs in batches of about 10 seeds (13 3D pictures a seed).
