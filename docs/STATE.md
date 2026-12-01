@@ -23,8 +23,9 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Tane after M6.6b (2026-12-01):** players should not tune the car or open the lab; too many times of day. Planned and approved: M6.6c and M6.6d (below)
 - **Tane tried M6.6c and M6.6d (2026-12-01):** "this looks good. we can move on." The settings are signed off
 - **M6.7 measured and planned (2026-12-01):** frame times and world times meet the brief; the built game on Slow 4G takes about 20 s to be raced, against 10 s. Tane's answers and the parts M6.7a to d below
-- **Last finished part:** M6.7a, `npm run load` (2026-12-01)
-- **Next:** **M6.7b**, Rapier's WebAssembly in its own file (`docs/plan/M6-polish.md`)
+- **Last finished part:** M6.7b, Rapier's WebAssembly in its own file (2026-12-01): Slow 4G 20 s to 11.9 s
+- **Found 2026-12-01:** four files broke the exact-maths rule unseen, since Vitest 5's module cache kept `architecture.test.ts` checking the files of 23 November; fixed, every pinned fingerprint unchanged (below)
+- **Next:** **M6.7c**, the loading order (`docs/plan/M6-polish.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest: `docs/PLAN.md` (every part to release, in order, with its rules, starting values and "done when" tests) and `docs/VISUAL_BAR.md`. Opus 5.5 finished the plan's later sections the same day and builds from here
 
 ## Milestone 6: polish (2026-11-25)
@@ -82,7 +83,7 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | M6.6c | The time of day in four periods (Tane after M6.6b); the title's period button; the exact slider for developer mode | **Done** (below); Tane: good |
 | M6.6d | Developer mode, `dev=1` (Tane after M6.6b): T, F, L, the lab and the sheets only for us | **Done** (below); Tane: good |
 | M6.7a | `npm run load`: the built game's load time on Slow 4G and Fast 4G | **Done** (below) |
-| M6.7b | Rapier's WebAssembly in its own file, shared by the page and the bot worker | To do |
+| M6.7b | Rapier's WebAssembly in its own file, shared by the page and the bot worker | **Done** (below): Slow 4G 11.9 s |
 | M6.7c | The loading order: the bot's race and the effect pictures after the engine | To do |
 | M6.7d | The numbers recorded against the targets | To do |
 | M6.8 | Generator `v1` (Tane's answer on keeping old versions first); the pin test | To do |
@@ -169,6 +170,24 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | 42 | no throttle | 3.4 | 3.5 | 8.5 | 3.85 |
 | 42 | Fast 4G | 2.9 | 3.1 | 9.2 | 3.85 |
 | 42 | Slow 4G | 6.2 | 19.7 | 25.7 | 3.85 |
+
+**Found while building M6.7b (2026-12-01): four files broke the exact-maths rule, unseen.** Vitest 5 keeps transformed modules on disk between runs (`node_modules/.vitest-cache`) and does not notice a new file that an `import.meta.glob` should find, so `src/architecture.test.ts` kept checking the files of the pure layers as they were on 23 November. Changing `vite.config.ts` for M6.7b cleared the cache and the test found 4 files using `Math.hypot`, `Math.cos` or `Math.sin`, which can differ between browsers: `gen/road/bridges.ts` (the trestle's braces and a span's length), `gen/world/tunnelWorld.ts` (trees and rocks under a lid, near rough points), `sim/bot/bot.ts` (the bot's speed) and `sim/bot/lineDriver.ts` (the bot's line). HEAD's code failed the same 4 with the cache moved aside. They now use `core/dmath.ts` (`length2`, `dcos`, `dsin`) or `Math.sqrt`, and `test.fsModuleCache` is off in `vite.config.ts`, so every run reads what is there (the unit tests took 485 s with `--maxWorkers=6`). Every pinned fingerprint is unchanged (worlds, bot races); 3,296 unit tests pass. Its own commit, before M6.7b's.
+
+**M6.7b, done 2026-12-01.** **Rapier's WebAssembly in its own file.** `src/build/rapierWasm.ts` (pure): `takeEmbeddedWasm` finds the one `<name>.toByteArray("AGFzbQ…").buffer` in the compat module (refusing none or two, or bad base64), decodes it (`decodeBase64`, `isWasm`) and gives the module back with an address in its place. A plugin of our own in `vite.config.ts` (`rapierWasm`, for the page and, through `worker.plugins`, the workers; off under Vitest, whose sim tests load Rapier in Node from its base64 as before) reads the pinned package at start, names the engine `assets/rapier3d-<first 8 of its SHA-256>.wasm` (`rapier3d-4e9890fd.wasm`), serves it in dev as `application/wasm`, writes it once in a build, and hands wasm-bindgen its address from the site's root (`base`; a relative base is refused), which it fetches, streaming. `optimizeDeps.exclude` keeps Rapier out of the dev server's pre-bundling so the plugin sees its own file. So the engine is the same bytes, once: the page's Rapier chunk 4.36 MB to 222 KB (39 KB gzipped), the bot worker 4.5 MB to 361 KB, the engine 3.1 MB (1.19 MB gzipped), downloaded once and read from the browser's cache by the bot worker. **Found:** the compat module reads `.buffer` off the decoded bytes; the first try left it after the address, so wasm-bindgen got `undefined` and the built page never became drivable (`npm run load` timed out on every page); the pattern now takes `.buffer` with it, and a unit test is shaped like the real module. Tests first and seen failing: `src/build/rapierWasm.test.ts` (8: base64, the mark, found and replaced, the `.buffer`, any decoder's name, none or two refused, damaged); `e2e/rapierWasm.spec.ts` (4, in both browsers: the pinned package's one engine, 3,105,893 bytes, its SHA-256 pinned; the dev server serving it as wasm; the page asking for that file once and the car drivable; a build holding exactly one `.wasm`, no script still carrying the base64, the page's chunk and the bot worker both naming it); the page test went in after the `.buffer` fix, so it was not seen failing. 3,296 unit tests pass; type check clean; full browser suite 519 passed, 145 skipped (47.1 min). **`npm run load` after M6.7b** (seconds; MB sent; nothing sent twice):
+
+| Seed | Network | World shown | Race can be picked | Bot ghost | MB |
+| --- | --- | --- | --- | --- | --- |
+| 3 | no throttle | 3.6 | 3.8 | 10.2 | 1.80 |
+| 3 | Fast 4G | 2.8 | 2.9 | 9.0 | 1.80 |
+| 3 | Slow 4G | 6.3 | 11.9 | 16.8 | 1.80 |
+| 7 | no throttle | 2.4 | 2.5 | 8.1 | 1.80 |
+| 7 | Fast 4G | 2.4 | 2.6 | 8.1 | 1.80 |
+| 7 | Slow 4G | 5.9 | 11.9 | 16.5 | 1.80 |
+| 42 | no throttle | 2.9 | 2.9 | 7.4 | 1.80 |
+| 42 | Fast 4G | 2.8 | 2.9 | 7.5 | 1.80 |
+| 42 | Slow 4G | 6.2 | 11.9 | 15.5 | 1.80 |
+
+Slow 4G still misses by 1.9 s (M6.7c next: the bot worker still starts as the title shows, and the effect pictures load at open).
 
 **Claude's calls in M6.7, for Tane to judge:** the load measured headless on the real graphics card (no window), on seeds 3 (the slowest world of 1 to 40), 7 and 42, with Chrome DevTools' Fast 4G and Slow 4G numbers; Fast 4G held to 5 s so a slip there shows; the world time checked once over seeds 1 to 40 and kept by the existing budget test on seed 7 (timing tests over many seeds would be flaky).
 
