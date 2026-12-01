@@ -22,7 +22,8 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Tane listened to M6.4i (2026-12-01):** "It sounds good. We can move on." The sound is signed off for now
 - **M6.6 planned (2026-12-01):** Tane's answers on the time of day, the camera, the controls card and the volumes (below)
 - **Tane after M6.6b (2026-12-01):** players should not tune the car or open the lab; too many times of day. Planned and approved: M6.6c and M6.6d (below)
-- **Next:** **Tane tries the time periods and developer mode** (below); then **M6.7**, speed and size
+- **Tane tried M6.6c and M6.6d (2026-12-01):** "this looks good. we can move on." The settings are signed off
+- **Next:** **M6.7**, speed and size: measure first, then split into parts with Tane (`docs/plan/M6-polish.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest: `docs/PLAN.md` (every part to release, in order, with its rules, starting values and "done when" tests) and `docs/VISUAL_BAR.md`. Opus 5.5 finished the plan's later sections the same day and builds from here
 
 ## Milestone 6: polish (2026-11-25)
@@ -77,8 +78,8 @@ Planned in plan mode and approved by Tane on 2026-11-25 (plan file: `C:\Users\ta
 | M6.4i | The sound's balance (Tane): the music quieter; lowered under the countdown; stopped at the finish line | **Done** (below); Tane listened: good |
 | M6.6a | Settings, pure: the record kept in `localStorage` | **Done** (below) |
 | M6.6b | The settings card from the title and the pause card; survives a reload; the simulation's fingerprint unchanged | **Done** (below); Tane: "That looks fine" |
-| M6.6c | The time of day in four periods (Tane after M6.6b); the title's period button; the exact slider for developer mode | **Done** (below); Tane to try |
-| M6.6d | Developer mode, `dev=1` (Tane after M6.6b): T, F, L, the lab and the sheets only for us | **Done** (below); Tane to try |
+| M6.6c | The time of day in four periods (Tane after M6.6b); the title's period button; the exact slider for developer mode | **Done** (below); Tane: good |
+| M6.6d | Developer mode, `dev=1` (Tane after M6.6b): T, F, L, the lab and the sheets only for us | **Done** (below); Tane: good |
 | M6.7a… | Speed and size measured against the targets, then fixed where missed | To do |
 | M6.8 | Generator `v1` (Tane's answer on keeping old versions first); the pin test | To do |
 | M6.9 | The version 1 table checked by hand; README; the pull request; **Tane's sign-off**; merge; release | To do |
@@ -754,3 +755,4 @@ Entries up to the end of Milestone 2 are in `docs/archive/STATE-milestone-1-2.md
 - **2026-12-01 (Milestone 6, Opus 5.5):** Tane listened to M6.4i: good, move on. Next: M6.6, the settings, in a fresh session.
 - **2026-12-01 (Milestone 6, Opus 5.5):** M6.6 planned with Tane's answers; M6.6a (the settings record) and M6.6b (the card from the title and the pause) done. Next: Tane tries the settings, then M6.7.
 - **2026-12-01 (Milestone 6, Opus 5.5):** Tane: the settings fine; no tuning or lab for players, fewer times of day. M6.6c (four periods) and M6.6d (developer mode, `dev=1`) planned and done. Next: Tane tries them, then M6.7.
+- **2026-12-01 (Milestone 6, Opus 5.5):** Tane tried M6.6c and M6.6d: good, move on. Next: M6.7, speed and size, in a fresh session.
