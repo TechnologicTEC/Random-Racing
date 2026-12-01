@@ -88,8 +88,8 @@ test('still opens the 3D view from an old view=3d address', async ({ page }) => 
   await expect(page.getByTestId('world-name')).toHaveText('Thalgard Circuit');
 });
 
-test('L opens the lab on the seed shown, and the hint says so', async ({ page }) => {
-  await openWorld(page, 'view=3d&seed=48213&still=1&decor=off&cam=orbit');
+test('L opens the lab on the seed shown in developer mode, and the hint says so', async ({ page }) => {
+  await openWorld(page, 'view=3d&seed=48213&still=1&decor=off&cam=orbit&dev=1');
   await expect(page.getByTestId('world-hint')).toContainText('L opens the lab');
   await page.keyboard.press('l');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
@@ -754,8 +754,8 @@ test.describe('frame times', () => {
     await expect(readout).toHaveText(/\d+(\.\d)? ms · \d+ fps · \d+k triangles · \d+ calls/);
   });
 
-  test('keeps the readout hidden until F is pressed, and hides it again', async ({ page }) => {
-    await openWorld(page, 'seed=7&cam=fly');
+  test('keeps the readout hidden until F is pressed in developer mode, and hides it again', async ({ page }) => {
+    await openWorld(page, 'seed=7&cam=fly&dev=1');
     const readout = page.getByTestId('world-frames');
     await expect(readout).toBeHidden();
     await page.keyboard.press('f');

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/** Opens the lab (with lab=1, as the 3D view is the default page) or a contact sheet. */
+/** Opens the lab (with lab=1, as the 3D view is the default page) or a contact sheet, in developer mode (Tane after M6.6b). */
 async function openLab(page: Page, query: string): Promise<void> {
   const sheet = /[?&](sheet|seeds)=/.test(query);
-  await page.goto(sheet ? `/${query}` : `/?lab=1${query.replace(/^\?/, '&')}`);
+  await page.goto(sheet ? `/${query}&dev=1` : `/?lab=1${query.replace(/^\?/, '&')}&dev=1`);
   // A contact sheet generates 20 worlds before it is ready, which can take a while on a busy machine: mountain and
   // hilly seeds try each layout at several turns. On its own it takes about 6 s in Chromium and 12 s in Firefox.
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
@@ -38,7 +38,7 @@ test('opens on the seed from the URL and draws a track', async ({ page }) => {
 });
 
 test('opens on candidate 7 from an old lab link without lab=1', async ({ page }) => {
-  await page.goto('/?seed=48213&candidate=7');
+  await page.goto('/?seed=48213&candidate=7&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
   await expect(page.getByTestId('facts')).toContainText('Candidate 7');
 });
@@ -276,7 +276,7 @@ test('contact sheet shows 20 tracks and opens one in the lab', async ({ page }) 
   await expect(cards.nth(2)).toContainText(/inland|touches|coastal/);
   await expect(page.getByTestId('sheet-summary')).toContainText('20 tracks');
   await expect(page.getByTestId('sheet-summary')).toContainText('with a hairpin');
-  await expect(cards.nth(2)).toHaveAttribute('href', '?lab=1&seed=3');
+  await expect(cards.nth(2)).toHaveAttribute('href', '?lab=1&seed=3&dev=1');
   await cards.nth(2).click();
   await expect(page.locator('body')).toHaveAttribute('data-lab-seed', '3');
 });

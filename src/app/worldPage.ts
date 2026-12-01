@@ -45,7 +45,7 @@ import { createTuningPanel } from './tuningPanel';
 import {
   changeSetting,
   chaseFor,
-  CONTROLS,
+  controlsFor,
   farthestBack,
   nextPeriod,
   periodHour,
@@ -58,7 +58,7 @@ import {
   type SettingRow,
   type Settings,
 } from './settings';
-import { nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
+import { devMode, nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -214,8 +214,8 @@ const TEMPLATE = `
 const DRIVING_HINT = 'W or up drives, S or down brakes and reverses, A and D steer, Space or Shift held while steering drifts, R goes back to the last checkpoint.';
 /** Whether the ghost is shown or hidden, remembered between visits (M5.3b). */
 const GHOST_SHOWN_KEY = 'seedCircuit.ghostShown';
-/** On a menu card: the keys and the controller's buttons for it. */
-const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B. L opens the lab.';
+/** On a menu card: the keys and the controller's buttons for it (and, in developer mode, the lab's key). */
+const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the settings card (M6.6b), whose corner card stands aside. */
 const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the Favourites card (M5.5b). */
@@ -223,11 +223,15 @@ const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, E
 /** How many favourites the card shows at once; the rest come into view with the choice. */
 const FAVOURITE_ROWS = 8;
 
-const HINTS: Record<CameraMode, string> = {
-  chase: `${DRIVING_HINT} Esc pauses, M mutes. C changes the camera, N makes a new island, T tunes the car. L opens the lab. A controller works too, once a button on it is pressed.`,
-  fly: 'Space pauses, up and down arrows change speed, C circles the island, N makes a new one. L opens the lab.',
-  orbit: 'Drag to turn, scroll to zoom. C drives, N makes a new island. L opens the lab.',
-};
+/** The corner card's keys for each camera; T and L only in developer mode (Tane after M6.6b). */
+function hintsFor(dev: boolean): Record<CameraMode, string> {
+  const lab = dev ? ' L opens the lab.' : '';
+  return {
+    chase: `${DRIVING_HINT} Esc pauses, M mutes. C changes the camera, N makes a new island${dev ? ', T tunes the car' : ''}.${lab} A controller works too, once a button on it is pressed.`,
+    fly: `Space pauses, up and down arrows change speed, C circles the island, N makes a new one.${lab}`,
+    orbit: `Drag to turn, scroll to zoom. C drives, N makes a new island.${lab}`,
+  };
+}
 
 /** What the camera button says: the view it changes to. */
 const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the lap', orbit: 'Circle the island' };
@@ -264,8 +268,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const loading = ref('loading');
   const params = new URL(window.location.href).searchParams;
   /** Developer mode (Tane after M6.6b): `dev=1` in the address. */
-  const dev = params.get('dev') === '1';
+  const dev = devMode(params);
   document.body.dataset.dev = String(dev);
+  const hints = hintsFor(dev);
+  const menuHint = dev ? `${MENU_HINT} L opens the lab.` : MENU_HINT;
   const look = params.get('look') ?? '';
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
@@ -618,13 +624,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   document.body.dataset.tuningBuilds = '0';
   // The fade over a respawn takes its colour from the palette.
   ref('fade').style.backgroundColor = `rgb(${RESPAWN_FADE.map((c) => Math.round(c * 255)).join(', ')})`;
-  const panel = createTuningPanel(ref('dash').parentElement!, tuned, (path) => {
-    // The camera reads its settings afresh each frame; the car's are built into its simulation.
-    if (needsRebuild(path)) rebuildWanted = true;
-    // A race in which the panel changed anything is never saved (M5.4a).
-    if (sim?.state().race) tunedRace = true;
-    dirty = true;
-  });
+  // The tuning panel is ours, not the players' (Tane after M6.6b: "especially in the race"): made only in developer mode.
+  const panel = dev
+    ? createTuningPanel(ref('dash').parentElement!, tuned, (path) => {
+        // The camera reads its settings afresh each frame; the car's are built into its simulation.
+        if (needsRebuild(path)) rebuildWanted = true;
+        // A race in which the panel changed anything is never saved (M5.4a).
+        if (sim?.state().race) tunedRace = true;
+        dirty = true;
+      })
+    : null;
   /** Builds the simulation again with the tuned settings, carrying on from where the car is: at most once a frame. */
   const applyTuning = (): void => {
     if (!rebuildWanted || !sim || !shown || !rapier) return;
@@ -668,10 +677,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       screen.name === 'favourites'
         ? FAVOURITES_HINT
         : menuFor(screen).length > 0
-          ? MENU_HINT
+          ? menuHint
           : screen.name === 'race'
             ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses, M mutes.`
-            : HINTS[mode];
+            : hints[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
     ref('period').textContent = `Time: ${timeName(settings.time)}`;
     ref('dash').hidden = mode !== 'chase';
@@ -1293,12 +1302,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (key === 'c') {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
-    else if (key === 't') panel.toggle();
+    else if (key === 't' && panel) panel.toggle();
     else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
     else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
-    else if (key === 'l') window.location.assign(switchAddress(window.location.href, 'lab'));
-    else if (key === 'f') {
+    else if (key === 'l' && dev) window.location.assign(switchAddress(window.location.href, 'lab'));
+    else if (key === 'f' && dev) {
       readout.hidden = !readout.hidden;
       if (!readout.hidden) renderReadout();
     } else if (key === 'arrowup' && mode === 'fly') speed = Math.min(fly.speedRange[1], speed * 1.25);
@@ -1548,7 +1557,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     head.className = 'world-controls-row world-controls-head';
     head.append(cell('', 'world-controls-action'), cell('Keyboard', 'world-controls-keys'), cell('Controller', 'world-controls-pad'));
     table.append(head);
-    for (const control of CONTROLS) {
+    for (const control of controlsFor(dev)) {
       const row = document.createElement('p');
       row.className = 'world-controls-row';
       row.dataset.testid = 'controls-row';

@@ -15,7 +15,7 @@ const TEMPLATE = `
     <aside class="lab-side">
       <header>
         <h1 class="lab-title">Seed Circuit track lab</h1>
-        <p class="lab-sub">Generator v${GENERATOR_VERSION} · <a href="?sheet=20" data-ref="sheetLink" data-testid="sheet-link">Contact sheet of 20 seeds</a> · <a href="/" data-ref="worldLink" data-testid="world-link">3D view (L)</a></p>
+        <p class="lab-sub">Generator v${GENERATOR_VERSION} · <a href="?sheet=20&dev=1" data-ref="sheetLink" data-testid="sheet-link">Contact sheet of 20 seeds</a> · <a href="/" data-ref="worldLink" data-testid="world-link">3D view (L)</a></p>
       </header>
 
       <section class="lab-section">
@@ -247,7 +247,8 @@ export function mountTrackLab(root: HTMLElement): void {
     document.body.dataset.labSeed = String(seed);
     document.body.dataset.labHash = hashTrack(result);
     document.body.dataset.labMs = elapsed.toFixed(1);
-    ref<HTMLAnchorElement>('sheetLink').href = `?sheet=20&from=${seed}`;
+    // The lab and the sheets open only in developer mode (Tane after M6.6b).
+    ref<HTMLAnchorElement>('sheetLink').href = `?sheet=20&from=${seed}&dev=1`;
     ref<HTMLAnchorElement>('worldLink').href = switchAddress(url.toString(), 'world');
 
     renderChips();

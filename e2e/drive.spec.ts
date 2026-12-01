@@ -381,7 +381,7 @@ test.describe('the look of the drift (6h-5: sprites and bloom)', () => {
 test.describe('the tuning panel', () => {
   test('T opens it; moving the top speed changes the speed the car reaches; the copied text holds the value; the shared config is untouched', async ({ page }) => {
     const errors = collectErrors(page);
-    await openDriving(page, 'seed=42&still=1');
+    await openDriving(page, 'seed=42&still=1&dev=1');
     const fingerprint = await page.evaluate(() => window.seedCircuit.simHashFor(7));
     const panel = page.getByTestId('tuning-panel');
     await expect(panel).toBeHidden();
@@ -407,7 +407,7 @@ test.describe('the tuning panel', () => {
   });
 
   test('builds a new simulation for a car setting, and none for a camera setting', async ({ page }) => {
-    await openDriving(page, 'seed=42&still=1');
+    await openDriving(page, 'seed=42&still=1&dev=1');
     await page.keyboard.press('t');
     const body = page.locator('body');
     await expect(body).toHaveAttribute('data-tuning-builds', '0');

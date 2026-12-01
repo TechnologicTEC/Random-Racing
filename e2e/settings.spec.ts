@@ -268,6 +268,14 @@ test.describe('pictures of the settings (M6.6b)', () => {
       test.setTimeout(150_000);
       const shot = (name: string) => page.screenshot({ path: `test-results/screens/settings-${String(seed).padStart(5, '0')}-${name}.png` });
       await open(page, `seed=${seed}&still=1`, 'title');
+      // The title at each time of day (M6.6c), stepped with the title bar's button, then back to the seed's own.
+      for (const period of ['dawn', 'morning', 'midday', 'sunset']) {
+        await page.getByTestId('world-time-period').click();
+        await expect(page.getByTestId('world-time-period')).toHaveText(new RegExp(period, 'i'));
+        await shot(`time-${period}`);
+      }
+      await page.getByTestId('world-time-period').click();
+      await choices(page).first().focus();
       await pick(page, 'Settings');
       await shot('title');
       await press(page, 'ArrowUp', 2);

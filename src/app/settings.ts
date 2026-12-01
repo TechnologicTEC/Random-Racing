@@ -217,6 +217,8 @@ export interface Control {
   action: string;
   keys: string;
   pad: string;
+  /** Only in developer mode (`dev=1`, Tane after M6.6b). */
+  dev?: true;
 }
 
 /** The controls card (M6.6): the brief's controls table, then the page's own keys. Shown only; nothing can be changed. */
@@ -233,7 +235,12 @@ export const CONTROLS: readonly Control[] = [
   { action: 'Mute', keys: 'M', pad: '' },
   { action: 'Quality', keys: 'Q', pad: '' },
   { action: 'New island', keys: 'N', pad: '' },
-  { action: 'Tune the car', keys: 'T', pad: '' },
-  { action: 'Frame times', keys: 'F', pad: '' },
-  { action: 'The track lab', keys: 'L', pad: '' },
+  { action: 'Tune the car', keys: 'T', pad: '', dev: true },
+  { action: 'Frame times', keys: 'F', pad: '', dev: true },
+  { action: 'The track lab', keys: 'L', pad: '', dev: true },
 ];
+
+/** The controls card's rows: every one in developer mode, otherwise those a player has. */
+export function controlsFor(dev: boolean): readonly Control[] {
+  return dev ? CONTROLS : CONTROLS.filter((control) => !control.dev);
+}

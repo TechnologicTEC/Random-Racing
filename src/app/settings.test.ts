@@ -4,6 +4,7 @@ import { hashHandling } from '../sim/record';
 import settingsSource from './settings.ts?raw';
 import {
   CONTROLS,
+  controlsFor,
   DEFAULT_SETTINGS,
   OLD_QUALITY_KEY,
   SETTINGS_KEY,
@@ -223,5 +224,17 @@ describe('what the settings change (M6.6a)', () => {
     for (const action of ['Accelerate', 'Brake and reverse', 'Steer', 'Drift', 'Back to the last checkpoint', 'Change camera', 'Pause']) expect(actions).toContain(action);
     expect(CONTROLS.find((c) => c.action === 'Drift')).toMatchObject({ keys: 'Space or Shift (hold)', pad: 'Right bumper (hold)' });
     for (const control of CONTROLS) expect(control.keys.length + control.pad.length).toBeGreaterThan(0);
+  });
+
+  it('names the tuning panel, the frame times and the lab only in developer mode (Tane after M6.6b)', () => {
+    const devOnly = ['Tune the car', 'Frame times', 'The track lab'];
+    expect(controlsFor(true)).toEqual(CONTROLS);
+    const players = controlsFor(false).map((c) => c.action);
+    for (const action of devOnly) {
+      expect(CONTROLS.map((c) => c.action)).toContain(action);
+      expect(players).not.toContain(action);
+    }
+    expect(players).toHaveLength(CONTROLS.length - devOnly.length);
+    for (const keys of ['T', 'F', 'L']) expect(controlsFor(false).map((c) => c.keys)).not.toContain(keys);
   });
 });
