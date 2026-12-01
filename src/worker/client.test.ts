@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { config } from '../config';
+import { config, GENERATOR_VERSION } from '../config';
 import { generateTrack, generateWorld, hashTrack, hashWorld } from '../gen';
 import { createGenClient, type WorkerLike } from './client';
 import { handleRequest } from './handler';
@@ -60,6 +60,15 @@ describe('createGenClient', () => {
     worker.flush([1, 0]);
     expect((await first).result.seed).toBe(1);
     expect((await second).result.seed).toBe(2);
+  });
+
+  it("sends the generator version with each request: today's unless another is asked for (M6.8b)", () => {
+    const worker = fakeWorker();
+    const client = createGenClient(() => worker);
+    void client.track(7, config);
+    void client.world(7, config);
+    void client.world(7, config, 2).catch(() => undefined);
+    expect(worker.held.map((r) => r.version)).toEqual([GENERATOR_VERSION, GENERATOR_VERSION, 2]);
   });
 
   it('starts the worker only when first needed, and only once', () => {

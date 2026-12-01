@@ -1,4 +1,4 @@
-import type { GameConfig } from '../config';
+import { GENERATOR_VERSION, type GameConfig } from '../config';
 import type { TrackResult, WorldResult } from '../gen';
 import type { GenRequest, GenResponse } from './protocol';
 
@@ -18,10 +18,10 @@ export interface Generated<T> {
 }
 
 export interface GenClient {
-  /** Generates the track for a seed in the worker. */
-  track(seed: number, config: GameConfig): Promise<Generated<TrackResult>>;
-  /** Generates the track and the island around it in the worker. */
-  world(seed: number, config: GameConfig): Promise<Generated<WorldResult>>;
+  /** Generates the track for a seed in the worker, with generator `version` (today's unless given). */
+  track(seed: number, config: GameConfig, version?: number): Promise<Generated<TrackResult>>;
+  /** Generates the track and the island around it in the worker, with generator `version` (today's unless given). */
+  world(seed: number, config: GameConfig, version?: number): Promise<Generated<WorldResult>>;
   /** Stops the worker. Requests still waiting are rejected. */
   dispose(): void;
 }
@@ -59,17 +59,17 @@ export function createGenClient(startWorker: () => WorkerLike = startGenWorker):
     return worker;
   };
 
-  const ask = <T extends TrackResult | WorldResult>(scope: GenRequest['scope'], seed: number, config: GameConfig): Promise<Generated<T>> =>
+  const ask = <T extends TrackResult | WorldResult>(scope: GenRequest['scope'], seed: number, config: GameConfig, version: number): Promise<Generated<T>> =>
     new Promise((resolve, reject) => {
       const id = nextId++;
       // The worker answers a request with the kind of result its scope asked for.
       waiting.set(id, { resolve: resolve as Waiting['resolve'], reject });
-      ensureWorker().postMessage({ id, scope, seed, config });
+      ensureWorker().postMessage({ id, scope, version, seed, config });
     });
 
   return {
-    track: (seed, config) => ask<TrackResult>('track', seed, config),
-    world: (seed, config) => ask<WorldResult>('world', seed, config),
+    track: (seed, config, version = GENERATOR_VERSION) => ask<TrackResult>('track', seed, config, version),
+    world: (seed, config, version = GENERATOR_VERSION) => ask<WorldResult>('world', seed, config, version),
     dispose() {
       worker?.terminate();
       worker = null;

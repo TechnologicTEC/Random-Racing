@@ -18,7 +18,7 @@ function run(request: Parameters<typeof handleRequest>[0]): Array<{ response: Ge
 
 describe('handleRequest', () => {
   it('answers a track request with exactly the track generation gives directly', () => {
-    const posted = run({ id: 4, scope: 'track', seed: 48213, config });
+    const posted = run({ id: 4, scope: 'track', version: 1, seed: 48213, config });
     expect(posted).toHaveLength(1);
     const { response } = posted[0]!;
     expect(response.id).toBe(4);
@@ -27,13 +27,13 @@ describe('handleRequest', () => {
   });
 
   it('reports how long generation took, using the clock it was given', () => {
-    const { response } = run({ id: 1, scope: 'track', seed: 5, config })[0]!;
+    const { response } = run({ id: 1, scope: 'track', version: 1, seed: 5, config })[0]!;
     if (response.type !== 'done') throw new Error('expected a finished track');
     expect(response.ms).toBe(7);
   });
 
   it('hands over every number array for transfer, each buffer once', () => {
-    const { response, transfer } = run({ id: 1, scope: 'track', seed: 5, config })[0]!;
+    const { response, transfer } = run({ id: 1, scope: 'track', version: 1, seed: 5, config })[0]!;
     if (response.type !== 'done' || response.scope !== 'track') throw new Error('expected a finished track');
     const winner = response.result.candidates[response.result.winnerIndex]!;
     expect(transfer).toContain(winner.line.x.buffer);
@@ -45,7 +45,7 @@ describe('handleRequest', () => {
 
   it('answers with an error message instead of throwing when generation fails', () => {
     const broken = { ...config, track: undefined } as unknown as typeof config;
-    const posted = run({ id: 9, scope: 'track', seed: 1, config: broken });
+    const posted = run({ id: 9, scope: 'track', version: 1, seed: 1, config: broken });
     expect(posted).toHaveLength(1);
     expect(posted[0]!.response.id).toBe(9);
     expect(posted[0]!.response.type).toBe('error');
@@ -53,11 +53,20 @@ describe('handleRequest', () => {
   });
 });
 
+describe('handleRequest by generator version (M6.8b)', () => {
+  it.each([0, 2])('answers a request for generator v%s, which this game does not have, with an error naming it', (version) => {
+    for (const scope of ['track', 'world'] as const) {
+      const posted = run({ id: 5, scope, version, seed: 7, config });
+      expect(posted.map((p) => p.response)).toEqual([{ id: 5, type: 'error', message: `Generator v${version} is not in this game, which has v1` }]);
+    }
+  });
+});
+
 describe('handleRequest for a whole world', () => {
   const coarse = { ...config, world: { ...config.world, tile: { extent: 1400, cell: 8 } } };
 
   it('answers a world request with the track and its island', () => {
-    const { response, transfer } = run({ id: 3, scope: 'world', seed: 42, config: coarse })[0]!;
+    const { response, transfer } = run({ id: 3, scope: 'world', version: 1, seed: 42, config: coarse })[0]!;
     if (response.type !== 'done' || response.scope !== 'world') throw new Error('expected a finished world');
     expect(response.id).toBe(3);
     expect(hashWorld(response.result)).toBe(hashWorld(generateWorld(42, coarse)));
@@ -66,7 +75,7 @@ describe('handleRequest for a whole world', () => {
   });
 
   it('hands over the trees, rocks and clouds with the world', () => {
-    const { response, transfer } = run({ id: 4, scope: 'world', seed: 42, config: coarse })[0]!;
+    const { response, transfer } = run({ id: 4, scope: 'world', version: 1, seed: 42, config: coarse })[0]!;
     if (response.type !== 'done' || response.scope !== 'world') throw new Error('expected a finished world');
     const { decor, clouds } = response.result;
     expect(decor.trees.count).toBeGreaterThan(0);

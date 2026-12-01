@@ -10,6 +10,8 @@ import type { GameConfig } from '../config';
 export interface BotRequest {
   /** Chosen by the sender; the answer carries the same number. */
   id: number;
+  /** The generator version of the island (M6.8b); one this game does not have is answered with an error. */
+  version: number;
   seed: number;
   config: GameConfig;
 }

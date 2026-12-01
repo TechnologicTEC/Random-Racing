@@ -162,7 +162,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.7d** The numbers recorded against the targets (2026-12-01; all three met)
 - **M6.8** Generator `v1` (planned 2026-12-01; Tane: keep every released version; v0 favourites keep the note):
   - [x] **M6.8a** `v1` and the pin test (2026-12-01)
-  - [ ] **M6.8b** The generator picked by version; `docs/GENERATOR_VERSIONS.md`
+  - [x] **M6.8b** The generator picked by version; `docs/GENERATOR_VERSIONS.md` (2026-12-01)
 - [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release
 
 ## The routine for one part

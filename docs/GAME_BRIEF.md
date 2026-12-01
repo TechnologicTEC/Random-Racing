@@ -92,7 +92,7 @@ A track is fully defined by its seed plus the generator version, so saving and s
 
 - **Seeds.** Show the seed on screen and let the player type one in. A shareable code combines version and seed, for example `v1-48213`. Each track also gets a generated name, like the island demo's.
 - **Determinism rules.** Generation uses only the seeded random number generator, never `Math.random`. Physics runs on a fixed timestep with no dependence on frame rate.
-- **Generator versions.** Changing the generator changes what old seeds produce. Keep each released generator version available so saved favourites still rebuild exactly, or at minimum store a snapshot of the track's centre line with each favourite.
+- **Generator versions.** Changing the generator changes what old seeds produce. Keep each released generator version available so saved favourites still rebuild exactly, or at minimum store a snapshot of the track's centre line with each favourite. (Tane, M6.8: keep each released version; how, in `docs/GENERATOR_VERSIONS.md`.)
 - **Favourites.** A saved list of seed, version, track name, personal best and date, kept in browser storage.
 - **Ghosts.** Record the player's inputs every physics step (throttle, brake, steering, drift), plus an occasional position snapshot to correct drift. Replay them on the same seed as a see-through car with no collisions. Keep the best ghost per seed in IndexedDB.
 
