@@ -168,7 +168,7 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.9b** Hosting: the build for `/Random-Racing/`, served under it and tested; the Pages workflow (2026-12-02)
   - [x] **M6.9c** The version 1 table by script in Chrome, Edge and Firefox (`npm run version1`) (2026-12-02; two fixes)
   - [x] **M6.9d** README for players; `docs/DEVELOPING.md`; version 1.0.0 (2026-12-02)
-  - [ ] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released
+  - [x] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released (signed off 2026-12-02, PR #13; released 2026-12-02)
 
 ## The routine for one part
 
