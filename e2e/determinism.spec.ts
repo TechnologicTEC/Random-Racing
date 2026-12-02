@@ -23,7 +23,7 @@ test('this browser generates exactly the same tracks as Node', async ({ page, br
   const expected = SEEDS.map((seed) => hashTrack(generateTrack(seed, config)));
 
   // In the lab, which needs no 3D drawing, so three browsers at a time stay quick.
-  await page.goto('/?lab=1&seed=1');
+  await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const actual = await page.evaluate((seeds) => Promise.all(seeds.map((seed) => window.seedCircuit.hashFor(seed))), SEEDS);
 
@@ -34,7 +34,7 @@ test('this browser generates exactly the same islands as Node', async ({ page, b
   const seeds = [1, 42, 48213, 4294967295];
   const expected = seeds.map((seed) => hashWorld(generateWorld(seed, config)));
 
-  await page.goto('/?lab=1&seed=1');
+  await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const actual = await page.evaluate((list) => Promise.all(list.map((seed) => window.seedCircuit.worldHashFor(seed))), seeds);
 
@@ -48,7 +48,7 @@ test('the physics in this browser gives exactly the same result as in Node', asy
   const rapier = await loadRapier();
   const expected = seeds.map((seed) => dropFingerprint(rapier, generateWorld(seed, config)));
 
-  await page.goto('/?lab=1&seed=1');
+  await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const actual = await page.evaluate((list) => Promise.all(list.map((seed) => window.seedCircuit.physicsHashFor(seed))), seeds);
 
@@ -63,7 +63,7 @@ test('the simulation in this browser gives exactly the same result as in Node', 
   const rapier = await loadRapier();
   const expected = seeds.map((seed) => scriptedFingerprint(rapier, generateWorld(seed, config), config));
 
-  await page.goto('/?lab=1&seed=1');
+  await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const actual = await page.evaluate((list) => Promise.all(list.map((seed) => window.seedCircuit.simHashFor(seed))), seeds);
 
@@ -181,7 +181,7 @@ test("the bot's packed race record on seed 7 replays to Node's fingerprint in th
   const record = sim.record();
   sim.free();
   expect(state.race!.phase, "the bot finished seed 7's race in Node").toBe('finished');
-  await page.goto('/?lab=1&seed=7');
+  await page.goto('/?lab=1&seed=7&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const hash = await page.evaluate((bytes) => window.seedCircuit.replayHashFor(bytes), Array.from(packRun(record)));
   expect(hash, `seed 7's recorded race replayed in ${browserName}`).toBe(record.hash);
@@ -195,7 +195,7 @@ test("the bot's worker gives Node's packed race of seed 7, byte for byte", async
   test.setTimeout(300_000);
   const node = botRecord(await loadRapier(), generateWorld(7, config), config);
   expect(node, "the bot finished seed 7's race in Node").not.toBeNull();
-  await page.goto('/?lab=1&seed=7');
+  await page.goto('/?lab=1&seed=7&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const { bytes, ms } = await page.evaluate(() => window.seedCircuit.botRaceFor(7));
   console.log(`the bot's race of seed 7 in ${browserName}'s bot worker: ${(ms / 1000).toFixed(1)} s`);
@@ -203,7 +203,7 @@ test("the bot's worker gives Node's packed race of seed 7, byte for byte", async
 });
 
 test('generation runs in a Web Worker, not on the page', async ({ page }) => {
-  await page.goto('/?lab=1&seed=1');
+  await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const workers = page.workers();
   expect(workers).toHaveLength(1);

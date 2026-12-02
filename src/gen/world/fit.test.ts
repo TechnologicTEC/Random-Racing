@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { config } from '../../config';
 import { circleLine, stadiumLine, swellingWidth, uniformWidth } from '../../testing/trackFixtures';
 import type { CenterLine, HeightField } from '../types';
-import { fitRoad } from './fit';
+import { fitReach, fitRoad, smoothBends } from './fit';
 import { createField, sampleField, worldX, worldZ } from './heightfield';
 import { nearestRoad } from './nearest';
 
@@ -133,6 +133,48 @@ describe('fitRoad digging a cutting', () => {
     expect(sampleField(fitted, 100 + CORRIDOR + road.blendMax, 0, 0)).toBeCloseTo(20, 3);
     expect(sampleField(fitted, 100 - CORRIDOR - road.blendMax, 0, 0)).toBeCloseTo(20, 3);
   });
+
+  it('lets a deep cutting blend back further than an embankment may, so it lies back (M6.3b)', () => {
+    expect(road.blendCutMax).toBeGreaterThan(road.blendMax);
+    // A 25 m cut wants a 62 m blend at its usual slope: held to the cutting's own longest.
+    const deep = fit(line, ground(400, () => 40), () => 15).ground;
+    expect(sampleField(deep, 100 + CORRIDOR + road.blendMax, 0, 0)).toBeLessThan(39);
+    expect(sampleField(deep, 100 + CORRIDOR + road.blendCutMax + 2, 0, 0)).toBeCloseTo(40, 3);
+    expect(steepest(deep)).toBeLessThan(1);
+    // A 25 m embankment is still held to the embankment's longest.
+    const tall = fit(line, ground(400, () => 10), () => 35).ground;
+    expect(sampleField(tall, 100 + CORRIDOR + road.blendMax + 2, 0, 0)).toBeCloseTo(10, 3);
+  });
+
+  it('keeps a cutting wider than an embankment out of the middle of a tight corner', () => {
+    // Inside a 60 m circle, where the nearest point of the road jumps round the corner, the wider blend stops at
+    // 0.8 of the radius (as a tunnel's lid does), 48 m in; the embankments' 25 m still reaches as far as it did.
+    const tight = circleLine(60);
+    const deep = fit(tight, ground(400, () => 40), () => 15).ground;
+    expect(sampleField(deep, 60 - CORRIDOR - road.blendMax + 2, 0, 0)).toBeLessThan(39.9);
+    expect(sampleField(deep, 60 - 50, 0, 0)).toBe(40);
+    // Outside the corner it reaches its whole width.
+    expect(sampleField(deep, 60 + CORRIDOR + road.blendMax, 0, 0)).toBeLessThan(39);
+  });
+
+  it('takes the bend from a curvature smoothed along the lap, so it never jumps where an arc meets a straight', () => {
+    const line = stadiumLine(200, 40);
+    const { right, left } = smoothBends(line, road.blendCutMax);
+    // The stadium turns one way only: the bend on that side reaches a 40 m arc's in the middle of each end.
+    const bends = Math.max(...right) > Math.max(...left) ? right : left;
+    const other = bends === right ? left : right;
+    expect(Math.max(...bends)).toBeCloseTo(1 / 40, 4);
+    expect(Math.max(...other)).toBeCloseTo(0, 6);
+    for (let i = 0; i < line.count; i++) {
+      // From one sample to the next the bend changes by at most a 40 m arc's over the window's length.
+      const step = Math.abs(bends[(i + 1) % line.count]! - bends[i]!);
+      expect(step).toBeLessThan((1 / 40) * (line.spacing / road.blendCutMax));
+    }
+  });
+
+  it('reaches as far as its widest blend (fitReach)', () => {
+    expect(fitReach(config.track.roadWidth, config)).toBe(HALF + road.verge + Math.max(road.blendMax, road.blendCutMax));
+  });
 });
 
 describe('fitRoad on a road that climbs', () => {
@@ -260,5 +302,51 @@ describe('fitRoad under a road whose width changes along the lap', () => {
         expect(at(side * (strip + 8)), `sample ${i}`).toBeLessThan(14 - road.sink - 0.5);
       }
     }
+  });
+});
+
+describe('fitRoad under a bridge (M6.1b)', () => {
+  const line = circleLine(100);
+  const n = line.count;
+  const deck = road.bridges.deckDepth + road.bridges.underClearance;
+  /** The first half of the lap on a bridge. */
+  const half = Uint8Array.from({ length: n }, (_, i) => (i < n / 2 ? 1 : 0));
+  const fitBridged = (natural: HeightField, roadHeight: number, bridged: Uint8Array) => {
+    const height = new Float64Array(n).fill(roadHeight);
+    return fitRoad({ natural, near: nearestRoad(line, natural), line, height, cross: null, width: uniformWidth(line, config.track.roadWidth), bridged }, config);
+  };
+  const under = (field: HeightField, i: number, lateral = 0): number =>
+    sampleField(field, line.x[i]! - line.tz[i]! * lateral, line.z[i]! + line.tx[i]! * lateral, 0);
+
+  it('leaves the natural ground under a bridge, and builds the embankment where the road is off it', () => {
+    const natural = ground(400, () => 10);
+    const { ground: fitted, corridor } = fitBridged(natural, 20, half);
+    const middle = Math.round(n / 4);
+    for (const lateral of [-HALF, 0, HALF, CORRIDOR + 5, CORRIDOR + road.blendMax]) expect(under(fitted, middle, lateral)).toBeCloseTo(10, 5);
+    expect(under(fitted, Math.round((3 * n) / 4))).toBeCloseTo(20 - road.sink, 5);
+    // Not the road's strip: the island's own cover shows under a bridge.
+    const c = (x: number, z: number) => Math.round((z + 200) / 2) * natural.size + Math.round((x + 200) / 2);
+    expect(corridor[c(line.x[middle]!, line.z[middle]!)]).toBe(0);
+  });
+
+  it('keeps natural ground that lies just clear of the deck, and leaves no bank round it', () => {
+    const natural = ground(400, () => 20 - deck - 0.1);
+    const all = new Uint8Array(n).fill(1);
+    const { ground: fitted } = fitBridged(natural, 20, all);
+    for (const lateral of [-HALF, 0, HALF, CORRIDOR + 3]) expect(under(fitted, 10, lateral)).toBeCloseTo(20 - deck - 0.1, 5);
+  });
+
+  it('cuts ground that would come within the clearance of the deck to the road, as anywhere else, and blends the cutting into the hillside', () => {
+    // A bridge takes the place of an embankment, never of a cutting: here the ground stands 5 m over the road.
+    const natural = ground(400, () => 25);
+    const all = new Uint8Array(n).fill(1);
+    const { ground: fitted, corridor } = fitBridged(natural, 20, all);
+    for (const lateral of [-HALF, 0, HALF]) expect(under(fitted, 10, lateral)).toBeCloseTo(20 - road.sink, 5);
+    const c = (x: number, z: number) => Math.round((z + 200) / 2) * natural.size + Math.round((x + 200) / 2);
+    expect(corridor[c(line.x[10]!, line.z[10]!)]).toBe(1);
+    // Beyond the verge the cutting's bank rises from the road towards the natural ground, as on any road.
+    const bank = under(fitted, 10, CORRIDOR + 3);
+    expect(bank).toBeGreaterThan(20);
+    expect(bank).toBeLessThan(25 - 0.5);
   });
 });

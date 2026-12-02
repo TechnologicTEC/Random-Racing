@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Cover, HeightField } from '../gen/types';
 import { createField, worldX, worldZ } from '../gen/world/heightfield';
-import { terrainColour } from './palette';
+import { terrainColour, toLinear } from './palette';
 import { config } from '../config';
 import { generateWorld } from '../gen/generate';
-import { buildTerrainChunks, chunkStrides, detailOptions } from './terrainChunks';
+import { buildTerrainChunks, chunkStrides, coveredColours, detailOptions } from './terrainChunks';
 
 /** A small world from formulas: heights, and one cover value for every cell. */
 function world(extent: number, cell: number, heightAt: (x: number, z: number) => number, cover: Partial<Record<keyof Cover, number>> = {}) {
@@ -81,6 +81,41 @@ describe('buildTerrainChunks', () => {
         expect(normalY).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('splits a steep square along the diagonal that follows its slope s edge, so a fold is drawn as a line (M6.3d)', () => {
+    // A fold running corner to corner: flat to one side, rising at 300% to the other.
+    const fold = (x: number, z: number): number => 3 * Math.max(0, x - z);
+    const { ground, cover } = world(16, 2, fold);
+    /** How far the middle of each triangle is from the fold, most. */
+    const worst = (steep?: number): number => {
+      let most = 0;
+      for (const chunk of buildTerrainChunks(ground, cover, { chunkCells: 4, skipBelow: -100, steep })) {
+        const p = chunk.positions;
+        for (let t = 0; t < chunk.indices.length; t += 3) {
+          const [a, b, c] = [chunk.indices[t]! * 3, chunk.indices[t + 1]! * 3, chunk.indices[t + 2]! * 3];
+          const x = (p[a]! + p[b]! + p[c]!) / 3;
+          const z = (p[a + 2]! + p[b + 2]! + p[c + 2]!) / 3;
+          most = Math.max(most, Math.abs((p[a + 1]! + p[b + 1]! + p[c + 1]!) / 3 - fold(x, z)));
+        }
+      }
+      return most;
+    };
+    expect(worst(config.render.groundSplitSteep)).toBeLessThan(1e-9);
+    // Split the usual way, triangles straddle the fold.
+    expect(worst()).toBeGreaterThan(1);
+  });
+
+  it('keeps the usual split on squares no steeper than the threshold', () => {
+    const { ground, cover } = world(16, 2, (x, z) => 0.5 * Math.max(0, x - z));
+    const usual = buildTerrainChunks(ground, cover, { chunkCells: 4, skipBelow: -100 });
+    const steep = buildTerrainChunks(ground, cover, { chunkCells: 4, skipBelow: -100, steep: config.render.groundSplitSteep });
+    expect(steep.map((chunk) => Array.from(chunk.indices))).toEqual(usual.map((chunk) => Array.from(chunk.indices)));
+  });
+
+  it('draws the 3D view s ground with the configured threshold', () => {
+    const line = { x: [0], z: [0] };
+    expect(detailOptions(config.render, line).steep).toBe(config.render.groundSplitSteep);
   });
 
   it('leaves out chunks that are entirely deep under the sea', () => {
@@ -375,5 +410,26 @@ describe('the ground of real islands, drawn at the configured levels of detail',
     const chunks = buildTerrainChunks(world.ground, world.cover, { ...options, skipBelow: -Infinity });
     expect(chunks).toHaveLength(detail.across * detail.across);
     chunks.forEach((chunk, k) => expect(chunk.stride).toBe(detail.strides[k]));
+  });
+});
+
+describe('coveredColours (M6.2b)', () => {
+  it('colours each corner of a covered mesh as the ground is coloured at its height and with its cover', () => {
+    const cover: Cover = {
+      grass: Uint8Array.from([255, 0]),
+      sand: Uint8Array.from([0, 0]),
+      rock: Uint8Array.from([0, 200]),
+      snow: Uint8Array.from([0, 30]),
+      variation: Uint8Array.from([64, 190]),
+    };
+    const mesh = { positions: Float32Array.from([0, 12, 0, 5, 140, 5]), indices: Uint32Array.from([0, 1, 0]), cover };
+    const colours = coveredColours(mesh);
+    expect(colours).toHaveLength(6);
+    for (const v of [0, 1]) {
+      const [r, g, b] = terrainColour(mesh.positions[v * 3 + 1]!, cover.grass[v]! / 255, 0, cover.rock[v]! / 255, cover.snow[v]! / 255, cover.variation[v]! / 255);
+      expect(colours[v * 3]).toBeCloseTo(toLinear(r), 6);
+      expect(colours[v * 3 + 1]).toBeCloseTo(toLinear(g), 6);
+      expect(colours[v * 3 + 2]).toBeCloseTo(toLinear(b), 6);
+    }
   });
 });

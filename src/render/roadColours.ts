@@ -17,6 +17,17 @@ const BY_MATERIAL = new Map<number, Rgb>([
   [ROAD_MATERIAL.gate, ROAD.gate],
   [ROAD_MATERIAL.gateBeam, ROAD.gateBeam],
   [ROAD_MATERIAL.lapGateBeam, ROAD.lapGateBeam],
+  [ROAD_MATERIAL.bridge, ROAD.bridge],
+  // Left out of the drawing (`createRoadMesh`); if it is ever drawn, it is plain road.
+  [ROAD_MATERIAL.deckUnder, ROAD.asphalt],
+  [ROAD_MATERIAL.plankLight, ROAD.plankLight],
+  [ROAD_MATERIAL.plankDark, ROAD.plankDark],
+  [ROAD_MATERIAL.plankGap, ROAD.plankGap],
+  [ROAD_MATERIAL.timber, ROAD.timber],
+  [ROAD_MATERIAL.steel, ROAD.steel],
+  [ROAD_MATERIAL.tunnelWall, ROAD.tunnelWall],
+  [ROAD_MATERIAL.tunnelCeiling, ROAD.tunnelCeiling],
+  [ROAD_MATERIAL.portal, ROAD.portal],
 ]);
 
 /**

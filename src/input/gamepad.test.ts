@@ -54,7 +54,15 @@ describe('padToInput', () => {
 
 describe('padMenu (M4.4)', () => {
   it('gives nothing for a pad at rest', () => {
-    expect(padMenu([0, 0, 0, 0], buttons())).toEqual({ up: false, down: false, confirm: false, back: false });
+    expect(padMenu([0, 0, 0, 0], buttons())).toEqual({ up: false, down: false, left: false, right: false, confirm: false, back: false });
+  });
+
+  it('moves left and right on the D-pad or the left stick pushed over half way, to change a setting (M6.6a)', () => {
+    expect(padMenu([0, 0, 0, 0], buttons({ 14: 1 }))).toMatchObject({ left: true, right: false });
+    expect(padMenu([0, 0, 0, 0], buttons({ 15: 1 }))).toMatchObject({ left: false, right: true });
+    expect(padMenu([-0.6, 0, 0, 0], buttons())).toMatchObject({ left: true, right: false });
+    expect(padMenu([0.6, 0, 0, 0], buttons())).toMatchObject({ left: false, right: true });
+    expect(padMenu([0.4, 0, 0, 0], buttons())).toMatchObject({ left: false, right: false });
   });
 
   it('moves up and down on the D-pad', () => {

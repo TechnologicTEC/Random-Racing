@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { config } from '../src/config';
 import { generateWorld } from '../src/gen';
-import { unpackInput } from '../src/sim/input';
+import { makeInput, packInput, unpackInput, type RawInput } from '../src/sim/input';
 import { loadRapier, type Rapier } from '../src/sim/physics/rapier';
 import { createSim } from '../src/sim/sim';
 import { createBot, lapRun } from '../src/testing/botDriver';
@@ -112,4 +112,69 @@ export async function slideAtLeast(page: Page, tier: 1 | 2 | 3, seed: number): P
 /** Lets go of the drift button for a few steps, with the throttle down: the boost's flame shows. */
 export async function letGo(page: Page, steps = 10): Promise<void> {
   await page.evaluate((count) => window.seedCircuit.drive!.run(count, { throttle: 1 }), steps);
+}
+
+/** The grounds off the road. */
+const OFF_ROAD = ['grass', 'sand', 'rock', 'snow'] as const;
+
+/**
+ * A way off the road from the start line onto one of `grounds` at speed, found in Node (M6.5a; the grounds to aim for
+ * since M6.4g): a run-up, then the stick over until a rear wheel is on one, then half a second more with the stick
+ * nearly straight. Null if none is found.
+ */
+export async function wayOffRoad(seed: number, grounds: readonly string[] = OFF_ROAD): Promise<{ inputs: number[]; ground: string } | null> {
+  rapier ??= await loadRapier();
+  const world = generateWorld(seed, config);
+  const dusty = (surface: string | null): boolean => surface !== null && grounds.includes(surface);
+  let found: { inputs: number[]; ground: string } | null = null;
+  for (const runUp of [120, 200, 300]) {
+    for (const steer of [0.6, -0.6, 1, -1]) {
+      const sim = createSim(rapier, world, config);
+      const inputs: number[] = [];
+      const take = (count: number, raw: RawInput) => {
+        for (let k = 0; k < count; k++) {
+          const input = makeInput(raw);
+          sim.step(input);
+          inputs.push(packInput(input));
+        }
+        return sim.state();
+      };
+      try {
+        take(runUp, { throttle: 1 });
+        let off = false;
+        for (let k = 0; k < 180 && !off; k++) {
+          const state = take(1, { throttle: 1, steer });
+          off = state.speed > 12 && (dusty(state.wheels[2]!.surface) || dusty(state.wheels[3]!.surface));
+        }
+        if (!off) continue;
+        const end = take(30, { throttle: 1, steer: steer * 0.15 });
+        const rear = [end.wheels[2]!.surface, end.wheels[3]!.surface];
+        if (end.speed > 10 && rear.some(dusty) && end.respawn.respawns === 0) {
+          found = { inputs, ground: rear.join(' and ') };
+          break;
+        }
+      } finally {
+        sim.free();
+      }
+    }
+    if (found) break;
+  }
+  return found;
+}
+
+/**
+ * Browser test helper (M6.5a): drives the car on the page off the road onto grass, sand, rock or snow (or only the
+ * `grounds` given) at speed, from the start line, so the dust shows: the way is found in Node (`wayOffRoad`) and
+ * replayed on the page.
+ *
+ * @returns what the rear wheels are on at the end, or null if no way off the road was found
+ */
+export async function offRoad(page: Page, seed: number, grounds: readonly string[] = OFF_ROAD): Promise<string | null> {
+  const found = await wayOffRoad(seed, grounds);
+  if (!found) return null;
+  await page.waitForFunction(() => document.body.dataset.effects !== 'loading', null, { timeout: 30_000 });
+  await page.evaluate(() => window.seedCircuit.drive!.reset());
+  // The dust is drawn from the last steps kept, so the end is replayed step by step like the rest.
+  for (let k = 0; k < found.inputs.length; k += 600) await page.evaluate((list) => window.seedCircuit.drive!.replay(list), found.inputs.slice(k, k + 600));
+  return found.ground;
 }

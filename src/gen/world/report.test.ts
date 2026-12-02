@@ -74,12 +74,65 @@ describe('fitReport', () => {
     expect(report.nearestWater.value).toBeLessThan(16);
   });
 
+  it('counts no bank where the island’s own ground is steep beside the road and the earthworks left it as it was', () => {
+    // A plateau at 10 m whose edge drops 15 m over 7 m (214%) between 23 and 30 m outside the ring; the road on the plateau.
+    const drop = (x: number, z: number): number => {
+      const r = Math.hypot(x, z);
+      return r < 123 ? 10 : r > 130 ? -5 : 10 - ((r - 123) * 15) / 7;
+    };
+    const { input, report } = reportFor(circle, 400, drop, () => 10);
+    // The fit's blend reaches the drop and reshapes its lip, steeper than the plateau was there: the road's own bank, counted.
+    expect(report.steepestBank.value).toBeGreaterThan(0.3);
+    // Earthworks that left the ground as it was beside the road make no bank, however steep the island is there.
+    const untouched = fitReport({ ...input, earthworks: input.natural }, config);
+    expect(untouched.steepestBank.value).toBe(0);
+  });
+
+  it('measures no embankment and no bank along a bridge (M6.1)', () => {
+    // The road 8 m over level ground: a tall embankment, unless the whole lap is a bridge.
+    const { input, report } = reportFor(circle, 400, () => 10, () => 18);
+    expect(report.tallestFill.value).toBeGreaterThan(7);
+    const bridged = fitReport({ ...input, bridged: new Uint8Array(circle.count).fill(1) }, config);
+    expect(bridged.tallestFill.value).toBe(0);
+    expect(bridged.steepestBank.value).toBe(0);
+  });
+
+  it('measures no cutting and no bank along a tunnel (M6.2a)', () => {
+    // The road 12 m under level ground: a deep cutting, unless the whole lap is a tunnel.
+    const { input, report } = reportFor(circle, 400, () => 22, () => 10);
+    expect(report.deepestCut.value).toBeGreaterThan(11);
+    expect(report.steepestBank.value).toBeGreaterThan(0);
+    const tunnelled = fitReport({ ...input, tunnelled: new Uint8Array(circle.count).fill(1) }, config);
+    expect(tunnelled.deepestCut.value).toBe(0);
+    expect(tunnelled.steepestBank.value).toBe(0);
+  });
+
+  it('counts no road hanging in the air along a bridge, where the ground is left as it was (M6.1b)', () => {
+    const { input } = reportFor(circle, 400, () => 10, () => 18);
+    const left = { ...input, earthworks: input.natural, ground: input.natural };
+    expect(fitReport(left, config).roadFloating).toBeGreaterThan(0);
+    expect(fitReport({ ...left, bridged: new Uint8Array(circle.count).fill(1) }, config).roadFloating).toBe(0);
+  });
+
   it('finds the water nearest the road', () => {
     // The sea starts at x = 150, so 50 m from the centre line at its nearest.
     const { report } = reportFor(circle, 400, (x) => (x > 150 ? -5 : 10), () => 10);
     expect(report.nearestWater.value).toBeGreaterThan(50 - HALF - 3);
     expect(report.nearestWater.value).toBeLessThan(50 - HALF + 3);
     expect(report.nearestWater.x).toBeGreaterThan(145);
+  });
+
+  it('does not count water under a bridge, which a crossing puts there on purpose (M6.1d-2)', () => {
+    // Water across the road on the +X side, and the sea 50 m off on the -X side.
+    const { input, report } = reportFor(circle, 400, (x) => (x > 90 ? -5 : x < -150 ? -5 : 10), () => 10);
+    expect(report.nearestWater.value).toBeLessThan(25);
+    expect(report.nearestWater.x).toBeGreaterThan(85);
+    // The +X half of the lap on a bridge: the nearest water is the sea on the other side.
+    const bridged = Uint8Array.from({ length: circle.count }, (_, i) => (circle.x[i]! > 0 ? 1 : 0));
+    const off = fitReport({ ...input, bridged }, config).nearestWater;
+    expect(off.value).toBeGreaterThan(50 - HALF - 3);
+    expect(off.value).toBeLessThan(50 - HALF + 3);
+    expect(off.x).toBeLessThan(-145);
   });
 
   it('measures the water from the true edge of a wider road', () => {

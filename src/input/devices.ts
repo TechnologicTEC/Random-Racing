@@ -18,11 +18,14 @@ export interface PadPresses {
   reset: boolean;
   up: boolean;
   down: boolean;
+  /** Left and right on a menu card: change a setting (M6.6b). */
+  left: boolean;
+  right: boolean;
   confirm: boolean;
   back: boolean;
 }
 
-const NO_PRESSES: PadPresses = { camera: false, pause: false, ghost: false, reset: false, up: false, down: false, confirm: false, back: false };
+const NO_PRESSES: PadPresses = { camera: false, pause: false, ghost: false, reset: false, up: false, down: false, left: false, right: false, confirm: false, back: false };
 
 /** The keyboard and any controller, read together. */
 export interface Devices {

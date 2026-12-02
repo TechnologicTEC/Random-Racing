@@ -2,6 +2,7 @@ import type { GenConfig } from '../../config';
 import { Grid } from '../../core/grid';
 import type { CenterLine, FitReport, FitSpot, HeightField } from '../types';
 import { sampleField, worldX, worldZ } from './heightfield';
+import { fitReach } from './fit';
 import type { NearestRoad } from './nearest';
 
 export interface ReportInput {
@@ -20,6 +21,23 @@ export interface ReportInput {
   cross: Float64Array | null;
   /** Width of the road at each sample, in metres. */
   width: Float64Array;
+  /** 1 for each sample on a bridge (M6.1): no embankment is measured there, and no bank beside it. */
+  bridged?: Uint8Array;
+  /** 1 for each sample in a tunnel (M6.2a): no cutting is measured there, and no bank beside it. */
+  tunnelled?: Uint8Array;
+}
+
+/** The steepest slope of a field between neighbouring cells, along either axis, among the cells within one of (ix, iz). */
+function steepestNear(field: HeightField, ix: number, iz: number): number {
+  const { size, cell, height } = field;
+  let steepest = 0;
+  for (let z = Math.max(0, iz - 1); z <= Math.min(size - 2, iz + 1); z++) {
+    for (let x = Math.max(0, ix - 1); x <= Math.min(size - 2, ix + 1); x++) {
+      const c = z * size + x;
+      steepest = Math.max(steepest, Math.abs(height[c + 1]! - height[c]!), Math.abs(height[c + size]! - height[c]!));
+    }
+  }
+  return steepest / cell;
 }
 
 /** The ground must be at least this far below the road surface, in metres, or it counts as showing through. */
@@ -33,12 +51,12 @@ const MAX_GAP = 0.5;
  * the ground anywhere shows through the road or falls away beneath it.
  */
 export function fitReport(input: ReportInput, cfg: GenConfig): FitReport {
-  const { natural, earthworks, ground, corridor, near, line, height, cross, width } = input;
+  const { natural, earthworks, ground, corridor, near, line, height, cross, width, bridged, tunnelled } = input;
   const { size, cell } = ground;
   const n = line.count;
   let widest = 0;
   for (let i = 0; i < n; i++) widest = Math.max(widest, width[i]!);
-  const reach = widest / 2 + cfg.road.verge + cfg.road.blendMax;
+  const reach = fitReach(widest, cfg);
 
   const spot = (): FitSpot => ({ x: line.x[0]!, z: line.z[0]!, value: 0, sample: 0 });
   const deepestCut = spot();
@@ -59,12 +77,13 @@ export function fitReport(input: ReportInput, cfg: GenConfig): FitReport {
       const surface = height[i]! + (cross ? cross[i]! * lateral : 0);
 
       const wild = sampleField(natural, x, z, surface);
-      if (wild - surface > deepestCut.value) Object.assign(deepestCut, { x, z, value: wild - surface, sample: i });
-      if (surface - wild > tallestFill.value) Object.assign(tallestFill, { x, z, value: surface - wild, sample: i });
+      if (!tunnelled?.[i] && wild - surface > deepestCut.value) Object.assign(deepestCut, { x, z, value: wild - surface, sample: i });
+      if (!bridged?.[i] && surface - wild > tallestFill.value) Object.assign(tallestFill, { x, z, value: surface - wild, sample: i });
 
       const gap = surface - sampleField(ground, x, z, surface - cfg.road.sink);
       if (gap < MIN_GAP) groundThroughRoad++;
-      if (gap > MAX_GAP) roadFloating++;
+      // On a bridge the road stands over the ground on purpose (M6.1b).
+      if (gap > MAX_GAP && !bridged?.[i]) roadFloating++;
     }
   }
 
@@ -76,14 +95,17 @@ export function fitReport(input: ReportInput, cfg: GenConfig): FitReport {
       const here = ground.height[c]!;
       // Measured from the edge of the road as it is at the nearest sample.
       const fromEdge = distance - width[near.index[c]!]! / 2;
-      if (here <= 0 && fromEdge < nearestWater.value) {
+      // Water under a bridge is there on purpose: a crossing's inlet or river (M6.1d-2).
+      if (here <= 0 && fromEdge < nearestWater.value && !bridged?.[near.index[c]!]) {
         Object.assign(nearestWater, { x: worldX(ground, ix), z: worldZ(ground, iz), value: fromEdge, sample: near.index[c]! });
       }
-      if (distance > reach || corridor[c] === 1) continue;
-      // Banks are the road's own earthworks. A cliff the coast carved later is not a bank.
+      if (distance > reach || corridor[c] === 1 || bridged?.[near.index[c]!] || tunnelled?.[near.index[c]!]) continue;
+      // Banks are the road's own earthworks. A cliff the coast carved later is not a bank, and nor is the island's
+      // own steep ground beside the road, where the fit's blend runs into it and shifts it by a cell or so: a slope
+      // counts only where it is steeper than the natural ground anywhere within a cell of it (M6.1a).
       const built = earthworks.height[c]!;
       const slope = Math.max(Math.abs(earthworks.height[c + 1]! - built), Math.abs(earthworks.height[c + size]! - built)) / cell;
-      if (slope > steepestBank.value) {
+      if (slope > steepestBank.value && slope > steepestNear(natural, ix, iz)) {
         Object.assign(steepestBank, { x: worldX(ground, ix), z: worldZ(ground, iz), value: slope, sample: near.index[c]! });
       }
     }

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { config } from '../config';
+import { config, GENERATOR_VERSION } from '../config';
 import { generateWorld } from '../gen';
 import type { WorldResult } from '../gen/types';
 import { createBot, raceRun, type RaceRun } from '../testing/botDriver';
@@ -49,7 +49,7 @@ describe('recording a run (recordRun)', () => {
     expect(record.laps).toEqual(plain.race.laps);
     expect(record.splits).toEqual(plain.race.splits);
     expect(record.total).toBe(plain.race.total);
-    expect(record).toMatchObject({ seed: SEED, generator: 0, driver: 'bot', every: EVERY, handling: hashHandling(config) });
+    expect(record).toMatchObject({ seed: SEED, generator: GENERATOR_VERSION, driver: 'bot', every: EVERY, handling: hashHandling(config) });
   });
 
   it("keeps the car's place every 6 steps from step 0, from the simulation's own state", () => {

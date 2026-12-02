@@ -315,6 +315,118 @@ export interface StyleConfig {
 }
 
 /** How the road is laid over the ground: its heights, and how it ties in with the land beside it. */
+/**
+ * Bridges (M6.1): wherever the road would stand more than `road.maxFill` above the natural ground, it runs on a
+ * bridge instead of an embankment, and the earthworks rule stops counting the fill there.
+ */
+export interface BridgeConfig {
+  /** A bridge reaches each way until the fill under it is no more than this, in metres: where its ends meet firm ground. */
+  endFill: number;
+  /** A bridge is at least this long, in metres, centred on the deep part. */
+  minLength: number;
+  /** A layout that needs a longer bridge is rejected, in metres. */
+  maxLength: number;
+  /** Two bridges closer than this, in metres of road between them, become one. */
+  mergeGap: number;
+  /** The deck's underside is this far below the road surface, in metres (M6.1b). */
+  deckDepth: number;
+  /** The top of the deck's solid box, and its strips beside the road, sit this far below the road surface, in metres, so the car's body never touches it. */
+  topGap: number;
+  /** The deck reaches this far past the outer face of the railings, in metres. */
+  deckLip: number;
+  /** Under a bridge the natural ground is kept, but cut down to at least this far below the deck's underside, in metres. */
+  underClearance: number;
+  /** Rows of pillars stand no further apart than this, nor from either end of the bridge, in metres. */
+  pillarSpacing: number;
+  /** A pillar is this wide each way, in metres. */
+  pillarWidth: number;
+  /** The two pillars of a row stand this far inside the road's edges, in metres. */
+  pillarInset: number;
+  /** How a bridge looks, by its size (M6.1c). */
+  look: BridgeLookConfig;
+}
+
+/**
+ * Tunnels (M6.2): wherever the road would lie more than `road.maxCut` below the natural ground, it runs in a tunnel
+ * instead of an open cutting, and the earthworks rule stops counting the cut there.
+ */
+export interface TunnelConfig {
+  /** A tunnel reaches each way until the cut over the road is no more than this, in metres: where its portals stand. */
+  endCut: number;
+  /** A tunnel is at least this long, in metres, centred on the deep part. */
+  minLength: number;
+  /** A layout that needs a longer tunnel is rejected, in metres. */
+  maxLength: number;
+  /** Two tunnels closer than this, in metres of open road between them, become one (never across a bridge). */
+  mergeGap: number;
+  /** A layout with a tunnel nearer the start line than this, either way, is rejected, in metres: the start gate stands in the open. */
+  startClear: number;
+  /** The ceiling stands this far above the road surface, parallel to its tilt, in metres (M6.2b). */
+  clearance: number;
+  /** The lid over a tunnel stands at least this far above its ceiling, in metres. */
+  cover: number;
+  /** A tunnel's walls are this thick, from the barriers' outer faces outwards, in metres. */
+  wall: number;
+  /** The lid's points across the road are about this far apart, in metres. */
+  lidStep: number;
+  /** Where the hill beside a tunnel is lower than the lid's least height, the lid falls this many metres a metre outwards until it meets it. */
+  lidSlope: number;
+  /** A portal's face rises no more than this over the lid's least height, in metres; behind it the lid climbs back to the hill at `lidSlope`. */
+  portalHeight: number;
+  /** No lap gate stands in a tunnel nor within this distance of either end of one, in metres. */
+  gateClear: number;
+  /** No tree or rock on a lid reaches nearer than this to the ceiling over the tunnel or its walls, in metres (M6.2c). */
+  ceilingGap: number;
+  /**
+   * Grass and trees on a lid (M6.2b-3). Grass blades stand on the ground's grid, blended between its points; a blade
+   * may stand on a lid only where that blend lies no more than `float` metres above the drawn lid nor `sink` metres
+   * below it. No tree or rock stands within `clear` metres of a point where it strays further.
+   */
+  top: { float: number; sink: number; clear: number };
+}
+
+/**
+ * A bridge's look (M6.1c, Tane 2026-11-26): short, low bridges are wooden (planks across the road, timber railings),
+ * the rest pale concrete with white steel railings. Drawing only: the car drives on the same road and meets the same railing.
+ */
+export interface BridgeLookConfig {
+  /** A bridge is wooden if it is no longer than this, in metres... */
+  woodMaxLength: number;
+  /** ...and its road stands no higher than this above the ground anywhere along it, in metres. */
+  woodMaxHeight: number;
+  /** A plank's width along the road, its gap included, in metres: as near this as fits a whole number in each piece. */
+  plank: number;
+  /** The dark gap after each plank, in metres. */
+  plankGap: number;
+  /** The railing on a wooden bridge, and on a concrete one. */
+  timber: RailingSize;
+  steel: RailingSize;
+  /** A wooden bridge's trestles, in place of the pillars (M6.1c-2). */
+  trestle: TrestleSize;
+}
+
+/**
+ * A wooden bridge's trestle (M6.1c-2): at each row of pillars, two timber posts (the colliders, in the pillars'
+ * places), a cap beam under the deck from one to the other, and two braces crossing from each post's top to the
+ * other's foot (drawn only).
+ */
+export interface TrestleSize {
+  /** A post's width each way, in metres. */
+  post: number;
+  /** The cap beam's depth under the deck, and its thickness along the road, in metres. */
+  beam: number;
+  /** A brace's thickness each way, in metres. */
+  brace: number;
+}
+
+/** The parts of a railing (M6.1c): a post at every sample and two rails, the top one at the wall's height. */
+export interface RailingSize {
+  /** A post's width each way, in metres. */
+  post: number;
+  /** A rail's height and thickness, in metres. */
+  rail: number;
+}
+
 export interface RoadConfig {
   /** Steepest climb or descent allowed, as a fraction, by the seed's relief (brief: about 8%, so 0.08; mountain seeds may climb harder). */
   maxGradient: Record<ReliefKind, number>;
@@ -350,6 +462,8 @@ export interface RoadConfig {
   /** Beyond the verge, the ground blends back to natural over at least and at most this distance, in metres (brief: 10 to 25). */
   blendMin: number;
   blendMax: number;
+  /** A cutting may blend back over up to this, in metres (M6.3b): wider than an embankment, so a deep cut in a steep hillside lies back. */
+  blendCutMax: number;
   /** The blend is made wide enough that a cutting or embankment averages about this slope, as a fraction. */
   blendSlope: number;
   /** Width of the white line along each edge of the road, in metres. */
@@ -395,10 +509,14 @@ export interface RoadConfig {
   bankFade: Range;
   /** The road tilts in and out of a bank over this length, in metres. */
   bankEase: number;
-  /** The road may sit no higher than this above the natural ground, in metres (brief: a bridge at about 6). A layout that needs more is rejected. */
+  /** The road may sit no higher than this above the natural ground, in metres (brief: a bridge at about 6). Where it needs more, it becomes a bridge (M6.1). */
   maxFill: number;
-  /** The road may sit no deeper than this below the natural ground, in metres (brief: a tunnel at about 8). A layout that needs more is rejected. */
+  /** Where the road becomes a bridge (M6.1). */
+  bridges: BridgeConfig;
+  /** The road may sit no deeper than this below the natural ground, in metres (brief: a tunnel at about 8). Where it needs more, it runs in a tunnel (M6.2). */
   maxCut: number;
+  /** Where the road runs in a tunnel (M6.2). */
+  tunnels: TunnelConfig;
 }
 
 /**
@@ -766,6 +884,14 @@ export interface CoverConfig {
   roadsideFade: number;
   /** Size of the patches of lusher and drier ground: metres per unit of noise. */
   variationScale: number;
+  /**
+   * M6.3c: the edges of the rock and the snow wander up and down the hill with a broad noise of this size
+   * (metres per unit), so rock reaches down in tongues and grass climbs between them, not along a contour: the rock's
+   * slopes shift by up to `slope`, its heights by up to `height` metres and the snow line by up to `snow` metres.
+   * The wander may always draw grass up a slope, but pushes rock only onto slopes at most `reach` gentler than
+   * `rockSlope`'s start, so gentle ground stays grass.
+   */
+  edge: { scale: number; slope: number; height: number; snow: number; reach: number };
 }
 
 /**
@@ -797,6 +923,8 @@ export interface DecorConfig {
  * ground, small rocks along the shore, and the odd boulder out on the grass.
  */
 export interface RockConfig {
+  /** A rock's middle lies this share of its size under the ground, as it is drawn and hit (`ROCK_SINK`). */
+  sink: number;
   /** Width of a square, and how far a rock lies from its middle (see `TreeConfig`). */
   spacing: number;
   jitter: number;
@@ -896,6 +1024,82 @@ export interface WorldConfig {
   sky: SkyConfig;
   decor: DecorConfig;
   clouds: CloudConfig;
+  crossings: CrossingsConfig;
+}
+
+/**
+ * Crossings over water and ravines (M6.1d, Tane 2026-11-26): about half the seeds have one place on the lap where a
+ * channel is carved across the road, so the road there becomes a bridge (`gen/world/crossing.ts`).
+ */
+export interface CrossingsConfig {
+  /** The share of seeds that look for a crossing, tuned so that about half of seeds 1 to 200 end up with one. */
+  chance: number;
+  /** The road its bridge is expected to cover stays at least this far from the start line, in metres... */
+  startClear: number;
+  /** ...and at least this far from every lap gate. */
+  gateClear: number;
+  /** The road there curves no tighter than this radius, in metres. */
+  minRadius: number;
+  /** Sites are tried every this many metres round the lap. */
+  siteStep: number;
+  /** A path stops this far short of any other stretch of road, measured from where its bank reaches that road's height, in metres. */
+  clear: number;
+  /** Metres between a path's points. */
+  step: number;
+  /** The road at the site stands at least `road.maxFill` plus this above the floor, so it is sure to become a bridge, in metres. */
+  fillMargin: number;
+  /** How steep a crossing's banks are, rise over run: water's earth and sand, and a ravine's rock. */
+  bankSlope: { water: number; ravine: number };
+  /** An inlet's and a river's shared rules. */
+  water: {
+    /** The road at the site is at most this high above the sea, in metres, with the sea beside it outside the loop. */
+    maxRoad: number;
+    /** The open sea is looked for at most this far out from the road, in metres. */
+    seaSearch: number;
+    /** A path ends where the ground stands more than this above its floor, in metres. */
+    maxBank: number;
+    /** The floor's depth under the sea, in metres. */
+    bed: Range;
+  };
+  /** An inlet: in this far past the road's edge to a rounded cove, this wide, in metres. */
+  inlet: { length: Range; width: Range };
+  /**
+   * A river: in this far past the road's edge, this wide at the road, narrowing to `narrow` of that at its source;
+   * it winds by up to `wind` radians either way, a bend every `wavelength` metres.
+   */
+  river: { length: Range; width: Range; narrow: number; wind: number; wavelength: Range };
+  /**
+   * A ravine: this far each way past the road's edge (at least `least` where other road or the ground stops it), this
+   * wide at the road, its floor `depth` under the road but at least `floorAbove` above the sea, rising to the ground
+   * over the last `endRise` of each arm while it narrows to `narrow` of its width over the last `narrowFrom` (Tane,
+   * 2026-11-26: no rectangle cut out of the ground). It winds by up to `wind` radians either way, a bend every
+   * `wavelength` metres (Tane: twists and turns like a snake). The road is at least `minRoad` above the sea. A path
+   * ends where the ground stands more than `maxBank` above its floor.
+   */
+  ravine: {
+    minRoad: number;
+    length: Range;
+    least: number;
+    width: Range;
+    depth: Range;
+    floorAbove: number;
+    endRise: number;
+    narrow: number;
+    narrowFrom: number;
+    wind: number;
+    wavelength: Range;
+    maxBank: number;
+    /**
+     * Its walls stand out in ledges and outcrops up to `wall` metres, and its floor rises and falls by up to `floor`,
+     * from noise `scale` metres across (Tane: rocks and other things sticking out). A hill river's gorge too.
+     */
+    rough: { wall: number; floor: number; scale: number };
+  };
+  /**
+   * A river high in the hills: a ravine (its sizes) holding still water `depth` above its floor, at least `rimClear`
+   * under the ground all round. The road is at least `minRoad` above the sea and the floor `floorAbove` it.
+   */
+  hillRiver: { minRoad: number; floorAbove: number; depth: Range; rimClear: number };
 }
 
 /** The seed's time of day. */
@@ -912,6 +1116,11 @@ export interface RenderConfig {
   skipSeaBedBelow: number;
   /** How coarsely ground away from the road is drawn. */
   detail: GroundDetailConfig;
+  /**
+   * M6.3d: a square of the ground steeper than this (a fraction) is drawn split along whichever diagonal follows its
+   * slope's edge, so cliff and bank tops are lines, not teeth. Gentler squares keep the split the car's ground has.
+   */
+  groundSplitSteep: number;
   /** Camera field of view, top to bottom, in degrees. */
   fieldOfView: number;
   /** Distance at which haze starts, and at which it hides everything, in metres. */
@@ -942,6 +1151,21 @@ export interface RenderConfig {
   clouds: CloudViewConfig;
   grass: GrassConfig;
   shadows: ShadowConfig;
+  tunnels: TunnelLightConfig;
+}
+
+/**
+ * The light inside a tunnel (M6.2c), drawing only: the colours of what lies inside (the road, its kerbs and barriers,
+ * the walls, the ceiling, the ground by the road) and of the car while it is inside are multiplied by a share of the
+ * light, which fades in from all of it at each portal. The lid's shadow already keeps the sun off inside.
+ */
+export interface TunnelLightConfig {
+  /** The share left deep inside, 0 to 1. */
+  light: number;
+  /** It fades in over this many metres from each portal. */
+  fade: number;
+  /** The hidden ground is dimmed to this far beyond the walls' inner faces, and never nearer than this to the lid's edge, in metres. */
+  spread: number;
 }
 
 /**
@@ -1092,6 +1316,11 @@ export interface GrassConfig {
     /** Share of a flowering blade, from its tip down, that is the flower s colour, and how many times wider than a blade the flower is. */
     tip: number;
     widen: number;
+    /**
+     * M6.3g: near the camera a flower is smaller, so a meadow seen from the car is not covered in large dabs: within
+     * the first distance it takes `tip` of the blade and is `widen` times a blade wide, growing to the usual by the second, in metres.
+     */
+    near: { distance: Range; tip: number; widen: number };
   };
   sway: SwayConfig;
   /** A blade s foot is sunk this far into the ground. */
@@ -1138,18 +1367,23 @@ export interface KartViewConfig {
   /** How far the front wheels are drawn turned with the stick right over. Drawn only: the steering itself is `car.steer`. */
   steerAngle: number;
   /**
-   * The sparks sprayed back, out and up from both rear wheels while sliding from the first tier (6h-5, sprites and
-   * bloom): for the three tiers, `perStep` new ones a wheel each step, flying at most `reach` metres, fanned out by
-   * `spread` (how far sideways, as a share). Each lives `life` seconds, a streak `length` long and `width` wide (both
-   * halves) stretched along its flight, with a bright head `head` across (half), white-hot as it leaves the tyre and
-   * cooling into the tier's colour. The glowing effects are drawn `glow` times brighter than the screen can show, so
-   * the bloom has something to spread (`render.bloom`).
+   * The sparks thrown back, out and up from both rear wheels while sliding from the first tier (6h-5, sprites and
+   * bloom; arcs, M6.5b): for the three tiers, `perStep` new ones a wheel each step, launched at up to `speed` metres a
+   * second (from 0.7 of it), fanned out by `spread` (how far sideways, as a share), and falling at `gravity` metres a
+   * second each second, so each flies an arc; one that falls back to the road is gone. Each starts from its own place
+   * on the tyre's patch on the road, up to `patch` metres out from its middle and before or behind it (half sizes). They leave the tyre at the car's
+   * own speed, so they are worked out in the car's own directions. Each lives `life` seconds, a streak `length` long
+   * and `width` wide (both halves) along the way it flies, with a bright head `head` across (half), white-hot as it
+   * leaves the tyre and cooling into the tier's colour. The glowing effects are drawn `glow` times brighter than the
+   * screen can show, so the bloom has something to spread (`render.bloom`).
    */
   sparks: {
     perStep: readonly [number, number, number];
     life: number;
-    reach: readonly [number, number, number];
+    speed: readonly [number, number, number];
     spread: readonly [number, number, number];
+    gravity: number;
+    patch: readonly [number, number];
     length: number;
     width: number;
     head: number;
@@ -1158,18 +1392,49 @@ export interface KartViewConfig {
   /** On letting go of a slide with a tier: a ring of `count` stars in the tier's colour, `size` across (half), spreading out to `reach` metres and fading over `life` seconds. */
   burst: { life: number; count: number; reach: number; size: number };
   /**
-   * Tyre smoke while sliding: a puff from each rear wheel every `every` steps, living `life` seconds, growing from
-   * `size[0]` to `size[1]` (half sizes) and rising `rise` metres as it fades from `alpha`. A puff is left behind at
-   * `drag` of the car's speed, so the smoke trails a few metres, not the whole way back to the camera.
+   * Tyre smoke (M6.5b): a puff from each rear wheel on the road or a kerb every `every` steps of a slide, left where it
+   * was made (moving on at `carry` of the car's speed then), living `life` seconds, growing from `size[0]` to `size[1]`
+   * (half sizes), rising `rise` metres and drifting out to the wheel's side by up to `spread` metres; it fades in to
+   * `alpha` over the first `fadeIn` of its life, then out.
    */
-  smoke: { every: number; life: number; size: readonly [number, number]; rise: number; alpha: number; drag: number };
+  smoke: { every: number; life: number; size: readonly [number, number]; rise: number; spread: number; alpha: number; fadeIn: number; carry: number };
   /**
-   * The boost flame: two jets pointing back from the engine, `spread` metres either side of its middle, in the boost's
-   * tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by `flicker` of the length
-   * either way, step by step; a pale core `core` of the width inside each, and a flare `flare` across (half) where
-   * each leaves the exhaust. Never longer than the car.
+   * Dust off the road (M6.5a): a puff from each rear wheel on grass, sand, rock or snow every `every` steps, left where
+   * it was kicked up (moving on at `carry` of the car's speed then), living `life` seconds, growing from `size[0]` to
+   * `size[1]` (half sizes), rising `rise` metres and drifting out to the wheel's side by up to `spread` metres; it
+   * fades in to `alpha` over the first `fadeIn` of its life, so no solid puff sits at the wheel, then out. None below `least` m/s, thickening to `full` m/s; `slide` times thicker in a slide; each ground
+   * by its own share (`surfaces`).
    */
-  flame: { lengths: readonly [number, number, number]; width: number; core: number; flicker: number; spread: number; flare: number };
+  dust: {
+    every: number;
+    life: number;
+    size: readonly [number, number];
+    rise: number;
+    spread: number;
+    alpha: number;
+    fadeIn: number;
+    carry: number;
+    least: number;
+    full: number;
+    slide: number;
+    surfaces: { grass: number; sand: number; rock: number; snow: number };
+  };
+  /**
+   * The boost flame: two level jets pointing back from the engine, `spread` metres either side of its middle, splayed
+   * out to their own sides by `splay` radians (M6.5c: straight back, the chase camera saw each end on, as a dot; lifted
+   * too until check-in 2, when Tane wanted them straight back), in the boost's tier colour, `lengths` long for the three tiers and `width` wide (half), flickering by
+   * `flicker` of the length either way, step by step; a pale core `core` of the width inside each, and a flare
+   * `flare` across (half, by tier) where each leaves the exhaust. Never longer than the car.
+   */
+  flame: {
+    lengths: readonly [number, number, number];
+    width: number;
+    core: number;
+    flicker: number;
+    spread: number;
+    splay: number;
+    flare: readonly [number, number, number];
+  };
   /** In a slide the body leans out of the corner by up to `lean` radians, and the front wheels are drawn turned `counterSteer` radians against it; the hop squashes the body by up to `squash` of its height as it lands. All drawn only. */
   lean: number;
   counterSteer: number;
@@ -1177,9 +1442,10 @@ export interface KartViewConfig {
   /**
    * Thin pale streaks near the picture's edges while a boost runs: `count` of them, each living `life` seconds as it
    * runs outwards, `length` long (a share of the half picture, least and most), never inside `inner` of the way from
-   * the middle to the edge, at most `alpha` opaque.
+   * the middle to the edge, at most `alpha` opaque. Each is a thin wedge (M6.5d: a line was one pixel wide on any
+   * screen), `width[0]` across at its inner end and `width[1]` at its outer, in pixels of a 720-pixel-high picture.
    */
-  speedLines: { count: number; life: number; length: readonly [number, number]; inner: number; alpha: number };
+  speedLines: { count: number; life: number; length: readonly [number, number]; inner: number; alpha: number; width: readonly [number, number] };
 }
 
 /**
@@ -1204,6 +1470,8 @@ export interface CloudViewConfig {
   edgeFade: number;
   /** Share of the sky's light the clouds give off themselves, so their shaded sides and undersides are not dark. */
   glow: number;
+  /** With a low sun that light turns this far towards a pale pink-white at the strongest glow (M6.3f), 0 to 1. */
+  sunsetWarm: number;
   /** A puff nearer the camera than the first distance is not drawn, and from the second it is full size, in metres: the circling camera flies at the height of the clouds. */
   thin: Range;
 }
@@ -1242,6 +1510,8 @@ export interface WaterConfig {
   resolve: Range;
   /** The water turns from its shallow colour to its deep one over this depth. */
   shallowDepth: number;
+  /** A hill river's still water (M6.1d-3) moves with this share of the sea's waves. */
+  stillWaves: number;
   /** Bands of foam run along the shore in water shallower than this, and solid foam lies at the very edge. */
   foamDepth: number;
   edgeFoam: number;
@@ -1271,6 +1541,12 @@ export interface WaterConfig {
    */
   glintSpread: number;
   glintDim: number;
+  /**
+   * M6.3e: seen from high up, the glints spread less and are fainter, so the sun's glare is a soft sparkle rather than
+   * a wide pale patch striped by the long waves: from `from` metres above the water to `to` the spread falls to
+   * `spread` of itself and the strength to `strength`. From the road (a few metres up) nothing changes.
+   */
+  glintHigh: { from: number; to: number; spread: number; strength: number };
   /** Seconds on the wave clock at which the waves stand for a still picture. */
   stillTime: number;
 }
@@ -1375,6 +1651,11 @@ export interface CameraConfig {
    * road's line and tipped up `tilt` radians; it tips up further if it would be within `clearance` metres of the ground.
    */
   climb: { window: number; distance: number; side: number; tilt: number; clearance: number };
+  /**
+   * The close view of a tunnel (`&look=tunnel`, M6.2c): on the road `back` metres before the lap's longest tunnel's
+   * first portal, `lift` over it, looking at a point `ahead` metres inside, `rise` over the road.
+   */
+  tunnel: { back: number; lift: number; ahead: number; rise: number };
   /** The camera that flies the lap. */
   fly: FlyConfig;
   /** The camera behind the car while driving. */
@@ -1771,6 +2052,77 @@ export interface GhostConfig {
   opacity: number;
 }
 
+/**
+ * The sounds, made in code from the car's state (M6.4; `src/audio/sound.ts` works out what each does, frame by frame).
+ * Gains are shares of full volume (0 to 1) before the player's volume; pitches and filters in hertz. Starting values:
+ * Tane judges them by ear.
+ */
+export interface SoundConfig {
+  /** The volume of everything, before the player's own (M6.6): what M mutes. */
+  master: number;
+  /** The effects' volume within it (M6.4h; the screech, the whoosh, the ground, the thud and the cues). */
+  effects: number;
+  /** The music's volume within it (M6.4h; `musicFor`, the results loop), and the share of it played while paused. */
+  music: number;
+  pausedMusic: number;
+  /**
+   * The share of the music's volume played under the countdown's file (M6.4i, Tane: "hard to hear because the music is
+   * playing overtop"): through the countdown and `countdownTail` seconds after "go", as the file rings on.
+   */
+  countdownMusic: number;
+  countdownTail: number;
+  /**
+   * The tyres' screech in a slide: filtered noise, silent below `least` m/s and full from `full`; its gain and its
+   * filter for a slide before its first tier and at tiers 1, 2 and 3.
+   */
+  screech: { least: number; full: number; tiers: [number, number, number, number]; filter: [number, number, number, number] };
+  /**
+   * A boost's whoosh: noise through a filter rising from `from` to `to` over `length` seconds, swelling in over
+   * `attack` seconds, at the gain for its tier (1, 2, 3).
+   */
+  boost: { length: number; from: number; to: number; attack: number; tiers: [number, number, number] };
+  /**
+   * The thud of a hit: at `gain` for a hit at `full` m/s or more, less for a slower one, none below `least`; a touch
+   * within `again` seconds of the last is the same hit, so scraping along a wall thuds once. It is a low tone falling
+   * from `pitch` to `drop` hertz and dying away over `length` seconds (M6.4b).
+   */
+  thud: { gain: number; full: number; least: number; again: number; pitch: number; drop: number; length: number };
+  /**
+   * The ground under the wheels (M6.4c, Tane at check-in 2; rock and snow only since M6.4f): each at `gain` with every
+   * wheel on it, by the share of the wheels on it, from nothing at `least` m/s to full at `full`. Snow is noise through a
+   * band at `filter` hertz (`q` wide), crunching a knock every `every` metres. Rock is the gravel recording (M6.4g,
+   * `public/sounds/gravel.mp3`), looped and played at `rate[0]` of its speed at `least` rising to `rate[1]` at `full`.
+   * The road, grass, sand, kerbs and wooden decks are silent (Tane, M6.4f).
+   */
+  ground: {
+    least: number;
+    full: number;
+    rock: { gain: number; rate: readonly [number, number] };
+    snow: GroundTone & { every: number };
+  };
+  /** The recorded sounds played as cues (M6.4g, `public/sounds/`): their gains. */
+  files: { countdown: number; finish: number };
+  /**
+   * The race's cue made in code (M6.4d, Tane at check-in 2): a few notes, `[pitch in hertz, start and length in seconds
+   * from the cue's start, gain]`, on a `wave`: `lap` when a lap is done. The countdown and the finish are recorded files
+   * (M6.4g); no menu sounds (Tane, M6.4f).
+   */
+  cues: Record<'lap', CueTone>;
+}
+
+/** One cue's sound (`SoundConfig.cues`). */
+export interface CueTone {
+  wave: 'sine' | 'triangle' | 'square';
+  notes: readonly (readonly [number, number, number, number])[];
+}
+
+/** One ground's sound (`SoundConfig.ground`): its gain with every wheel on it, and its band's middle and width. */
+export interface GroundTone {
+  gain: number;
+  filter: number;
+  q: number;
+}
+
 export interface GameConfig {
   track: TrackConfig;
   road: RoadConfig;
@@ -1781,6 +2133,18 @@ export interface GameConfig {
   ghost: GhostConfig;
   render: RenderConfig;
   camera: CameraConfig;
+  sound: SoundConfig;
+  settings: SettingsConfig;
+}
+
+/** The player's settings (M6.6, `app/settings.ts`): drawing and sound only, never the simulation or the generator. */
+export interface SettingsConfig {
+  /** A volume moves by this many percent a step on the settings card. */
+  volumeStep: number;
+  /** The times of day a player may pick, in hours (Tane, M6.6c: four that look clearly different), besides each seed's own. */
+  periods: { dawn: number; morning: number; midday: number; sunset: number };
+  /** The chase camera's distance behind the car and height above it, as a share of `camera.chase`'s, at each setting. */
+  camera: { near: number; middle: number; far: number };
 }
 
 /** The parts of the config that generation needs. */
@@ -1934,6 +2298,7 @@ export const config: GameConfig = {
     sink: 0.25,
     blendMin: 10,
     blendMax: 25,
+    blendCutMax: 45,
     blendSlope: 0.4,
     edgeLine: 0.35,
     centreLine: 0.25,
@@ -1978,7 +2343,52 @@ export const config: GameConfig = {
     bankFade: [180, 400],
     bankEase: 30,
     maxFill: 6,
+    // M6.1: starting values, measured over seeds 1 to 200 in STATE.md.
+    bridges: {
+      endFill: 3,
+      minLength: 40,
+      maxLength: 250,
+      mergeGap: 40,
+      // M6.1b: the deck, the ground kept under it, and its pillars.
+      deckDepth: 1.2,
+      topGap: 0.05,
+      deckLip: 0.2,
+      underClearance: 0.5,
+      pillarSpacing: 25,
+      pillarWidth: 1.6,
+      pillarInset: 3,
+      // M6.1c: starting values (Tane chose the look by size, 2026-11-26, and planks of about 1 m on seeing 0.5 m ones).
+      look: {
+        woodMaxLength: 100,
+        woodMaxHeight: 12,
+        plank: 1,
+        plankGap: 0.06,
+        timber: { post: 0.2, rail: 0.14 },
+        steel: { post: 0.1, rail: 0.08 },
+        trestle: { post: 0.5, beam: 0.4, brace: 0.25 },
+      },
+    },
     maxCut: 8,
+    // M6.2a: starting values, measured over seeds 1 to 200 in STATE.md.
+    tunnels: {
+      endCut: 6,
+      minLength: 40,
+      maxLength: 250,
+      mergeGap: 40,
+      startClear: 50,
+      // M6.2b: starting values. A 24 m wide box 6.5 m tall: the chase camera rides 2.4 m up.
+      clearance: 6.5,
+      cover: 1.5,
+      wall: 0.6,
+      lidStep: 3,
+      lidSlope: 1,
+      portalHeight: 3,
+      gateClear: 30,
+      // M6.2c: seeds 11 and 130 had rocks on their lids poking down through the ceiling.
+      ceilingGap: 0.2,
+      // M6.2b-3: starting values.
+      top: { float: 0.15, sink: 1, clear: 5 },
+    },
   },
   world: {
     character: {
@@ -2088,10 +2498,11 @@ export const config: GameConfig = {
     cover: {
       sandTop: [1.0, 2.6],
       rockHeight: [130, 160],
-      rockSlope: [0.55, 0.85],
+      rockSlope: [0.5, 1.0],
       snowHeight: [180, 200],
       roadsideFade: 3,
       variationScale: 55,
+      edge: { scale: 70, slope: 0.5, height: 40, snow: 20, reach: 0.15 },
     },
     sky: { hours: [7, 19.5] },
     decor: {
@@ -2116,6 +2527,7 @@ export const config: GameConfig = {
         max: 22000,
       },
       rocks: {
+        sink: ROCK_SINK,
         spacing: 12,
         jitter: 0.35,
         minRock: 0.35,
@@ -2142,6 +2554,38 @@ export const config: GameConfig = {
       flatten: 0.6,
       reach: { along: 75, across: 34, up: 26 },
       scale: [0.7, 1.6],
+    },
+    // M6.1d (Tane, 2026-11-26): starting values. 121 of seeds 1 to 200 have a site that fits; at 0.83, 103 get a crossing (STATE.md).
+    crossings: {
+      chance: 0.83,
+      startClear: 150,
+      gateClear: 60,
+      minRadius: 200,
+      siteStep: 10,
+      clear: 25,
+      step: 3,
+      fillMargin: 1,
+      bankSlope: { water: 0.4, ravine: 1.5 },
+      water: { maxRoad: 14, seaSearch: 200, maxBank: 16, bed: [1.5, 2.5] },
+      inlet: { length: [40, 120], width: [30, 80] },
+      river: { length: [150, 350], width: [20, 40], narrow: 0.4, wind: 0.5, wavelength: [120, 220] },
+      // Tane on M6.1d-2's pictures: longer, narrowing at the ends, winding, rough (was 60 to 200 m each way, straight).
+      ravine: {
+        minRoad: 12,
+        length: [150, 320],
+        least: 60,
+        width: [16, 40],
+        depth: [10, 30],
+        floorAbove: 2,
+        endRise: 0.4,
+        narrow: 0.3,
+        narrowFrom: 0.5,
+        wind: 0.6,
+        wavelength: [70, 140],
+        maxBank: 45,
+        rough: { wall: 3, floor: 0.6, scale: 14 },
+      },
+      hillRiver: { minRoad: 25, floorAbove: 10, depth: [1.5, 3], rimClear: 3 },
     },
   },
   sim: {
@@ -2237,6 +2681,7 @@ export const config: GameConfig = {
   render: {
     chunkCells: 64,
     skipSeaBedBelow: -15,
+    groundSplitSteep: 0.7,
     detail: {
       levels: [
         { distance: 250, stride: 2 },
@@ -2264,9 +2709,9 @@ export const config: GameConfig = {
       sunRamp: [0, 0.5],
       skyStrength: 1.5,
       lowSky: 0.75,
-      dayBlend: [-0.12, 0.3],
+      dayBlend: [-0.2, 0.2],
       sunsetIn: [-0.28, -0.02],
-      sunsetOut: [0.06, 0.42],
+      sunsetOut: [0.1, 0.55],
       glow: 0.9,
       sunColourBlend: [0.05, 0.6],
       discBlend: [0, 0.3],
@@ -2305,6 +2750,7 @@ export const config: GameConfig = {
       bend: 0.5,
       resolve: [0.07, 0.3],
       shallowDepth: 7,
+      stillWaves: 0.15,
       foamDepth: 1.6,
       edgeFoam: 0.35,
       foamBands: 5,
@@ -2319,6 +2765,7 @@ export const config: GameConfig = {
       glintStrength: 0.75,
       glintSpread: 1.5,
       glintDim: 0.65,
+      glintHigh: { from: 60, to: 250, spread: 1, strength: 0.3 },
       stillTime: 0,
     },
     decor: { groupSize: 450, detailDistance: 350, treeSink: 0.35, rockSink: ROCK_SINK, shade: [0.8, 1.12] },
@@ -2326,17 +2773,36 @@ export const config: GameConfig = {
       wheelRadius: 0.28,
       wheelWidth: 0.24,
       steerAngle: 0.35,
-      // 6h-5 (Tane: sprites and bloom): a trickle of 15 a wheel at the first tier, a spray of 45 at the third. Twice as
-      // bright as the screen shows for the bloom: at 3 the many sparks where they are born summed to a white glow.
-      sparks: { perStep: [1, 2, 3], life: 0.25, reach: [0.6, 0.85, 1.1], spread: [0.35, 0.6, 0.9], length: 0.14, width: 0.03, head: 0.05, glow: 2 },
+      // 6h-5 (Tane: sprites and bloom): a trickle at the first tier, a spray at the third. Twice as bright as the screen
+      // shows for the bloom: at 3 the many sparks where they are born summed to a white glow. M6.5b: starting values
+      // for arcs that read from the chase camera, for Tane on pictures.
+      sparks: { perStep: [1, 2, 3], life: 0.4, speed: [3, 4, 5], spread: [0.35, 0.6, 0.9], gravity: 12, patch: [0.1, 0.15], length: 0.16, width: 0.022, head: 0.062, glow: 2 },
       burst: { life: 0.2, count: 14, reach: 1.8, size: 0.22 },
-      smoke: { every: 2, life: 0.5, size: [0.2, 0.7], rise: 0.5, alpha: 0.35, drag: 0.15 },
-      flame: { lengths: [0.6, 0.9, 1.2], width: 0.12, core: 0.5, flicker: 1 / 6, spread: 0.2, flare: 0.12 },
+      // M6.5b: starting values, for Tane on pictures.
+      smoke: { every: 2, life: 1, size: [0.35, 1.2], rise: 0.9, spread: 0.8, alpha: 0.55, fadeIn: 0.05, carry: 0.45 },
+      // M6.5a: starting values, for Tane on pictures.
+      dust: {
+        every: 2,
+        life: 0.8,
+        size: [0.3, 1.3],
+        rise: 0.8,
+        spread: 0.8,
+        alpha: 0.75,
+        fadeIn: 0.15,
+        carry: 0.4,
+        least: 4,
+        full: 20,
+        slide: 1.3,
+        surfaces: { grass: 0.7, sand: 1, rock: 0.5, snow: 1 },
+      },
+      // M6.5c: starting values, for Tane at check-in 2. About 26 degrees out and 17 up.
+      flame: { lengths: [0.7, 1, 1.3], width: 0.2, core: 0.5, flicker: 1 / 6, spread: 0.2, splay: 0.45, flare: [0.16, 0.2, 0.24] },
       // About 4 degrees of lean, 14 of counter-steer, 6% of squash.
       lean: 0.07,
       counterSteer: 0.25,
       squash: 0.06,
-      speedLines: { count: 14, life: 0.25, length: [0.08, 0.2], inner: 0.6, alpha: 0.35 },
+      // M6.5d: starting values, for Tane at check-in 2.
+      speedLines: { count: 18, life: 0.25, length: [0.12, 0.3], inner: 0.6, alpha: 0.5, width: [0.6, 3] },
     },
     bloom: { enabled: true, strength: 0.7, radius: 0.5, scale: 0.5 },
     // Short, so the car is seen going under and seen back on the road (step 8c, the plan's "a short fade").
@@ -2345,7 +2811,7 @@ export const config: GameConfig = {
     cancelShown: 2,
     // Tane, M4.0: the lights turn green on "go" and the card fades out a second later.
     race: { goShown: 1, goFade: 0.25 },
-    clouds: { speed: 10, edgeFade: 400, glow: 0.7, thin: [120, 360] },
+    clouds: { speed: 10, edgeFade: 400, glow: 0.7, sunsetWarm: 0.8, thin: [120, 360] },
     grass: {
       tiers: [
         { half: 20, blades: 24000, width: 0.12, triangles: 3 },
@@ -2358,7 +2824,7 @@ export const config: GameConfig = {
       meadow: [0.5, 0.95],
       meadowBlend: [0.4, 0.65],
       mown: { height: 0.16, width: 9, ease: 6 },
-      flowers: { share: 0.08, patches: 0.25, scale: 45, cell: 9, soft: 0.08, minLength: 0.45, tip: 0.35, widen: 3 },
+      flowers: { share: 0.08, patches: 0.25, scale: 45, cell: 9, soft: 0.08, minLength: 0.45, tip: 0.35, widen: 3, near: { distance: [6, 30], tip: 0.2, widen: 1.6 } },
       sway: { gust: 0.4, flutter: 0.16, gustLength: 180, gustSpeed: 20, flutterSpeed: 2.1 },
       sink: 0.05,
       dry: 0.3,
@@ -2373,6 +2839,8 @@ export const config: GameConfig = {
       land: { edge: 6, bias: 0.3, lowest: 0.05 },
       clouds: { size: 512, strength: 0.55, solid: 0.5 },
     },
+    // M6.2c: starting values, judged from pictures.
+    tunnels: { light: 0.45, fade: 25, spread: 4.5 },
   },
   camera: {
     orbit: {
@@ -2390,6 +2858,7 @@ export const config: GameConfig = {
     },
     spot: { angle: 0.6, tilt: 0.42, distance: 90 },
     car: { distance: 7, tilt: 0.3, side: 0.7 },
+    tunnel: { back: 30, lift: 3.5, ahead: 20, rise: 2 },
     summit: { back: 70, lift: 15, spread: 0.6, ahead: 300, clearance: 4 },
     climb: { window: 40, distance: 80, side: 0.3, tilt: 0.12, clearance: 4 },
     fly: { speed: 28, speedRange: [8, 70], height: 4, lookAhead: 30, lookHeight: 1, smoothing: 16, clearance: 2.5 },
@@ -2409,5 +2878,40 @@ export const config: GameConfig = {
       boostIn: 0.25,
       boostOut: 0.5,
     },
+  },
+  // M6.4a: starting values, for Tane's ear at check-in 2.
+  sound: {
+    // Everything at full, the effects at half (as M6.4b's master was), the music well under them (M6.4h; 0.35 until
+    // M6.4i, Tane: "too loud compared to the drifting and boost sounds").
+    master: 1,
+    effects: 0.5,
+    music: 0.2,
+    pausedMusic: 0.4,
+    // A quarter under the countdown, until its file (4.25 s, "go" at about 3) has played out (M6.4i).
+    countdownMusic: 0.25,
+    countdownTail: 1.3,
+    // Softer than at M6.4b (Tane at check-in 2: "too much").
+    screech: { least: 8, full: 30, tiers: [0.1, 0.15, 0.2, 0.25], filter: [900, 1150, 1400, 1700] },
+    boost: { length: 0.7, from: 250, to: 2600, attack: 0.1, tiers: [0.3, 0.4, 0.5] },
+    // The same half second as a new hit in the car's own sums (`car.bump.again`).
+    thud: { gain: 0.9, full: 25, least: 3, again: 0.5, pitch: 75, drop: 35, length: 0.25 },
+    ground: {
+      least: 3,
+      full: 25,
+      // The gravel recording a little slower than recorded at a crawl, faster at full speed.
+      rock: { gain: 0.6, rate: [0.8, 1.3] },
+      snow: { gain: 0.1, filter: 800, q: 0.8, every: 0.4 },
+    },
+    files: { countdown: 0.6, finish: 0.6 },
+    cues: {
+      lap: { wave: 'triangle', notes: [[880, 0, 0.12, 0.2], [1320, 0.1, 0.25, 0.2]] },
+    },
+  },
+  // M6.6a: starting values (Tane, 2026-12-01: Near, Middle and Far, Middle today's camera; volumes in steps of 10%).
+  // M6.6c: four times of day rather than half-hour steps (Tane: "especially mid day looks the same").
+  settings: {
+    volumeStep: 10,
+    periods: { dawn: 7, morning: 9, midday: 13, sunset: 19.25 },
+    camera: { near: 0.8, middle: 1, far: 1.3 },
   },
 };

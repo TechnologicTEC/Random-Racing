@@ -24,6 +24,7 @@
  * inputs that can be packed (`packInput`) and replayed anywhere (step 9c).
  */
 import type { CarConfig, GameConfig, PhysicsConfig } from '../../config';
+import { length2 } from '../../core/dmath';
 import type { CenterLine, CornerSection, Section, WorldResult } from '../../gen/types';
 import { makeInput, packInput, type RawInput } from '../input';
 import type { Rapier } from '../physics/rapier';
@@ -189,7 +190,7 @@ export function createBot(world: WorldResult, cfg: BotConfig, chosen: Partial<Bo
 
   return (state) => {
     const progress = state.progress!;
-    const speed = Math.hypot(state.velocity.x, state.velocity.z);
+    const speed = length2(state.velocity.x, state.velocity.z);
     const sliding = state.drift.phase === 'slide';
     const corner = corners.length > 0 ? slidingThrough(progress.along, progress.near) : null;
     if (corner !== current) [current, gaveUp] = [corner, false];

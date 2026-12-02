@@ -1,7 +1,7 @@
 import type { KartViewConfig } from '../config';
 import type { DriftView } from '../sim/car/car';
 import type { Vec3 } from '../sim/quat';
-import { FLAME, SMOKE, SPARK, SPARK_HOT, toLinear, type Rgb } from './palette';
+import { FLAME, SPARK, SPARK_HOT, toLinear, type Rgb } from './palette';
 
 /**
  * The drift's effects as plain numbers (docs/VISUAL_BAR.md, "The car, sparks
@@ -37,14 +37,13 @@ export interface EffectInput {
   step: number;
   /** Where the two rear wheels meet the road, left then right. */
   rear: readonly [Vec3, Vec3];
-  /** The car's speed in its own directions, in metres per second (forwards is -z). */
-  motion: Vec3;
+  /** The world's way down in the car's own directions, one long: the sparks fall that way (M6.5b). */
+  down: Vec3;
 }
 
 /** Where the boost flame leaves the engine block (`kartBody`): its middle, in the car's own directions. */
 export const EXHAUST: Vec3 = { x: 0, y: -0.16, z: 1.1 };
 const NONE: Vec3 = { x: 0, y: 0, z: 0 };
-const BACK: Vec3 = { x: 0, y: 0, z: 1 };
 
 /** A whole number made from a few, spread so that neighbours give unrelated answers. */
 function mix(a: number, b: number, c: number): number {
@@ -58,22 +57,22 @@ function mix(a: number, b: number, c: number): number {
 }
 
 /** A share from 0 up to 1 for a birth step, a number and one of its choices. */
-const share = (step: number, id: number, choice: number): number => mix(step, id, choice) / 4294967296;
+export const share = (step: number, id: number, choice: number): number => mix(step, id, choice) / 4294967296;
 const linear = (rgb: readonly number[]): Rgb => [toLinear(rgb[0]!), toLinear(rgb[1]!), toLinear(rgb[2]!)];
 /** `a` to `b` by `t`, times `bright`. */
 const blend = (a: Rgb, b: Rgb, t: number, bright: number): Rgb => [(a[0] + (b[0] - a[0]) * t) * bright, (a[1] + (b[1] - a[1]) * t) * bright, (a[2] + (b[2] - a[2]) * t) * bright];
 
 /**
- * Every sprite of the drift's effects at one step: tyre smoke from the start
- * of a slide, sparks from the first tier, and while a boost runs its flame and,
- * just after letting go, a burst of stars.
+ * Every sprite of the drift's effects drawn with the car at one step: sparks
+ * from the first tier of a slide, and while a boost runs its flame and, just
+ * after letting go, a burst of stars. The tyre smoke is left in the world
+ * behind the car (`smokeSprites`, M6.5b).
  *
  * @param boosts how long the boost of each tier lasts, in seconds (`car.drift.boosts`): the burst is timed from the release
  */
 export function driftSprites(input: EffectInput, look: KartViewConfig, boosts: readonly [number, number, number], stepsPerSecond: number): Sprite[] {
   const out: Sprite[] = [];
   const { drift } = input;
-  if (drift.phase === 'slide') smoke(input, look, stepsPerSecond, out);
   if (drift.phase === 'slide' && drift.tier !== 0) sparks(input, drift.tier, look, stepsPerSecond, out);
   const tier = drift.boostTier;
   if (drift.boostLeft > 0 && tier !== 0) {
@@ -83,34 +82,68 @@ export function driftSprites(input: EffectInput, look: KartViewConfig, boosts: r
   return out;
 }
 
-/** Sparks from both rear wheels: oldest first, each a streak along its flight with a bright head. */
-function sparks({ step, rear }: EffectInput, tier: 1 | 2 | 3, look: KartViewConfig, stepsPerSecond: number, out: Sprite[]): void {
-  const { life, length, width, head, glow } = look.sparks;
+/** Where a spark is and the way it flies, from its wheel, `seconds` after it left. */
+export interface SparkFlight {
+  /** From where its wheel meets the road, in the car's own directions. */
+  at: Vec3;
+  /** The way it flies at that moment, one long. */
+  along: Vec3;
+}
+
+/**
+ * The flight of one spark (M6.5b): launched back, out to its wheel's `side` and up, at up to the tier's `speed`, then
+ * falling the world's way `down` at `gravity`: an arc. It leaves the tyre at the car's own speed, so it is worked out
+ * in the car's own directions, from where its wheel meets the road.
+ *
+ * @param born the step it left the tyre
+ * @param id which of that step's sparks it is
+ */
+export function sparkFlight(born: number, id: number, side: -1 | 1, seconds: number, tier: 1 | 2 | 3, down: Vec3, look: KartViewConfig): SparkFlight {
+  const { speed, spread, gravity } = look.sparks;
+  // Back, out to the wheel's own side and up, so the chase camera behind sees them past the wheel.
+  const dx = side * (0.35 + spread[tier - 1] * share(born, id, 0));
+  const dy = 0.5 + 0.7 * share(born, id, 1);
+  const dz = 0.3 + 0.6 * share(born, id, 2);
+  const launch = (speed[tier - 1] * (0.7 + 0.3 * share(born, id, 3))) / Math.hypot(dx, dy, dz);
+  const fall = 0.5 * gravity * seconds * seconds;
+  const at = {
+    x: dx * launch * seconds + down.x * fall,
+    y: dy * launch * seconds + down.y * fall,
+    z: dz * launch * seconds + down.z * fall,
+  };
+  const way = { x: dx * launch + down.x * gravity * seconds, y: dy * launch + down.y * gravity * seconds, z: dz * launch + down.z * gravity * seconds };
+  const size = Math.hypot(way.x, way.y, way.z) || 1;
+  return { at, along: { x: way.x / size, y: way.y / size, z: way.z / size } };
+}
+
+/** Sparks from both rear wheels: oldest first, each a streak along its flight with a bright head, gone once fallen back to the road. */
+function sparks({ step, rear, down }: EffectInput, tier: 1 | 2 | 3, look: KartViewConfig, stepsPerSecond: number, out: Sprite[]): void {
+  const { life, length, width, head, glow, patch } = look.sparks;
   const perStep = look.sparks.perStep[tier - 1];
-  const reach = look.sparks.reach[tier - 1];
-  const spread = look.sparks.spread[tier - 1];
   const lifeSteps = Math.max(1, Math.round(life * stepsPerSecond));
   const hot = linear(SPARK_HOT);
   const cold = linear(SPARK[tier - 1]!);
   rear.forEach((wheel, w) => {
     const side = w === 0 ? -1 : 1;
-    for (let age = lifeSteps; age >= 1; age--) {
-      const born = step - age + 1;
+    for (let age = lifeSteps - 1; age >= 1; age--) {
+      const born = step - age;
       for (let k = 0; k < perStep; k++) {
         const id = w * 8 + k;
-        // Back, out to the wheel's own side and up, so the chase camera behind sees them past the wheel.
-        const dx = side * (0.35 + spread * share(born, id, 0));
-        const dy = 0.25 + 0.6 * share(born, id, 1);
-        const dz = 0.3 + 0.6 * share(born, id, 2);
-        const size = Math.hypot(dx, dy, dz);
-        const axis = { x: dx / size, y: dy / size, z: dz / size };
+        const flight = sparkFlight(born, id, side, age / stepsPerSecond, tier, down, look);
+        // Back on the road: gone.
+        if (flight.at.y < 0) continue;
+        const axis = flight.along;
+        // Each from its own place on the tyre's patch on the road (out from its middle, and before or behind it), so the
+        // newest do not all start at one point and add up to one white blob.
+        const from = { x: side * patch[0] * share(born, id, 4), z: patch[1] * (2 * share(born, id, 5) - 1) };
+        const at = { x: wheel.x + from.x + flight.at.x, y: wheel.y + flight.at.y, z: wheel.z + from.z + flight.at.z };
         const flown = age / lifeSteps;
-        const distance = reach * flown * (0.65 + 0.35 * share(born, id, 3));
-        const at = { x: wheel.x + axis.x * distance, y: wheel.y + axis.y * distance, z: wheel.z + axis.z * distance };
-        // White-hot as it leaves the tyre, in the tier's own colour from a third of the way: the tier reads at a glance.
-        const cooled = Math.min(1, flown * 3);
+        // White-hot as it leaves the tyre, in the tier's own colour from a fifth of the way (about 0.08 s): the tier reads
+        // at a glance, and the newest, crowded at the tyre, are not one white blob.
+        const cooled = Math.min(1, flown * 5);
         const colour = blend(hot, cold, cooled, glow);
-        const alpha = 1 - 0.5 * flown * flown;
+        // Fading in over the first part of the flight, for the same reason.
+        const alpha = (1 - 0.5 * flown * flown) * Math.min(1, 0.1 + 3 * flown);
         const streak = length * (0.6 + 0.4 * (1 - flown));
         out.push({ kind: 'streak', at, axis, width: width * (1 - 0.5 * flown), length: streak, colour, alpha });
         // The head leads the streak, a little hotter than its tail; small as it leaves the tyre, where the newest crowd
@@ -138,44 +171,28 @@ function burst({ rear }: EffectInput, tier: 1 | 2 | 3, age: number, look: KartVi
   }
 }
 
-/** Puffs from both rear wheels while sliding, left behind and growing as they fade. */
-function smoke({ step, rear, motion }: EffectInput, look: KartViewConfig, stepsPerSecond: number, out: Sprite[]): void {
-  const { every, life, size, rise, alpha, drag } = look.smoke;
-  const lifeSteps = Math.max(1, Math.round(life * stepsPerSecond));
-  const colour = linear(SMOKE);
-  rear.forEach((wheel, w) => {
-    const side = w === 0 ? -1 : 1;
-    for (let age = lifeSteps - 1; age >= 0; age--) {
-      const born = step - age;
-      if (born % every !== 0) continue;
-      const t = age / lifeSteps;
-      const seconds = age / stepsPerSecond;
-      const half = size[0] + (size[1] - size[0]) * t;
-      // Left behind at a share of the car's speed, and drifting a little out to its own side.
-      const at = {
-        x: wheel.x - motion.x * drag * seconds + side * 0.3 * t * share(born, w, 9),
-        y: wheel.y + half * 0.6 + rise * t,
-        z: wheel.z - motion.z * drag * seconds,
-      };
-      out.push({ kind: 'smoke', at, axis: NONE, width: half, length: half, colour, alpha: alpha * (1 - t) });
-    }
-  });
-}
-
-/** Two jets pointing back from the exhaust in the tier's colour, each with a pale core and a flare where it leaves. */
+/**
+ * Two jets pointing back from the exhaust and out to their own sides in the tier's colour, each with a pale core and a
+ * flare where it leaves: level, splayed out so the chase camera straight behind sees their length (M6.5c; the lift
+ * taken out at check-in 2, Tane: straight back).
+ */
 function flame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite[]): void {
   const length = flameLength(drift, step, look);
   const tier = drift.boostTier as 1 | 2 | 3;
-  const { width, core, spread, flare } = look.flame;
+  const { width, core, spread, splay } = look.flame;
+  const flare = look.flame.flare[tier - 1]!;
   const glow = look.sparks.glow;
   const outer = blend(linear(SPARK[tier - 1]!), linear(SPARK[tier - 1]!), 0, glow);
   const pale = blend(linear(FLAME.core), linear(FLAME.core), 0, glow);
-  const mid = blend(linear(FLAME.core), linear(SPARK[tier - 1]!), 0.7, glow);
+  // M6.5c: the flare in the tier's own colour, nearly: at 0.7 of the way from the pale core it bloomed to white.
+  const mid = blend(linear(FLAME.core), linear(SPARK[tier - 1]!), 0.9, glow);
   for (const side of [-1, 1]) {
     const x = EXHAUST.x + side * spread;
-    out.push({ kind: 'flame', at: { x, y: EXHAUST.y, z: EXHAUST.z + length / 2 }, axis: BACK, width, length: length / 2, colour: outer, alpha: 1 });
-    out.push({ kind: 'flame', at: { x, y: EXHAUST.y, z: EXHAUST.z + length * 0.35 }, axis: BACK, width: width * core, length: length * 0.35, colour: pale, alpha: 1 });
-    out.push({ kind: 'glow', at: { x, y: EXHAUST.y, z: EXHAUST.z }, axis: NONE, width: flare, length: flare, colour: mid, alpha: 1 });
+    const axis = { x: side * Math.sin(splay), y: 0, z: Math.cos(splay) };
+    const along = (d: number): Vec3 => ({ x: x + axis.x * d, y: EXHAUST.y + axis.y * d, z: EXHAUST.z + axis.z * d });
+    out.push({ kind: 'flame', at: along(length / 2), axis, width, length: length / 2, colour: outer, alpha: 1 });
+    out.push({ kind: 'flame', at: along(length * 0.35), axis, width: width * core, length: length * 0.35, colour: pale, alpha: 1 });
+    out.push({ kind: 'glow', at: along(0), axis: NONE, width: flare, length: flare, colour: mid, alpha: 0.8 });
   }
 }
 
@@ -221,6 +238,26 @@ export interface SpeedLine {
   from: [number, number];
   to: [number, number];
   alpha: number;
+}
+
+/**
+ * The corners of a speed line drawn as a thin wedge (M6.5d), as x and y from -1 to 1: `width[0]` across at its inner
+ * end and `width[1]` at its outer, in pixels of a 720-pixel-high picture (so the same share of any picture's height),
+ * for a picture `aspect` times as wide as it is high. Two triangles, six corners: inner left, inner right, outer right;
+ * inner left, outer right, outer left.
+ */
+export function speedLineWedge(line: SpeedLine, width: readonly [number, number], aspect: number): number[] {
+  // In pixels of a 720-pixel-high picture, x runs 360 times the aspect either side of the middle and y 360.
+  const wide = 360 * aspect;
+  const run = { x: (line.to[0] - line.from[0]) * wide, y: (line.to[1] - line.from[1]) * 360 };
+  const size = Math.hypot(run.x, run.y) || 1;
+  const across = { x: -run.y / size, y: run.x / size };
+  const end = (p: readonly [number, number], w: number, sign: number): [number, number] => [p[0] + (sign * across.x * w) / 2 / wide, p[1] + (sign * across.y * w) / 2 / 360];
+  const a = end(line.from, width[0], 1);
+  const b = end(line.from, width[0], -1);
+  const c = end(line.to, width[1], -1);
+  const d = end(line.to, width[1], 1);
+  return [...a, ...b, ...c, ...a, ...c, ...d];
 }
 
 /**

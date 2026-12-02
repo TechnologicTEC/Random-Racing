@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { config, GENERATOR_VERSION } from './config';
 
 describe('config', () => {
-  it('uses generator version 0 during development', () => {
-    expect(GENERATOR_VERSION).toBe(0);
+  it('uses generator version 1, the released one (M6.8)', () => {
+    expect(GENERATOR_VERSION).toBe(1);
   });
 
   it('keeps the lap length range from the brief (1.4 to 2.4 km)', () => {

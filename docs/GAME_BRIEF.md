@@ -1,12 +1,12 @@
-# Seed Circuit — game design brief
+# Random Racing — game design brief
 
 Nov 10, 2026 · @delta
 
 ## Overview
 
-Seed Circuit is a single-player kart racer for desktop browsers where every race happens on a brand-new world and track, both generated from one number: the seed. You drift through corners to charge speed boosts, chase your best lap against a ghost of your previous run, and save any seed you love to race again.
+Random Racing is a single-player kart racer for desktop browsers where every race happens on a brand-new world and track, both generated from one number: the seed. You drift through corners to charge speed boosts, chase your best lap against a ghost of your previous run, and save any seed you love to race again.
 
-Version 1 is a solo time trial. AI opponents and multiplayer come later, but the code is structured for them from day one. "Seed Circuit" is a working title.
+Version 1 is a solo time trial. AI opponents and multiplayer come later, but the code is structured for them from day one. "Seed Circuit" was the working title; the game is called Random Racing (Tane, 2026-12-02).
 
 ## Design pillars
 
@@ -15,7 +15,7 @@ When a decision is unclear, pick the option that best serves these five principl
 1. **Every seed is a new place.** Variety comes from generation, not hand-made content.
 2. **Drifting is the core skill.** Easy to start, satisfying to master, and always the fastest way through a corner.
 3. **Generated tracks must be fun, not just valid.** Boring or awkward layouts are rejected before the player sees them.
-4. **Instant to play.** Open a browser tab and be racing within about 10 seconds, with nothing to download.
+4. **Instant to play.** Open a browser tab and be racing within about 10 seconds, with nothing to download. (The sound files load after the first key or click and the music streams, so nothing waits on them; Tane, 2026-11-30.)
 5. **Same seed, same everything.** Determinism is what makes saving, ghosts, sharing and future multiplayer possible.
 
 ## Driving and drift-boost
@@ -80,7 +80,7 @@ Each seed generates about 30 candidate tracks, rejects any that break the rules,
 3. **Validate.** Reject layouts that cross themselves, have corners so tight that the road's inside edge comes within about 9 m of the corner's centre (a 19 m radius on the 20 m road; 15 m on the first 12 m road), bring separate sections closer than about 2.5 track widths, or fall outside a 1.4 to 2.4 km lap.
 4. **Score.** Reward at least two straights over 150 m (for boosting and, later, overtaking), a mix of hairpins, sweepers and chicanes, corners that suit drifting, some elevation change, and good flow between corners. Show the scores in a debug view.
 5. **Elevation.** Sample the terrain along the line, smooth it, keep gradients under about 8%, and avoid sharp crests that launch the car by accident.
-6. **Fit the terrain.** Flatten a corridor to the road's height, then blend in cuttings and embankments over 10 to 25 m. Where the road sits more than about 6 m above ground or water, build a bridge; where it sits more than about 8 m below the surface, build a tunnel.
+6. **Fit the terrain.** Flatten a corridor to the road's height, then blend in cuttings and embankments over 10 to 25 m (a deep cutting up to 45 m, so it lies back: Tane, 2026-11-28). Where the road sits more than about 6 m above ground or water, build a bridge; where it sits more than about 8 m below the surface, build a tunnel.
 7. **Build the road.** A 20 m wide road, wider on some straights (Tane, 2026-11-17: room for a drift, as kart racers have; it was 12 to 14 m), banking of up to about 8 degrees in fast corners, kerbs on the apexes, barriers along the edges, a start/finish gate, and invisible checkpoints about every 100 m for lap validation and respawning.
 8. **Decorate.** Clear trees and rocks from the road corridor and place trackside props.
 
@@ -92,7 +92,7 @@ A track is fully defined by its seed plus the generator version, so saving and s
 
 - **Seeds.** Show the seed on screen and let the player type one in. A shareable code combines version and seed, for example `v1-48213`. Each track also gets a generated name, like the island demo's.
 - **Determinism rules.** Generation uses only the seeded random number generator, never `Math.random`. Physics runs on a fixed timestep with no dependence on frame rate.
-- **Generator versions.** Changing the generator changes what old seeds produce. Keep each released generator version available so saved favourites still rebuild exactly, or at minimum store a snapshot of the track's centre line with each favourite.
+- **Generator versions.** Changing the generator changes what old seeds produce. Keep each released generator version available so saved favourites still rebuild exactly, or at minimum store a snapshot of the track's centre line with each favourite. (Tane, M6.8: keep each released version; how, in `docs/GENERATOR_VERSIONS.md`.)
 - **Favourites.** A saved list of seed, version, track name, personal best and date, kept in browser storage.
 - **Ghosts.** Record the player's inputs every physics step (throttle, brake, steering, drift), plus an occasional position snapshot to correct drift. Replay them on the same seed as a see-through car with no collisions. Keep the best ghost per seed in IndexedDB.
 
@@ -109,7 +109,7 @@ Version 1 is a complete solo time trial: generate a track, race 3 laps against y
 | Favourites list | Phones and touch controls |
 | Keyboard and controller support | Underground caves |
 | Menus: new track, enter seed, restart, pause, settings | Biomes other than the coastal island |
-| Basic sound: engine, drift screech, boost | Online leaderboards |
+| Sound: recorded files Tane picked (the countdown, gravel under the wheels, the finish, the music, one track an island; credited in `public/sounds/LICENSE.md`) and a few made in code (the drift's screech, the boost, snow, hits, the lap's chime); no engine and no menu sounds (Tane, 2026-11-30) | Online leaderboards |
 | Desktop Chrome, Edge and Firefox | Track editing |
 
 ## Technical direction

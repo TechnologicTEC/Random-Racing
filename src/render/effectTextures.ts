@@ -4,7 +4,8 @@ import type { SpriteKind } from './driftEffects';
 
 /** The picture each kind of sprite is drawn with, in `public/effects/` (CC0, Kenney's Particle Pack; see its LICENSE.md). */
 export const EFFECT_FILES: Record<SpriteKind, string> = {
-  streak: 'trace_01.png',
+  // M6.5b: the soft dot stretched along the flight; the thin trace's bright line was under a pixel from the chase camera.
+  streak: 'circle_05.png',
   star: 'star_06.png',
   glow: 'circle_05.png',
   flame: 'muzzle_04.png',

@@ -10,6 +10,7 @@
  * inputs in the browsers).
  */
 import type { CarConfig } from '../../config';
+import { dcos, dsin, length2 } from '../../core/dmath';
 import type { CenterLine, CornerSection } from '../../gen/types';
 import type { BodyMotion } from '../physics/carBody';
 import { turnWanted } from '../car/steer';
@@ -104,12 +105,12 @@ export function stickToward(state: Pick<BodyMotion, 'position' | 'rotation' | 'v
  * @param way -1 or 1: which way round. From (r, 0), -1 heads towards -z and 1 towards +z.
  */
 export function pointOnRing(radius: number, from: MapPoint, ahead: number, way: -1 | 1): MapPoint {
-  const length = Math.hypot(from.x, from.z);
+  const length = length2(from.x, from.z);
   const x = from.x / length;
   const z = from.z / length;
   const angle = ahead / radius;
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
+  const c = dcos(angle);
+  const s = dsin(angle);
   return { x: radius * (x * c - way * z * s), z: radius * (way * x * s + z * c) };
 }
 

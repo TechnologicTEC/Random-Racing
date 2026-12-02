@@ -12,6 +12,8 @@ export interface GenRequest {
   id: number;
   /** 'track' for the layout alone (quick), 'world' for the track and its island. */
   scope: 'track' | 'world';
+  /** The generator version to build with (M6.8b); one this game does not have is answered with an error. */
+  version: number;
   seed: number;
   config: GameConfig;
 }

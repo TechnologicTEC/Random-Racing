@@ -18,7 +18,7 @@ test.describe('screenshots', () => {
   for (const from of sheetStarts) {
     test(`contact sheet from seed ${from}`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 1120 });
-      await page.goto(`/?sheet=20&from=${from}`);
+      await page.goto(`/?sheet=20&from=${from}&dev=1`);
       await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
       await page.screenshot({ path: `test-results/screens/sheet-from-${String(from).padStart(5, '0')}.png`, fullPage: true });
     });
@@ -26,7 +26,7 @@ test.describe('screenshots', () => {
 
   test('contact sheet of the chosen seeds', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1120 });
-    await page.goto(`/?seeds=${seeds.join(',')}`);
+    await page.goto(`/?seeds=${seeds.join(',')}&dev=1`);
     await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
     await page.screenshot({ path: 'test-results/screens/sheet-chosen.png', fullPage: true });
   });
@@ -35,7 +35,7 @@ test.describe('screenshots', () => {
     test(`seed ${seed}`, async ({ page }) => {
       // Tall enough to show the whole sidebar, including the elevation chart and score bars.
       await page.setViewportSize({ width: 1280, height: 1250 });
-      await page.goto(`/?lab=1&seed=${seed}${process.env.CANDIDATE ? `&candidate=${process.env.CANDIDATE}` : ''}`);
+      await page.goto(`/?lab=1&dev=1&seed=${seed}${process.env.CANDIDATE ? `&candidate=${process.env.CANDIDATE}` : ''}`);
       await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
       // Every seed must end up with a valid winner that did not need the fallback oval.
       if (!process.env.CANDIDATE) {

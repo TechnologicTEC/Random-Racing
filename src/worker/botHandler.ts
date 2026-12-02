@@ -1,4 +1,4 @@
-import { generateWorld } from '../gen';
+import { generatorFor, notReleased } from '../gen';
 import { botRecord } from '../sim/bot/bot';
 import type { Rapier } from '../sim/physics/rapier';
 import { packRun } from '../sim/record';
@@ -21,8 +21,10 @@ export async function handleBotRequest(
 ): Promise<void> {
   try {
     const started = now();
+    const generator = generatorFor(request.version);
+    if (!generator) throw new Error(notReleased(request.version));
     const engine = await rapier();
-    const world = generateWorld(request.seed, request.config);
+    const world = generator.generateWorld(request.seed, request.config);
     const record = botRecord(engine, world, request.config);
     const bytes = record && packRun(record);
     post({ id: request.id, type: 'done', bytes, ms: now() - started }, bytes ? [bytes.buffer as ArrayBuffer] : []);

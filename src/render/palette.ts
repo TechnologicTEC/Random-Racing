@@ -41,6 +41,19 @@ export const ROAD = {
   gateBeam: [0.9, 0.9, 0.88] as Rgb,
   /** A lap gate's beam (M5.4d): the cards' teal accent, #1a7d77 (Tane, 2026-11-25). */
   lapGateBeam: [0.102, 0.49, 0.467] as Rgb,
+  /** A bridge's deck and pillars (M6.1b): concrete a shade darker than the walls, so the railings stand out on it. */
+  bridge: [0.64, 0.64, 0.61] as Rgb,
+  /** A wooden bridge's planks in two warm browns, the dark gap after each, and its timber railings and aprons (M6.1c). */
+  plankLight: [0.62, 0.45, 0.28] as Rgb,
+  plankDark: [0.53, 0.37, 0.22] as Rgb,
+  plankGap: [0.2, 0.14, 0.09] as Rgb,
+  timber: [0.42, 0.29, 0.18] as Rgb,
+  /** A concrete bridge's white steel railings (M6.1c), matching its concrete. */
+  steel: [0.9, 0.91, 0.9] as Rgb,
+  /** A tunnel (M6.2b): pale concrete walls, a darker ceiling, and its portals' faces in the bridges' concrete. */
+  tunnelWall: [0.7, 0.69, 0.66] as Rgb,
+  tunnelCeiling: [0.45, 0.45, 0.44] as Rgb,
+  portal: [0.64, 0.64, 0.61] as Rgb,
 };
 
 /** The sea: deep and shallow water, and foam. From the island demo. */
@@ -110,6 +123,8 @@ export const SKY_COLOURS = {
   skyDay: [0.812, 0.89, 0.961] as Rgb,
   skyNight: [0.17, 0.21, 0.36] as Rgb,
   skySunset: [0.85, 0.58, 0.48] as Rgb,
+  /** The pale warm light a low sun gives the clouds (M6.3f): pink-white, not the grey-brown of a dim evening sky. */
+  cloudSunset: [1.0, 0.82, 0.74] as Rgb,
   groundDay: [0.42, 0.373, 0.29] as Rgb,
   groundNight: [0.04, 0.04, 0.06] as Rgb,
 };
@@ -169,6 +184,19 @@ export const SPARK_HOT: Rgb = [1, 0.97, 0.88];
 
 /** Tyre smoke while sliding: pale, a little warm, lit by the world's light (6h-5). */
 export const SMOKE: Rgb = [0.9, 0.89, 0.86];
+/** The speed lines over the picture while a boost runs (M6.5d): plain white, see-through by their own alpha. */
+export const SPEED_LINE: Rgb = [1, 1, 1];
+
+/**
+ * Dust thrown up by a rear wheel off the road (M6.5a), by the ground it is on: earth torn from the grass, the beach's
+ * sand, pale rock dust, powder snow. Lit by the world's light and see-through, like the tyre smoke.
+ */
+export const DUST = {
+  grass: [0.56, 0.5, 0.37] as Rgb,
+  sand: [0.9, 0.84, 0.68] as Rgb,
+  rock: [0.66, 0.63, 0.6] as Rgb,
+  snow: [0.97, 0.98, 1] as Rgb,
+};
 
 /** The boost flame: a pale yellow core inside the jet, which takes the boost's tier colour since 6h-5. */
 export const FLAME = {

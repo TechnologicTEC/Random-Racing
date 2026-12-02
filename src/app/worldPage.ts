@@ -1,12 +1,17 @@
 import './world.css';
+import { createCarSound, type SoundStatus } from '../audio/carSound';
+import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues';
+import { musicChoice } from '../audio/music';
+import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
 import { clearOrbit, titleOrbit } from '../camera/orbitFit';
-import { lookAtCar, lookAtPoint, lookAtRoad, lookAtSpot, lookAtTrack } from '../camera/spots';
+import { lookAtBridge, lookAtCar, lookAtPoint, lookAtRoad, lookAtSpot, lookAtTrack, lookAtTunnel } from '../camera/spots';
 import { config, GENERATOR_VERSION } from '../config';
 import { formatSeedCode, MAX_SEED, parseSeedInput, seedInputProblem } from '../core/seedCode';
 import type { CloudCover, FitReport, WoodsKind, WorldResult } from '../gen';
+import { tunnelRooms, type TunnelRoom } from '../gen/road/tunnels';
 import { sampleField } from '../gen/world/heightfield';
 import { formatClock, lightName, parseClock, shortCharacter, shortScenery } from '../debug/trackLab/format';
 import { daylightAt } from '../render/daylight';
@@ -32,12 +37,29 @@ import { cancelReadout, driftReadout, mainSurface, placeReadout, respawnFade, ty
 import { createDriving } from './driving';
 import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWindow, starWrite, versionNote, writeStar, type CardChoice, type Island } from './favourites';
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
+import { GAME_NAME } from './gameName';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
 import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, type Screen } from './screens';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
-import { nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
+import {
+  changeSetting,
+  chaseFor,
+  controlsFor,
+  farthestBack,
+  nextPeriod,
+  periodHour,
+  readSettings,
+  settingRows,
+  soundLevels,
+  timeFor,
+  timeName,
+  writeSettings,
+  type SettingRow,
+  type Settings,
+} from './settings';
+import { devMode, nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -114,6 +136,15 @@ export interface ViewHandle {
   store: StoreHandle;
   /** The ghost of the island shown. */
   ghost: GhostHandle;
+  /** The car's sound (M6.4b). */
+  sound: SoundHandle;
+  /** The player's settings (M6.6b). */
+  settings: { now(): Settings };
+}
+
+/** What the car's sound is set to (M6.4b), for browser tests and the console. */
+export interface SoundHandle {
+  status(): SoundStatus;
 }
 
 const TEMPLATE = `
@@ -121,7 +152,7 @@ const TEMPLATE = `
     <canvas class="world-canvas" data-ref="canvas" data-testid="world-canvas"></canvas>
     <div class="world-fade" data-ref="fade" data-testid="world-fade" aria-hidden="true"></div>
     <div class="world-card world-title" data-ref="titleCard">
-      <h1 data-ref="name" data-testid="world-name">Seed Circuit</h1>
+      <h1 data-ref="name" data-testid="world-name">${GAME_NAME}</h1>
       <p data-ref="code" data-testid="world-code"></p>
       <p class="world-character" data-ref="character" data-testid="world-character"></p>
       <p class="world-character" data-ref="scenery" data-testid="world-scenery"></p>
@@ -134,8 +165,9 @@ const TEMPLATE = `
       <button type="button" data-ref="quality" data-testid="world-quality" title="High draws everything; Low is lighter, for slower machines (Q)"></button>
       <div class="world-time-control">
         <output data-ref="clock" data-testid="world-clock" aria-live="off"></output>
-        <input type="range" data-ref="slider" data-testid="world-time-slider" aria-label="Time of day" step="5" />
-        <button type="button" data-ref="seedTime" data-testid="world-seed-time" title="Back to the time this seed chose">Seed's time</button>
+        <button type="button" data-ref="period" data-testid="world-time-period" title="The time of day on every island: the seed's own, dawn, morning, midday or sunset"></button>
+        <input type="range" data-ref="slider" data-testid="world-time-slider" aria-label="Time of day" step="5" hidden />
+        <button type="button" data-ref="seedTime" data-testid="world-seed-time" title="Back to the time this seed chose" hidden>Seed's time</button>
       </div>
       <button type="button" class="primary" data-ref="new" data-testid="world-new">New island</button>
     </div>
@@ -179,25 +211,28 @@ const TEMPLATE = `
   </div>
 `;
 
-/** Where the browser keeps the quality level chosen last. */
-const QUALITY_KEY = 'seedCircuit.quality';
-
 /** The keys for driving, said on the corner card in a race and in free driving. */
 const DRIVING_HINT = 'W or up drives, S or down brakes and reverses, A and D steer, Space or Shift held while steering drifts, R goes back to the last checkpoint.';
 /** Whether the ghost is shown or hidden, remembered between visits (M5.3b). */
 const GHOST_SHOWN_KEY = 'seedCircuit.ghostShown';
-/** On a menu card: the keys and the controller's buttons for it. */
-const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B. L opens the lab.';
+/** On a menu card: the keys and the controller's buttons for it (and, in developer mode, the lab's key). */
+const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
+/** On the settings card (M6.6b), whose corner card stands aside. */
+const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
 const FAVOURITE_ROWS = 8;
 
-const HINTS: Record<CameraMode, string> = {
-  chase: `${DRIVING_HINT} Esc pauses. C changes the camera, N makes a new island, T tunes the car. L opens the lab. A controller works too, once a button on it is pressed.`,
-  fly: 'Space pauses, up and down arrows change speed, C circles the island, N makes a new one. L opens the lab.',
-  orbit: 'Drag to turn, scroll to zoom. C drives, N makes a new island. L opens the lab.',
-};
+/** The corner card's keys for each camera; T and L only in developer mode (Tane after M6.6b). */
+function hintsFor(dev: boolean): Record<CameraMode, string> {
+  const lab = dev ? ' L opens the lab.' : '';
+  return {
+    chase: `${DRIVING_HINT} Esc pauses, M mutes. C changes the camera, N makes a new island${dev ? ', T tunes the car' : ''}.${lab} A controller works too, once a button on it is pressed.`,
+    fly: `Space pauses, up and down arrows change speed, C circles the island, N makes a new one.${lab}`,
+    orbit: `Drag to turn, scroll to zoom. C drives, N makes a new island.${lab}`,
+  };
+}
 
 /** What the camera button says: the view it changes to. */
 const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the lap', orbit: 'Circle the island' };
@@ -212,10 +247,12 @@ const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the la
  * Address options: `seed=42`; `cam=fly` to open flying the lap and `cam=orbit` to open circling (the car stays
  * where it is until the driving view is back); `lap=0.5` to open flying, half way round the lap; `still=1` to open
  * paused, with the car held at its start; `look=cut` (or fill, bank,
- * close, water, hairpin, start, summit, climb, sun, car) or `at=x,z` for a close view of one place;
+ * close, water, hairpin, start, summit, climb, sun, car, bridge: the crossing's bridge or the lap's longest, or tunnel: in front
+ * of the lap's longest tunnel, looking in) or `at=x,z` for a close view of one place;
  * `time=17:45` to open at that time of day instead of the seed's own (held to daylight);
  * `decor=off` to leave out the trees, rocks and clouds; `grass=off` to leave out the grass blades;
- * `water=off` to leave out the surface of the sea; `fps=1` to open with the frame times showing (the F key shows and hides them);
+ * `water=off` to leave out the surface of the sea; `effects=off` to leave out the car's effects (sparks, smoke, dust, the
+ * flame and the speed lines; for `npm run perf`); `fps=1` to open with the frame times showing (the F key shows and hides them);
  * `shadows=off` to leave out every shadow; `shadowSky=0.5` for a shadow to take that share of the sky's light (0 to 1); `quality=low` (or high) to open at that quality, which the page otherwise
  * remembers from last time (the Quality button and the Q key switch it);
  * `sync=1` to wait for the graphics card to finish each frame before the next, so frame times are what frames cost (for `npm run perf`);
@@ -231,6 +268,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const canvas = ref<HTMLCanvasElement>('canvas');
   const loading = ref('loading');
   const params = new URL(window.location.href).searchParams;
+  /** Developer mode (Tane after M6.6b): `dev=1` in the address. */
+  const dev = devMode(params);
+  document.body.dataset.dev = String(dev);
+  const hints = hintsFor(dev);
+  const menuHint = dev ? `${MENU_HINT} L opens the lab.` : MENU_HINT;
   const look = params.get('look') ?? '';
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
@@ -245,15 +287,17 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const daylightHour = (hour: number): number => Math.min(latest, Math.max(earliest, hour));
   const fly = config.camera.fly;
 
-  // The quality level: the address's, or the one chosen last time in this browser, or High.
-  const storedQuality = (): string | null => {
+  // The player's settings (M6.6b), kept by the browser, or for this visit only if it refuses storage.
+  const storage = ((): Storage | null => {
     try {
-      return window.localStorage.getItem(QUALITY_KEY);
+      return window.localStorage;
     } catch {
       return null;
     }
-  };
-  let quality: QualityLevel = parseQuality(params.get('quality') ?? storedQuality());
+  })();
+  let settings: Settings = readSettings(storage);
+  // The quality level: the address's for this visit, or the one set.
+  let quality: QualityLevel = params.has('quality') ? parseQuality(params.get('quality')) : settings.quality;
   const shownParts = {
     decor: params.get('decor') !== 'off',
     grass: params.get('grass') !== 'off',
@@ -261,6 +305,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     shadows: params.get('shadows') !== 'off',
     // `bloom=0` (or `off`) turns off the glow round the drift's effects (6h-5).
     bloom: params.get('bloom') !== '0' && params.get('bloom') !== 'off',
+    // `effects=off` draws none of the car's effects (sparks, smoke, dust, flame, speed lines), to measure their cost (M6.5e).
+    effects: params.get('effects') !== 'off',
   };
   /** The drift effects' pictures, once loaded: kept, so a view rebuilt for another quality level has them too. */
   let effectTextures: EffectTextures | null = null;
@@ -285,16 +331,25 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let view = makeView(quality);
   document.body.dataset.effects = 'loading';
   document.body.dataset.bloom = String(shownParts.bloom);
-  loadEffectTextures(import.meta.env.BASE_URL)
-    .then((textures) => {
-      effectTextures = textures;
-      view.setEffectTextures(textures);
-      document.body.dataset.effects = 'ready';
-    })
-    .catch(() => {
-      // The effects are still drawn, as soft dots.
-      document.body.dataset.effects = 'failed';
-    });
+  /**
+   * The effects' pictures, fetched once the car is drivable (M6.7c, `afterEngine`): the title's circling view draws
+   * no effects, and on a slow connection anything fetched before the engine holds back the moment Race can be picked.
+   */
+  let effectsAsked = false;
+  const loadEffects = (): void => {
+    if (effectsAsked) return;
+    effectsAsked = true;
+    loadEffectTextures(import.meta.env.BASE_URL)
+      .then((textures) => {
+        effectTextures = textures;
+        view.setEffectTextures(textures);
+        document.body.dataset.effects = 'ready';
+      })
+      .catch(() => {
+        // The effects are still drawn, as soft dots.
+        document.body.dataset.effects = 'failed';
+      });
+  };
   // Ghosts and favourites (M5.2): kept by the browser, or in memory if it refuses; `data-storage` says which.
   document.body.dataset.storage = 'opening';
   /** The store once it is open, for what the results say about a save. */
@@ -391,7 +446,36 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const tuned = tunedCopy(config);
   /** The simulation moved on by the fixed-step loop, and the chase camera. */
-  const driving = createDriving(tuned);
+  // The last steps' states kept for the effects left behind the car (M6.5a): two seconds, room for any puff's life the
+  // tuning panel gives.
+  const driving = createDriving(tuned, 2 * tuned.sim.stepsPerSecond, () => chaseFor(tuned.camera.chase, settings));
+  /**
+   * The car's sound (M6.4b). A browser allows no sound before a key or a click, so it is built on the first of either
+   * (and woken again on any later one, should the browser have put it to sleep). It is heard while the car is driven
+   * in the chase view, and silent paused, on the cards and from the other cameras.
+   */
+  const sound = createCarSound(config.sound, { base: import.meta.env.BASE_URL });
+  /** The settings' volumes and mute given to the sound (M6.6b). */
+  const applySound = (): void => {
+    const levels = soundLevels(config.sound, settings);
+    sound.setLevels({ effects: levels.effects, music: levels.music });
+    sound.setMuted(settings.muted);
+  };
+  applySound();
+  let soundMemory: SoundMemory = QUIET;
+  let cueMemory: CueMemory = NO_CUES;
+  /** Whether a countdown is waiting for its file to be ready, to play it from where it has got to (M6.4g). */
+  let countdownWaiting = false;
+  const showSound = (): void => {
+    document.body.dataset.sound = !sound.status().started ? 'waiting' : sound.muted() ? 'muted' : 'on';
+  };
+  const startSound = (): void => {
+    sound.start();
+    showSound();
+  };
+  window.addEventListener('keydown', startSound, { capture: true });
+  window.addEventListener('pointerdown', startSound, { capture: true });
+  showSound();
   /** The keyboard and any controller. Keys drive only in the driving view. */
   const devices = createDevices(window, config.input, () => mode === 'chase' && steps(screen));
   /** Whether the car is drawn in the views other than driving: in the close view of it, or once it has been driven. */
@@ -401,6 +485,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let waitingView: ChaseView | null = null;
   /** The height of the ground of the world shown, for the cameras. */
   const groundAt = (x: number, z: number): number => (shown ? sampleField(shown.ground, x, z, 0) : 0);
+  /** The tunnels' room at a point of the world shown, for the chase camera and the light inside (M6.2c); none with no tunnel. */
+  let roomAt: ((x: number, z: number) => TunnelRoom | null) | undefined;
   /** The car as it is drawn: between the last two steps while driving, as the simulation has it otherwise. */
   const carState = (): CarState | null => (sim ? (driving.shown() ?? sim.state()) : null);
   /** The race's cards as last written, so each is written again only when it changes. */
@@ -462,14 +548,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    view.setCar(state ? kartPose(state, tuned) : null);
+    const pose = state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null;
+    view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
+    // How many of the effects' sprites are drawn with the car, for the tests.
+    const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
+    if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
     ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null ? ghostPlace(ghost.record, moment) : null;
     view.setGhost(ghostShown && restingKart ? ghostPose(ghostShown, restingKart) : null, config.ghost.opacity);
     document.body.dataset.ghostShown = String(ghostShown !== null);
     // Speed lines while a boost runs, in the driving view only.
-    view.setSpeedLines(state && mode === 'chase' ? speedLines(state.drift, state.step, tuned.render.car, tuned.sim.stepsPerSecond) : []);
+    view.setSpeedLines(state && mode === 'chase' && shownParts.effects ? speedLines(state.drift, state.step, tuned.render.car, tuned.sim.stepsPerSecond) : []);
     document.body.dataset.driveCar = state ? 'shown' : 'hidden';
     if (state) {
       const speed = String(Math.round(Math.abs(state.speed) * 3.6));
@@ -537,6 +627,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     rapier = await engine;
     if (wantedSeed !== world.seed || shown !== world) return;
     startSim(world, rapier);
+    // In the next task, so the car is drivable (and its first picture drawn) before anything else starts.
+    setTimeout(() => afterEngine(world), 0);
+  };
+  /**
+   * What waits for the engine (M6.7c): the effects' pictures and the bot's race, whose worker loads the engine too
+   * (from the browser's cache once the page has it). Started before, on a slow connection they share its download.
+   */
+  const afterEngine = (world: WorldResult): void => {
+    loadEffects();
+    if (shown === world && (screen.name === 'title' || screen.name === 'race')) askBot(world);
   };
   /** Whether a car setting has been moved on the tuning panel since the simulation was last built, and how many times it has been. */
   let rebuildWanted = false;
@@ -544,13 +644,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   document.body.dataset.tuningBuilds = '0';
   // The fade over a respawn takes its colour from the palette.
   ref('fade').style.backgroundColor = `rgb(${RESPAWN_FADE.map((c) => Math.round(c * 255)).join(', ')})`;
-  const panel = createTuningPanel(ref('dash').parentElement!, tuned, (path) => {
-    // The camera reads its settings afresh each frame; the car's are built into its simulation.
-    if (needsRebuild(path)) rebuildWanted = true;
-    // A race in which the panel changed anything is never saved (M5.4a).
-    if (sim?.state().race) tunedRace = true;
-    dirty = true;
-  });
+  // The tuning panel is ours, not the players' (Tane after M6.6b: "especially in the race"): made only in developer mode.
+  const panel = dev
+    ? createTuningPanel(ref('dash').parentElement!, tuned, (path) => {
+        // The camera reads its settings afresh each frame; the car's are built into its simulation.
+        if (needsRebuild(path)) rebuildWanted = true;
+        // A race in which the panel changed anything is never saved (M5.4a).
+        if (sim?.state().race) tunedRace = true;
+        dirty = true;
+      })
+    : null;
   /** Builds the simulation again with the tuned settings, carrying on from where the car is: at most once a frame. */
   const applyTuning = (): void => {
     if (!rebuildWanted || !sim || !shown || !rapier) return;
@@ -594,11 +697,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       screen.name === 'favourites'
         ? FAVOURITES_HINT
         : menuFor(screen).length > 0
-          ? MENU_HINT
+          ? menuHint
           : screen.name === 'race'
-            ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses.`
-            : HINTS[mode];
+            ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses, M mutes.`
+            : hints[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
+    ref('period').textContent = `Time: ${timeName(settings.time)}`;
     ref('dash').hidden = mode !== 'chase';
     // The chase camera sees a wider view than the others.
     view.setFieldOfView(mode === 'chase' ? config.camera.chase.fieldOfView : config.render.fieldOfView);
@@ -630,11 +734,6 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Draws the same island again at another quality level, keeping the camera, the time of day and the clocks. */
   const setQuality = (next: QualityLevel): void => {
     quality = next;
-    try {
-      window.localStorage.setItem(QUALITY_KEY, next);
-    } catch {
-      // Without storage the choice lasts until the page is closed.
-    }
     view.dispose();
     view = makeView(next);
     resize();
@@ -677,6 +776,49 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     readout.textContent = `${speed} · ${Math.round(triangles / 1000)}k triangles · ${calls} calls`;
   };
 
+  /**
+   * The race's cues for this frame (M6.4e), from the race the car is in (none driving freely or behind the title): the
+   * countdown's file from where the countdown has got to, as soon as the file is ready (M6.4g), a chime each lap, and
+   * the finish's file.
+   */
+  const cueFrame = (): void => {
+    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const setup = { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond };
+    const { cues, memory } = raceCues(cueMemory, race);
+    cueMemory = memory;
+    for (const name of cues) {
+      if (name === 'countdown') countdownWaiting = true;
+      else if (name === 'finish') sound.playFile('finish');
+      else sound.cue(name);
+    }
+    if (countdownWaiting) {
+      const from = race ? countdownFrom(race, setup) : null;
+      if (from === null) countdownWaiting = false;
+      else if (sound.playFile('countdown', from)) countdownWaiting = false;
+    }
+  };
+  /**
+   * The music for this frame (`musicChoice`; M6.4h, M6.4i): the island's own track behind the title and while driving,
+   * lowered under the countdown and paused, gone from the finish line; MintoDog's Best loop on the results card.
+   */
+  const musicFrame = (): void => {
+    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
+    const { track, level } = musicChoice(scene, config.sound);
+    sound.setMusic(track, level);
+  };
+  /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
+  const hearFrame = (): void => {
+    const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
+    if (!state || !shown) {
+      sound.play(null);
+      return;
+    }
+    const { heard, memory } = hearCar(soundMemory, state, soundSetup(tuned));
+    soundMemory = memory;
+    sound.play(heard);
+  };
+
   // Draw only when something has changed. The moving waves change every frame; a still picture costs nothing while it is left alone.
   let last = performance.now();
   /** Whether the frame before this one was drawn: only then is the time since it the time a frame takes. */
@@ -697,8 +839,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // On the Favourites card X removes the favourite chosen (M5.5b).
     if (pressed.ghost && screen.name === 'favourites') removeFavouriteAt(choice);
     const count = choiceCount();
-    if (count > 0 && (pressed.up || pressed.down)) setChoice(choiceAfter(choice, count, pressed.up ? -1 : 1));
+    if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
+    if (screen.name === 'settings' && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -706,10 +849,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // The controller's Back reaches the simulation in the input record, as R does: it puts the car back itself.
     // Driving: the fixed-step loop takes its own measure of the frame (at most five steps), unless the picture is held still.
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
-    if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt)) drawCar();
+    if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
     checkFinished();
+    cueFrame();
+    hearFrame();
+    musicFrame();
     // Behind the title and results cards the camera circles the island by itself.
-    if (!still && mode === 'orbit' && (screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites') && !dragging) {
+    if (!still && mode === 'orbit' && behindCards() && !dragging) {
       orbit = { ...orbit, angle: orbit.angle + config.camera.orbit.turn * seconds };
       dirty = true;
     }
@@ -862,7 +1008,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * pictures never spend the computer's time on it.
    */
   const askBot = (world: WorldResult): void => {
-    if (!botWanted || botGhost || ghostsReadFor !== world || botAskedFor === world) return;
+    // Not before the engine is in (M6.7c): `afterEngine` asks again then.
+    if (!botWanted || !rapier || botGhost || ghostsReadFor !== world || botAskedFor === world) return;
     botAskedFor = world;
     botPending = true;
     botRaces++;
@@ -1011,19 +1158,28 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       // A newer island was asked for while this one was being raised: drop this one.
       if (wantedSeed !== seed) return;
       building = false;
-      view.load(result);
+      {
+        const { line, profile } = result.track.candidates[result.track.winnerIndex]!;
+        const { cross, width, tunnels } = result.road;
+        // In front of a portal as far as the chase camera stands behind the car.
+        roomAt = tunnels.spans.length > 0 ? tunnelRooms(line, profile.height, cross, width, tunnels.spans, tunnels, config, farthestBack(config.camera.chase) + 2) : undefined;
+      }
+      view.load(result, roomAt);
       report = result.report;
       shown = result;
       void loadGhost(result);
-      // Only the page's first island honours the address's time; a new island has its own.
+      // Only the page's first island honours the address's time; then the time set (M6.6b), or the island's own.
       bearing = result.sky.bearing;
       seedHour = result.sky.hour;
-      setTime(opening && askedTime !== null ? askedTime : seedHour);
+      const fromAddress = opening ? askedTime : null;
+      setTime(timeFor(fromAddress, settings, seedHour));
+      // The address names the time set, so a link shares it.
+      if (fromAddress === null) addressTime(settings.time === null ? null : hour);
 
       const winner = result.track.candidates[result.track.winnerIndex]!;
       driven = false;
       // The chase camera, until the simulation is built: behind the car's start pose.
-      waitingView = chaseStart({ ...startPose(result, config), velocity: { x: 0, y: 0, z: 0 } }, groundAt, config.camera.chase);
+      waitingView = chaseStart({ ...startPose(result, config), velocity: { x: 0, y: 0, z: 0 } }, groundAt, chaseFor(config.camera.chase, settings), roomAt);
       flight = createFlyPath(winner.line, winner.profile.height, groundAt, fly);
       frameIsland(result);
 
@@ -1034,6 +1190,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         (opening
           ? (lookAtSpot(look, result.report, groundAt) ??
             lookAtTrack(look, winner.line, winner.sections, groundAt) ??
+            lookAtBridge(look, winner.line, result.road.bridges.spans, result.crossing?.sample ?? null, groundAt) ??
+            lookAtTunnel(look, winner.line, winner.profile.height, result.road.tunnels.spans) ??
             lookAtRoad(look, winner.line, winner.profile.height, result.mountains, groundAt) ??
             (look === 'sun' ? lookAtSun(winner.line.x[0]!, winner.line.z[0]!, winner.profile.height[0]!) : null) ??
             (look === 'car' ? lookAtCar(startPose(result, config)) : null))
@@ -1054,8 +1212,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ref('code').textContent = `Seed ${result.seed} · ${formatSeedCode(result.seed, result.generatorVersion)}`;
       ref('character').textContent = shortCharacter(result.track.character);
       ref('scenery').textContent = shortScenery(result.decor.woods, result.clouds.cover);
-      document.title = `${result.track.name} · Seed Circuit`;
+      document.title = `${result.track.name} · ${GAME_NAME}`;
       document.body.dataset.worldSeed = String(result.seed);
+      // The generator that built it (M6.8), for the browser tests.
+      document.body.dataset.worldVersion = String(result.generatorVersion);
       document.body.dataset.worldMs = ms.toFixed(0);
       loading.hidden = true;
       // A new island comes in on the title card (M4.4).
@@ -1081,6 +1241,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else url.searchParams.set('time', formatClock(chosen));
     window.history.replaceState(null, '', url);
   };
+  // The time of day in periods (Tane, M6.6c), the player's setting kept for every island: the button steps round them.
+  ref('period').addEventListener('click', () => changeSettings({ ...settings, time: nextPeriod(settings.time) }));
+  // The exact time, for us in developer mode: this visit and the address only, not kept.
+  slider.hidden = !dev;
+  ref('seedTime').hidden = !dev;
   slider.addEventListener('input', () => {
     setTime(Number(slider.value) / 60);
     addressTime(hour);
@@ -1117,7 +1282,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (event.target instanceof HTMLButtonElement) event.target.blur();
   });
   ref('new').addEventListener('click', () => act('newTrack'));
-  ref('quality').addEventListener('click', () => setQuality(quality === 'high' ? 'low' : 'high'));
+  ref('quality').addEventListener('click', () => changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' }));
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // The time slider takes its own arrow keys.
@@ -1137,8 +1302,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
+    if (screen.name === 'settings' && (key === 'arrowleft' || key === 'arrowright')) {
+      stepSetting(key === 'arrowleft' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
     if (count > 0 && (key === 'arrowup' || key === 'arrowdown')) {
-      setChoice(choiceAfter(choice, count, key === 'arrowup' ? -1 : 1));
+      moveChoice(key === 'arrowup' ? -1 : 1);
       event.preventDefault();
       return;
     }
@@ -1155,11 +1325,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (key === 'c') {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
-    else if (key === 't') panel.toggle();
-    else if (key === 'q') setQuality(quality === 'high' ? 'low' : 'high');
+    else if (key === 't' && panel) panel.toggle();
+    else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
+    else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
-    else if (key === 'l') window.location.assign(switchAddress(window.location.href, 'lab'));
-    else if (key === 'f') {
+    else if (key === 'l' && dev) window.location.assign(switchAddress(window.location.href, 'lab'));
+    else if (key === 'f' && dev) {
       readout.hidden = !readout.hidden;
       if (!readout.hidden) renderReadout();
     } else if (key === 'arrowup' && mode === 'fly') speed = Math.min(fly.speedRange[1], speed * 1.25);
@@ -1176,11 +1347,29 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   let choice = 0;
   /** The choices' buttons on the card in the middle, in order: a favourite's ✕ is clicked, never chosen. */
-  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove)')];
+  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove):not(.world-setting-step)')];
   /** How many choices the card in the middle has: none while it is hidden. */
-  const choiceCount = (): number => (screen.name === 'favourites' ? favouriteChoices().length : menuFor(screen, starredNow()).length);
+  const choiceCount = (): number => {
+    if (screen.name === 'favourites') return favouriteChoices().length;
+    if (screen.name === 'settings') return settingRows(settings).length;
+    if (screen.name === 'controls') return 1;
+    return menuFor(screen, starredNow()).length;
+  };
   /** Picks the choice shown as chosen. */
+  /** The choice on a card moved up (-1) or down (1). */
+  const moveChoice = (by: -1 | 1): void => {
+    setChoice(choiceAfter(choice, choiceCount(), by));
+  };
   const pickChoice = (): void => {
+    if (screen.name === 'settings') {
+      const row = settingRows(settings)[choice];
+      if (row) pickSettingRow(row.row);
+      return;
+    }
+    if (screen.name === 'controls') {
+      act('back');
+      return;
+    }
     if (screen.name !== 'favourites') {
       const picked = menuFor(screen, starredNow())[choice];
       if (picked) act(picked.move);
@@ -1292,6 +1481,119 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     focused.focus();
   };
   /**
+   * The settings changed (M6.6b): kept, and what changed applied at once (the quality drawn again, the sound's volumes
+   * and mute, the time of day, the camera's distance on the next frame); the settings card written again if shown.
+   */
+  function changeSettings(next: Settings): void {
+    const before = settings;
+    settings = next;
+    writeSettings(storage, settings);
+    if (next.quality !== before.quality) setQuality(next.quality);
+    if (next.muted !== before.muted || next.music !== before.music || next.effects !== before.effects) {
+      applySound();
+      showSound();
+    }
+    // The effects' volume heard as it is changed: the lap's chime once.
+    if (next.effects !== before.effects) sound.cue('lap');
+    if (next.time !== before.time && shown) {
+      setTime(periodHour(next.time) ?? seedHour);
+      addressTime(next.time === null ? null : hour);
+      renderControls();
+    }
+    if (screen.name === 'settings') renderScreen(true);
+  }
+  /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
+  const stepSetting = (step: 1 | -1): void => {
+    const row = settingRows(settings)[choice];
+    if (row?.changes) changeSettings(changeSetting(settings, row.row, step));
+  };
+  /** A row of the settings card picked (Enter, A or a click): a setting stepped on, the controls card, or back. */
+  const pickSettingRow = (row: SettingRow): void => {
+    if (row === 'controls') act('controls');
+    else if (row === 'back') act('back');
+    else changeSettings(changeSetting(settings, row, 1));
+  };
+  /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
+  const renderSettingRows = (): HTMLElement[] => {
+    const parts: HTMLElement[] = [];
+    const list = document.createElement('div');
+    list.className = 'world-settings';
+    settingRows(settings).forEach((row, index) => {
+      const button = choiceButton(
+        index,
+        () => {
+          choice = index;
+          pickSettingRow(row.row);
+        },
+        'settings-row',
+      );
+      button.className = 'world-setting';
+      const label = document.createElement('span');
+      label.className = 'world-setting-label';
+      label.textContent = row.label;
+      button.append(label);
+      if (!row.changes) {
+        list.append(button);
+        return;
+      }
+      const value = document.createElement('span');
+      value.className = 'world-setting-value';
+      value.dataset.testid = 'setting-value';
+      value.textContent = row.value;
+      button.append(value);
+      // Clicked, never chosen with the keys (left and right do that): out of the Tab order.
+      const step = (by: 1 | -1, text: string, testId: string, name: string): HTMLButtonElement => {
+        const arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'world-setting-step';
+        arrow.dataset.testid = testId;
+        arrow.textContent = text;
+        arrow.tabIndex = -1;
+        arrow.setAttribute('aria-label', `${name} ${row.label}`);
+        arrow.addEventListener('click', () => {
+          choice = index;
+          changeSettings(changeSetting(settings, row.row, by));
+        });
+        return arrow;
+      };
+      const holder = document.createElement('div');
+      holder.className = 'world-setting-row';
+      holder.append(step(-1, '◀', 'setting-less', 'Less'), button, step(1, '▶', 'setting-more', 'More'));
+      list.append(holder);
+    });
+    parts.push(list);
+    parts.push(line(storage ? 'Kept in this browser' : 'Kept until the page is closed', 'world-menu-quiet world-settings-kept', 'settings-kept'));
+    parts.push(line(SETTINGS_KEYS, 'world-menu-quiet world-settings-keys', 'settings-keys'));
+    return parts;
+  };
+  /** The controls card (M6.6b): every control by key and by button, then Back. */
+  const renderControlsCard = (): void => {
+    const table = document.createElement('div');
+    table.className = 'world-controls-list';
+    const cell = (text: string, className: string): HTMLSpanElement => {
+      const span = document.createElement('span');
+      span.className = className;
+      span.textContent = text;
+      return span;
+    };
+    const head = document.createElement('p');
+    head.className = 'world-controls-row world-controls-head';
+    head.append(cell('', 'world-controls-action'), cell('Keyboard', 'world-controls-keys'), cell('Controller', 'world-controls-pad'));
+    table.append(head);
+    for (const control of controlsFor(dev)) {
+      const row = document.createElement('p');
+      row.className = 'world-controls-row';
+      row.dataset.testid = 'controls-row';
+      row.append(cell(control.action, 'world-controls-action'), cell(control.keys, 'world-controls-keys'), cell(control.pad || '–', 'world-controls-pad'));
+      table.append(row);
+    }
+    ref('menuBody').replaceChildren(table);
+    const back = choiceButton(0, () => act('back'));
+    back.textContent = 'Back';
+    ref('menuChoices').replaceChildren(back, line('Esc goes back', 'world-menu-quiet world-settings-keys', 'controls-keys'));
+    setChoice(0);
+  };
+  /**
    * Writes the card in the middle for the screen the page is on, or hides it while the car is driven (Tane, M4.0).
    *
    * @param keepChoice keep the choice where it is (the star pressed, a favourite removed) rather than on the first
@@ -1300,10 +1602,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     document.body.dataset.screen = screen.name;
     const menu = menuFor(screen, starredNow());
     const favourites = screen.name === 'favourites';
-    ref('menu').hidden = menu.length === 0 && !favourites;
-    ref('menu').classList.toggle('world-menu-wide', favourites);
-    // On the title and the Favourites card the card in the middle names the islands, so the corner card stands aside.
-    ref('titleCard').hidden = screen.name === 'title' || favourites;
+    const ownCard = screen.name === 'settings' || screen.name === 'controls';
+    ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
+    ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
+    // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
+    ref('titleCard').hidden = screen.name === 'title' || favourites || ownCard;
     // A seed or share code is typed on the title only; what was wrong with the last one goes with it.
     ref('seedForm').hidden = screen.name !== 'title';
     renderGhostNote();
@@ -1327,8 +1630,20 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       setChoice(index);
       return;
     }
+    if (screen.name === 'settings') {
+      ref('menuHeading').textContent = 'Settings';
+      ref('menuBody').replaceChildren();
+      ref('menuChoices').replaceChildren(...renderSettingRows());
+      setChoice(keepChoice ? Math.min(choice, settingRows(settings).length - 1) : 0);
+      return;
+    }
+    if (screen.name === 'controls') {
+      ref('menuHeading').textContent = 'Controls';
+      renderControlsCard();
+      return;
+    }
     if (menu.length === 0) return;
-    const name = shown?.track.name ?? 'Seed Circuit';
+    const name = shown?.track.name ?? GAME_NAME;
     const code = ref('code').textContent ?? '';
     const body: HTMLElement[] = [];
     if (screen.name === 'title') {
@@ -1374,6 +1689,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (!next) return;
     const before = screen;
     screen = next;
+    if (m === 'back' && before.name === 'controls') {
+      // Back on the settings with the choice on Controls.
+      renderScreen();
+      setChoice(settingRows(settings).findIndex((r) => r.row === 'controls'));
+      renderControls();
+      return;
+    }
     if (m === 'start' || m === 'freeDrive' || m === 'restart' || (m === 'loaded' && screen.name === 'race')) {
       // A new simulation of the same island, a race on the race's screen, and the camera behind the car. A favourite's
       // island just in (M5.5) gets its simulation from `buildSim`, straight after.
@@ -1408,6 +1730,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     renderScreen();
     renderControls();
     drawCar();
+  }
+  /** Whether the driving is paused: on the pause card, or on the settings opened from it (M6.6b). */
+  function pausedNow(): boolean {
+    return screen.name === 'paused' || ((screen.name === 'settings' || screen.name === 'controls') && screen.from.name === 'paused');
+  }
+  /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
+  function behindCards(): boolean {
+    if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
+    return screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {
@@ -1458,7 +1789,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         applyTuning();
         const state = driving.run(count, makeInput(raw));
         // Drawn at once, with no step of the page's own and the camera straight behind the car.
-        driving.frame(0, makeInput({}), false, groundAt);
+        driving.frame(0, makeInput({}), false, groundAt, roomAt);
         drawCar();
         checkFinished();
         aimCamera();
@@ -1471,7 +1802,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         applyTuning();
         let state = sim.state();
         for (const packed of inputs) state = driving.run(1, unpackInput(packed));
-        driving.frame(0, makeInput({}), false, groundAt);
+        driving.frame(0, makeInput({}), false, groundAt, roomAt);
         drawCar();
         checkFinished();
         aimCamera();
@@ -1497,6 +1828,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       shown: () => ghostShown && { position: { ...ghostShown.position }, rotation: { ...ghostShown.rotation } },
       driver: () => ghost?.driver ?? null,
       visible: () => ghostVisible,
+    },
+    sound: {
+      status: () => sound.status(),
+    },
+    settings: {
+      now: () => ({ ...settings }),
     },
   };
 }

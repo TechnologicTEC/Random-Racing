@@ -13,13 +13,20 @@ const SHEET_MOST = 100;
 /** Address options only the lab understands: an address with one of them opens the lab, so links from before step 16 still work. */
 const LAB_ONLY = ['candidate', 'minRadius', 'gapWidths'] as const;
 
+/** Developer mode (Tane after M6.6b): `dev=1` in the address. The lab, the sheets, the tuning panel and the frame times need it. */
+export function devMode(params: URLSearchParams): boolean {
+  return params.get('dev') === '1';
+}
+
 /**
- * Which page an address opens. The 3D view is the default; `?lab=1` opens the
+ * Which page an address opens. The 3D view is the default; in developer mode `?lab=1` opens the
  * track lab, `?sheet=20&from=1` and `?seeds=5,99` contact sheets. `?view=3d`,
  * from before the 3D view was the default, still opens it whatever else is asked.
  */
 export function choosePage(params: URLSearchParams): Page {
   if (params.get('view') === '3d') return { kind: 'world' };
+  // The lab and the contact sheets are ours, not the players' (Tane after M6.6b): only in developer mode.
+  if (!devMode(params)) return { kind: 'world' };
   const listed = (params.get('seeds') ?? '')
     .split(',')
     .map((text) => parseSeedInput(text)?.seed)

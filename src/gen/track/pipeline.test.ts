@@ -23,7 +23,7 @@ describe('generateTrack', () => {
 
   it('records the seed and generator version', () => {
     expect(result.seed).toBe(48213);
-    expect(result.generatorVersion).toBe(0);
+    expect(result.generatorVersion).toBe(1);
   });
 
   it('generates 30 candidates', () => {

@@ -60,6 +60,22 @@ describe('cloudGlow', () => {
     expect(late[0] + late[1] + late[2]).toBeLessThan(day[0] + day[1] + day[2]);
     expect(late[0] / late[2]).toBeGreaterThan(day[0] / day[2]);
   });
+
+  it('turns pale pink-white with a low sun, not the grey-brown of the dim sky (M6.3f)', () => {
+    const { glow, sunsetWarm } = config.render.clouds;
+    const dawn = daylightAt(7, 0, daylight);
+    const plain = cloudGlow(dawn, glow, daylight.skyStrength);
+    const warm = cloudGlow(dawn, glow, daylight.skyStrength, sunsetWarm);
+    expect(warm[0] + warm[1] + warm[2]).toBeGreaterThan((plain[0] + plain[1] + plain[2]) * 1.1);
+    expect(warm[0]).toBeGreaterThan(warm[1]);
+    expect(warm[1]).toBeGreaterThan(warm[2]);
+    expect(warm[0] / warm[2]).toBeGreaterThan(1.2);
+  });
+
+  it('keeps the day s clouds as they were: no glow, no warming', () => {
+    expect(midday.sunset).toBe(0);
+    expect(cloudGlow(midday, 0.7, daylight.skyStrength, config.render.clouds.sunsetWarm)).toEqual(cloudGlow(midday, 0.7, daylight.skyStrength));
+  });
 });
 
 describe('cloudMatrices', () => {

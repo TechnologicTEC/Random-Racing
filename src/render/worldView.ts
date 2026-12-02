@@ -4,6 +4,8 @@ import type { Point3 } from '../camera/flyAlong';
 import type { RenderConfig } from '../config';
 import type { HeightField, WorldResult } from '../gen/types';
 import { sampleField } from '../gen/world/heightfield';
+import type { TunnelRoom } from '../gen/road/tunnels';
+import { surfaceOf } from '../gen/world/tunnelWorld';
 import { createBloom } from './bloom';
 import type { KartPose } from './carShape';
 import { createCarView, createGhostView, type EffectTextures } from './carView';
@@ -22,9 +24,10 @@ import { createRoadMaterial, createRoadMesh } from './road';
 import { shadowReach } from './nearShadows';
 import { createShadeView } from './shadeView';
 import { createSkyDome } from './sky';
-import { buildTerrainChunks, chunkStrides, detailOptions } from './terrainChunks';
-import { createWater } from './water';
+import { buildTerrainChunks, chunkStrides, coveredColours, detailOptions } from './terrainChunks';
+import { createWater, type Water } from './water';
 import { waterDepthGrid } from './waterDepth';
+import { dimColours, tunnelLightAt } from './tunnelLight';
 
 /** What the renderer is drawing, for checks and the performance pass. */
 export interface ViewStats {
@@ -82,8 +85,8 @@ export interface PixelCounts {
 
 /** The 3D picture of a world. It only draws data it is given; it decides nothing about the world. */
 export interface WorldView {
-  /** Replaces whatever is shown with this world. */
-  load(world: WorldResult): void;
+  /** Replaces whatever is shown with this world; `rooms` (`tunnelRooms`) dims what lies inside its tunnels (M6.2c). */
+  load(world: WorldResult, rooms?: (x: number, z: number) => TunnelRoom | null): void;
   /** Lights the world, and colours its sky and haze, for a moment of the day. */
   setDaylight(light: Daylight): void;
   /** Moves the sea's waves to this many seconds on their clock. */
@@ -177,6 +180,17 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   const shade = createShadeView(cfg.shadows, cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade));
   const water = createWater(cfg.seaSize, cfg.water, shade);
   scene.add(water.mesh);
+  // A hill river's still water (M6.1d-3), made with each world that has one; lit, timed and shown as the sea is.
+  let still: Water | null = null;
+  let stillLight: Daylight | null = null;
+  let stillTime = cfg.water.stillTime;
+  let waterShown = true;
+  const dropStill = (): void => {
+    if (!still) return;
+    scene.remove(still.mesh);
+    still.dispose();
+    still = null;
+  };
   const seaGeometry = new THREE.PlaneGeometry(cfg.seaSize, cfg.seaSize).rotateX(-Math.PI / 2);
 
   // The bed of the open sea, the same colour as the deepest ground, so the
@@ -187,6 +201,9 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   scene.add(floor);
 
   const groundMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 });
+  // Of what is drawn with it only the tunnels' lids cast (M6.2c): a lid is one sheet facing up, which Three.js leaves out of
+  // the shadow maps (it draws a material's other side there), so the trees on it cast into the tunnel under it.
+  groundMaterial.shadowSide = THREE.DoubleSide;
   shade.patch(groundMaterial);
   const ground = new THREE.Group();
   scene.add(ground);
@@ -207,19 +224,27 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   scene.add(ghost.object);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5).
   const bloom = createBloom(renderer, cfg.bloom);
-  const speedLinesView = createSpeedLinesView();
+  const speedLinesView = createSpeedLinesView(cfg.car);
   const smokeLight = new THREE.Color();
-  const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin);
+  const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin, cfg.clouds.sunsetWarm);
   scene.add(clouds.object);
 
   // Grass blades in fields that follow the camera, swayed by the sea's wind.
-  const grass = createGrassView(cfg.grass, cfg.water.wind, shade);
+  const grass = createGrassView(cfg.grass, cfg.water.wind, cfg.groundSplitSteep, shade);
   scene.add(grass.object);
   let grassShown = true;
+  /** The land's top for the grass where a tunnel's lid is over the ground (M6.2b-3); null where it reads the water's heights. */
+  let grassHeights: THREE.DataTexture | null = null;
+  const dropGrassHeights = (): void => {
+    grassHeights?.dispose();
+    grassHeights = null;
+  };
   /** How many pieces of ground are drawn at each level of detail. */
   let levels: [number, number, number] = [0, 0, 0];
   /** The ground of the world shown, to tell how high the camera is above it. */
   let land: HeightField | null = null;
+  /** The share of the light at a point of the world shown, less inside its tunnels (M6.2c); null with no tunnel. */
+  let lightAt: ((x: number, y: number, z: number) => number) | null = null;
   /** The point the camera was last aimed at. */
   const aim = new THREE.Vector3();
   const onePixel = new Uint8Array(4);
@@ -244,21 +269,48 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   };
 
   return {
-    load(world) {
+    load(world, rooms) {
       clearGround();
+      // The light left at a point, inside a tunnel less (M6.2c).
+      lightAt = rooms ? (x, y, z) => tunnelLightAt(rooms(x, z), y, cfg.tunnels) : null;
+      car.setShare(1);
       const winner = world.track.candidates[world.track.winnerIndex]!;
       // Ground far from the road is only ever seen from a distance, so it is drawn with fewer triangles; so is deep sea bed.
       const options = detailOptions(cfg, winner.line);
       const depths = waterDepthGrid(world.ground, cfg.seaFloorDepth);
       water.setDepths(depths);
-      // The grass stands on the same heights the water measures its depth from, and only where the ground is drawn in full.
-      grass.load(water.depthTexture(), depths, grassGrid(world, cfg.grass, chunkStrides(world.ground, options)));
+      dropStill();
+      if (world.stillWater) {
+        const shape = new THREE.BufferGeometry();
+        shape.setAttribute('position', new THREE.BufferAttribute(world.stillWater.mesh.positions, 3));
+        shape.setIndex(new THREE.BufferAttribute(world.stillWater.mesh.indices, 1));
+        shape.computeBoundingSphere();
+        still = createWater(0, cfg.water, shade, { geometry: shape, level: world.stillWater.level });
+        still.setDepths(depths);
+        if (stillLight) still.setDaylight(stillLight);
+        still.setTime(stillTime);
+        still.mesh.visible = waterShown;
+        scene.add(still.mesh);
+      }
+      // The grass stands on the same heights the water measures its depth from, and only where the ground is drawn in full;
+      // where a tunnel's lid is the top of the land, on the lid (M6.2b-3).
+      const landTop = surfaceOf(world.ground, world.road.tunnels.top);
+      dropGrassHeights();
+      if (landTop !== world.ground) {
+        grassHeights = new THREE.DataTexture(landTop.height, landTop.size, landTop.size, THREE.RedFormat, THREE.FloatType);
+        grassHeights.magFilter = THREE.NearestFilter;
+        grassHeights.minFilter = THREE.NearestFilter;
+        grassHeights.generateMipmaps = false;
+        grassHeights.needsUpdate = true;
+      }
+      grass.load(grassHeights ?? water.depthTexture(), depths, grassGrid(world, cfg.grass, chunkStrides(world.ground, options)));
       land = world.ground;
       const chunks = buildTerrainChunks(world.ground, world.cover, options);
       levels = [0, 0, 0];
       for (const chunk of chunks) {
         levels[chunk.stride >= 4 ? 2 : chunk.stride >= 2 ? 1 : 0]++;
         const geometry = new THREE.BufferGeometry();
+        if (lightAt) dimColours(chunk.positions, chunk.colors, lightAt);
         geometry.setAttribute('position', new THREE.BufferAttribute(chunk.positions, 3));
         geometry.setAttribute('color', new THREE.BufferAttribute(chunk.colors, 3));
         geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
@@ -275,15 +327,40 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       const gate = createRoadMesh(world.road.gate, roadMaterial);
       // The gates a lap is counted by (M5.4d).
       const lapGates = createRoadMesh(world.road.lapGates.mesh, roadMaterial);
-      for (const mesh of [asphalt, kerbs, barriers, gate, lapGates]) mesh.receiveShadow = true;
-      // Kerbs lie flat on the road; the barriers and the gates stand up and cast.
-      for (const mesh of [barriers, gate, lapGates]) {
+      // The bridges' decks and pillars (M6.1b).
+      const bridges = createRoadMesh(world.road.bridges.mesh, roadMaterial);
+      // The tunnels' walls, ceilings and portals (M6.2b).
+      const tunnels = createRoadMesh(world.road.tunnels.mesh, roadMaterial);
+      for (const mesh of [asphalt, kerbs, barriers, gate, lapGates, bridges, tunnels]) mesh.receiveShadow = true;
+      // What lies inside a tunnel is dimmed; its lid is not, being the top of the land.
+      if (lightAt) {
+        for (const mesh of [asphalt, kerbs, barriers, tunnels]) {
+          const { position, color } = mesh.geometry.attributes as Record<string, THREE.BufferAttribute>;
+          dimColours(position!.array as Float32Array, color!.array as Float32Array, lightAt);
+        }
+      }
+      // Kerbs lie flat on the road; the barriers, the gates, the bridges and the tunnels stand up and cast.
+      for (const mesh of [barriers, gate, lapGates, bridges, tunnels]) {
         mesh.castShadow = true;
         mesh.layers.enable(CASTER_LAYER);
       }
-      road.add(asphalt, kerbs, barriers, gate, lapGates);
+      road.add(asphalt, kerbs, barriers, gate, lapGates, bridges, tunnels);
+      // The tunnels' lids (M6.2b): the hillside given back over each cutting, drawn as the ground is, and casting over the road.
+      if (world.road.tunnels.lid.indices.length > 0) {
+        const shape = new THREE.BufferGeometry();
+        shape.setAttribute('position', new THREE.BufferAttribute(world.road.tunnels.lid.positions, 3));
+        shape.setAttribute('color', new THREE.BufferAttribute(coveredColours(world.road.tunnels.lid), 3));
+        shape.setIndex(new THREE.BufferAttribute(world.road.tunnels.lid.indices, 1));
+        shape.computeBoundingSphere();
+        const lid = new THREE.Mesh(shape, groundMaterial);
+        lid.receiveShadow = true;
+        lid.castShadow = true;
+        lid.layers.enable(CASTER_LAYER);
+        ground.add(lid);
+      }
       decor.load(world.decor);
-      shade.setGround(world.ground);
+      // The land's shadows fall from the lids too (M6.2b-3).
+      shade.setGround(landTop);
       shade.setClouds(world.clouds);
       clouds.load(world.clouds);
     },
@@ -305,12 +382,16 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       sky.update(light);
       shade.setSun(light.sun);
       water.setDaylight(light);
+      stillLight = light;
+      still?.setDaylight(light);
       clouds.setDaylight(light);
       grass.setDaylight(light);
     },
 
     setWaveTime(seconds) {
       water.setTime(seconds);
+      stillTime = seconds;
+      still?.setTime(seconds);
     },
 
     setCloudTime(seconds) {
@@ -341,6 +422,8 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     setWaterShown(shown) {
       water.mesh.visible = shown;
+      waterShown = shown;
+      if (still) still.mesh.visible = shown;
     },
 
     setCamera(eye, look) {
@@ -357,6 +440,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     setCar(pose) {
       car.set(pose);
+      if (pose) car.setShare(lightAt ? lightAt(pose.position.x, pose.position.y, pose.position.z) : 1);
     },
 
     setGhost(pose, opacity) {
@@ -502,6 +586,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       roadMaterial.dispose();
       seaGeometry.dispose();
       water.dispose();
+      dropStill();
       floorMaterial.dispose();
       sky.dispose();
       decor.dispose();
@@ -511,6 +596,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       speedLinesView.dispose();
       clouds.dispose();
       grass.dispose();
+      dropGrassHeights();
       renderer.dispose();
     },
   };

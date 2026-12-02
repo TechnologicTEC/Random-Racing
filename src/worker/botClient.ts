@@ -1,4 +1,4 @@
-import type { GameConfig } from '../config';
+import { GENERATOR_VERSION, type GameConfig } from '../config';
 import type { BotRequest, BotResponse } from './botProtocol';
 
 /** The few parts of a Worker the bot client uses, so tests can supply a stand-in. */
@@ -17,8 +17,8 @@ export interface BotRace {
 }
 
 export interface BotClient {
-  /** Races the bot round a seed's island in the bot's worker, with this handling. */
-  race(seed: number, config: GameConfig): Promise<BotRace>;
+  /** Races the bot round a seed's island in the bot's worker, with this handling, on generator `version` (today's unless given). */
+  race(seed: number, config: GameConfig, version?: number): Promise<BotRace>;
   /** Stops the race under way, if any: the worker is stopped and what is waiting refused. The next race starts a new one. */
   cancel(): void;
 }
@@ -55,11 +55,11 @@ export function createBotClient(startWorker: () => BotWorkerLike = startBotWorke
   };
 
   return {
-    race: (seed, config) =>
+    race: (seed, config, version = GENERATOR_VERSION) =>
       new Promise((resolve, reject) => {
         const id = nextId++;
         waiting.set(id, { resolve, reject });
-        ensureWorker().postMessage({ id, seed, config });
+        ensureWorker().postMessage({ id, version, seed, config });
       }),
     cancel() {
       worker?.terminate();

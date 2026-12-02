@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { config } from '../config';
+import { config, GENERATOR_VERSION } from '../config';
 import { generateWorld } from '../gen';
 import { loadRapier } from '../sim/physics/rapier';
 import { replayRun, unpackRun } from '../sim/record';
@@ -17,7 +17,7 @@ async function run(request: BotRequest, rapier = loadRapier): Promise<Array<{ re
 
 describe('the bot worker (handleBotRequest)', () => {
   it("answers with the bot's race of the seed, packed, handing its bytes over, and it replays to its fingerprint", async () => {
-    const posted = await run({ id: 3, seed: 7, config });
+    const posted = await run({ id: 3, version: 1, seed: 7, config });
     expect(posted).toHaveLength(1);
     const { response, transfer } = posted[0]!;
     if (response.type !== 'done' || !response.bytes) throw new Error('expected the bot to finish its race');
@@ -30,8 +30,13 @@ describe('the bot worker (handleBotRequest)', () => {
     expect(replayRun(await loadRapier(), generateWorld(7, config), config, record)).toBe(record.hash);
   }, 120_000);
 
+  it('answers a request for a generator version this game does not have with an error naming it (M6.8b)', async () => {
+    const posted = await run({ id: 6, version: 2, seed: 7, config });
+    expect(posted.map((p) => p.response)).toEqual([{ id: 6, type: 'error', message: 'Generator v2 is not in this game, which has v1' }]);
+  });
+
   it('answers with an error when the work fails, never throwing', async () => {
-    const posted = await run({ id: 8, seed: 7, config }, () => Promise.reject(new Error('no physics here')));
+    const posted = await run({ id: 8, version: 1, seed: 7, config }, () => Promise.reject(new Error('no physics here')));
     expect(posted.map((p) => p.response)).toEqual([{ id: 8, type: 'error', message: 'no physics here' }]);
   });
 });
@@ -63,6 +68,8 @@ describe('the bot client (createBotClient)', () => {
     const seven = client.race(7, config);
     const eight = client.race(8, config);
     expect(worker.held.map((r) => r.seed)).toEqual([7, 8]);
+    // Today's generator unless another is asked for (M6.8b).
+    expect(worker.held.map((r) => r.version)).toEqual([GENERATOR_VERSION, GENERATOR_VERSION]);
     worker.answer({ id: worker.held[1]!.id, type: 'done', bytes: null, ms: 5 });
     worker.answer({ id: worker.held[0]!.id, type: 'done', bytes: Uint8Array.from([1, 2]), ms: 6 });
     expect(await eight).toEqual({ bytes: null, ms: 5 });

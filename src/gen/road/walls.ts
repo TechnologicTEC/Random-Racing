@@ -1,6 +1,6 @@
 import type { GenConfig } from '../../config';
 import { Grid } from '../../core/grid';
-import type { CenterLine, HeightField, Section, WallSpan } from '../types';
+import type { BridgeSpan, CenterLine, HeightField, Section, WallSpan } from '../types';
 import { sampleField } from '../world/heightfield';
 
 export interface WallInput {
@@ -14,6 +14,10 @@ export interface WallInput {
   sections: readonly Section[];
   /** The island with the road fitted into it and the coast carved: the ground that is drawn and driven on. */
   ground: HeightField;
+  /** Where the road runs on bridges (M6.1b): both sides walled, the walls' railings. */
+  bridges?: readonly BridgeSpan[];
+  /** Where the road runs in tunnels (M6.2b): both sides walled, in front of the tunnel's own walls. */
+  tunnels?: readonly BridgeSpan[];
 }
 
 /**
@@ -25,7 +29,9 @@ export interface WallInput {
  * - on the outside of every real corner (not kinks), from a little before it to a little after;
  * - where another part of the lap runs close by on that side, so no one can cut across to it;
  * - where the ground beside the road rises or falls steeply: cuttings, embankments, cliffs, gorges;
- * - beside the start gate, whose posts stand outside the walls.
+ * - beside the start gate, whose posts stand outside the walls;
+ * - along both sides of a bridge, as its railings (M6.1b), running on past each end far enough that their sloping
+ *   ends are off the bridge; and so through a tunnel (M6.2b), their sloping ends outside its portals.
  *
  * Everywhere else the roadside is open: grass to run wide onto, and gentle
  * sand down to the sea. Openings too short to be worth having are closed, and
@@ -56,6 +62,10 @@ export function findWalls(input: WallInput, cfg: GenConfig): WallSpan[] {
       for (let k = -lead; k < section.sampleCount + trail; k++) mark(section.startIndex + k);
     }
     for (let k = -gate; k < gate; k++) mark(k);
+    const runOn = railingRunOn(line.spacing, rules);
+    for (const span of [...(input.bridges ?? []), ...(input.tunnels ?? [])]) {
+      for (let k = -runOn; k < span.sampleCount - 1 + runOn; k++) mark(span.startIndex + k);
+    }
     const close = side > 0 ? beside.right : beside.left;
     for (let i = 0; i < n; i++) {
       if (close[i] === 1 || steepBeside(input, i, side, cfg)) need[i] = 1;
@@ -208,4 +218,12 @@ function besideOtherSections(line: CenterLine, minArc: number, distance: number)
     }
   }
   return { right, left };
+}
+
+/**
+ * How many pieces a bridge's railing runs on past each end of the deck (M6.1b): the sloping end of a wall takes
+ * `taper` metres; one more piece, and the railing is at full height over the whole deck.
+ */
+export function railingRunOn(spacing: number, rules: Pick<GenConfig['road']['walls'], 'taper'>): number {
+  return Math.ceil(rules.taper / spacing) + 1;
 }

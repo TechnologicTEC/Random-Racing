@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { letGo, slideAtLeast, slideTo } from './drifting';
+import { letGo, offRoad, slideAtLeast, slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -21,6 +21,8 @@ test('builds the island in 3D and draws land and sea', async ({ page }) => {
 
   await expect(page.locator('body')).toHaveAttribute('data-world-seed', '42');
   await expect(page.getByTestId('world-name')).toHaveText('Thalgard Circuit');
+  // The game's name (M6.9a, Tane 2026-12-02): Random Racing, no longer the working title.
+  await expect(page).toHaveTitle('Thalgard Circuit · Random Racing');
 
   const stats = await page.evaluate(() => window.seedCircuit.view!.stats());
   expect(stats.chunks).toBeGreaterThan(10);
@@ -88,8 +90,8 @@ test('still opens the 3D view from an old view=3d address', async ({ page }) => 
   await expect(page.getByTestId('world-name')).toHaveText('Thalgard Circuit');
 });
 
-test('L opens the lab on the seed shown, and the hint says so', async ({ page }) => {
-  await openWorld(page, 'view=3d&seed=48213&still=1&decor=off&cam=orbit');
+test('L opens the lab on the seed shown in developer mode, and the hint says so', async ({ page }) => {
+  await openWorld(page, 'view=3d&seed=48213&still=1&decor=off&cam=orbit&dev=1');
   await expect(page.getByTestId('world-hint')).toContainText('L opens the lab');
   await page.keyboard.press('l');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true', { timeout: 45_000 });
@@ -266,14 +268,15 @@ test.describe('time of day', () => {
   });
 
   test('names the time and its light on the title card and the clock', async ({ page }) => {
-    await openWorld(page, 'seed=42&still=1&time=17:45&cam=fly');
-    await expect(page.getByTestId('world-time')).toHaveText('17:45 · evening light');
+    // The exact slider is for developer mode (M6.6c).
+    await openWorld(page, 'seed=42&still=1&time=17:45&cam=fly&dev=1');
+    await expect(page.getByTestId('world-time')).toHaveText('17:45 · afternoon light');
     await expect(page.getByTestId('world-clock')).toHaveText('17:45');
     await expect(page.getByTestId('world-time-slider')).toHaveValue(String(17 * 60 + 45));
   });
 
   test('moves the time with the slider, redrawing the light, and brings back the seed s own time', async ({ page }) => {
-    await openWorld(page, 'seed=42&still=1&cam=fly');
+    await openWorld(page, 'seed=42&still=1&cam=fly&dev=1');
     const seeds = await page.locator('body').getAttribute('data-world-time');
     const before = await page.evaluate(() => window.seedCircuit.view!.pixelCounts().digest);
     const target = seeds === '08:00' ? '18:00' : '08:00';
@@ -305,13 +308,16 @@ test.describe('time of day', () => {
     );
   });
 
-  test('draws an evening sky darker, and its light warmer, than a midday one', async ({ page }) => {
-    // Seed 9 is flat with no mountain, so the top of a flying view is open sky.
+  test('draws an evening s ground darker, its sky low down and its light warmer, than a midday one', async ({ page }) => {
+    // Seed 9 is flat with no mountain, so the top of a flying view is open sky. Since M6.3f the sky high up at 19:15
+    // is as light as midday's (the low-sun hours were made lighter, Tane): the evening shows in the ground and the
+    // warm sky near the horizon.
     await openWorld(page, 'seed=9&still=1&lap=0.3&time=13:00&cam=fly');
     const midday = await page.evaluate(() => window.seedCircuit.view!.pixelCounts());
     await openWorld(page, 'seed=9&still=1&lap=0.3&time=19:15&cam=fly');
     const evening = await page.evaluate(() => window.seedCircuit.view!.pixelCounts());
-    expect(brightness(evening.bands[0]!)).toBeLessThan(brightness(midday.bands[0]!) * 0.9);
+    expect(brightness(evening.bands[3]!)).toBeLessThan(brightness(midday.bands[3]!) * 0.8);
+    expect(warmth(evening.bands[1]!)).toBeGreaterThan(warmth(midday.bands[1]!) * 1.08);
     expect(warmth(evening.mean)).toBeGreaterThan(warmth(midday.mean) * 1.08);
   });
 
@@ -576,7 +582,7 @@ test.describe('shadows of the land and the clouds', () => {
   });
 
   test('works the shadows out again when the time of day moves', async ({ page }) => {
-    await openWorld(page, 'seed=1&still=1&cam=orbit&time=07:00');
+    await openWorld(page, 'seed=1&still=1&cam=orbit&time=07:00&dev=1');
     expect((await page.evaluate(() => window.seedCircuit.view!.stats())).shaded).toBeGreaterThan(0.2);
     await page.getByTestId('world-time-slider').fill(String(13 * 60));
     await expect(page.locator('body')).toHaveAttribute('data-world-time', '13:00');
@@ -750,8 +756,8 @@ test.describe('frame times', () => {
     await expect(readout).toHaveText(/\d+(\.\d)? ms · \d+ fps · \d+k triangles · \d+ calls/);
   });
 
-  test('keeps the readout hidden until F is pressed, and hides it again', async ({ page }) => {
-    await openWorld(page, 'seed=7&cam=fly');
+  test('keeps the readout hidden until F is pressed in developer mode, and hides it again', async ({ page }) => {
+    await openWorld(page, 'seed=7&cam=fly&dev=1');
     const readout = page.getByTestId('world-frames');
     await expect(readout).toBeHidden();
     await page.keyboard.press('f');
@@ -797,7 +803,7 @@ test.describe('3D screenshots', () => {
   const seeds = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [1, 7, 42, 100, 2024, 48213];
 
   /** Which close views to take as well as the overview. Override with LOOKS, for example: $env:LOOKS = "cut,water" */
-  const looks = process.env.LOOKS ? process.env.LOOKS.split(',') : ['cut', 'fill', 'bank', 'water', 'hairpin', 'start', 'summit', 'climb', 'car'];
+  const looks = process.env.LOOKS ? process.env.LOOKS.split(',') : ['cut', 'fill', 'bank', 'water', 'hairpin', 'start', 'summit', 'climb', 'bridge', 'car'];
 
   /** Points of the lap to photograph from the flying camera, as fractions. Override with LAPS, for example: $env:LAPS = "0.1,0.6" */
   const laps = process.env.LAPS ? process.env.LAPS.split(',') : ['0.02', '0.3', '0.55', '0.8'];
@@ -830,6 +836,12 @@ test.describe('3D screenshots', () => {
       await page.screenshot({ path: `test-results/screens/world-${name}-drive-start.png` });
       await page.evaluate(() => window.seedCircuit.drive!.run(300, { throttle: 1 }));
       await page.screenshot({ path: `test-results/screens/world-${name}-drive-5s.png` });
+    });
+    test(`island ${seed}, driving off the road: the dust`, async ({ page }) => {
+      await openWorld(page, `seed=${seed}&still=1&mode=free`);
+      await expect(page.locator('body')).toHaveAttribute('data-drive-car', 'shown', { timeout: 30_000 });
+      expect(await offRoad(page, seed), 'a way off the road').not.toBeNull();
+      await page.screenshot({ path: `test-results/screens/world-${name}-drive-dust.png` });
     });
     test(`island ${seed}, drifting: a slide with tier 3 sparks, then the boost's flame`, async ({ page }) => {
       // A slide may take several tries from the start line (`slideTo`), each drawing frames in software, and then the bot's

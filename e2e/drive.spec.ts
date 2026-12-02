@@ -361,12 +361,27 @@ test.describe('the look of the drift (6h-5: sprites and bloom)', () => {
     expect(bloomed.triangles).toBeGreaterThanOrEqual(plain.triangles);
     expect(bloomed.calls).toBeGreaterThan(plain.calls);
   });
+
+  test('effects=off draws a slide with none of its effects, for measuring what they cost (M6.5e); the drive is the same', async ({ page }) => {
+    test.setTimeout(180_000);
+    const sliding = async (query: string): Promise<{ sprites: number; step: number }> => {
+      await openDriving(page, query);
+      expect(await slideTo(page, 3)).toBe(true);
+      const step = await page.evaluate(() => window.seedCircuit.drive!.state()!.step);
+      return { sprites: Number(await page.locator('body').getAttribute('data-effect-sprites')), step };
+    };
+    const shown = await sliding('seed=7&still=1');
+    const none = await sliding('seed=7&still=1&effects=off');
+    expect(shown.sprites).toBeGreaterThan(50);
+    expect(none.sprites).toBe(0);
+    expect(none.step).toBe(shown.step);
+  });
 });
 
 test.describe('the tuning panel', () => {
   test('T opens it; moving the top speed changes the speed the car reaches; the copied text holds the value; the shared config is untouched', async ({ page }) => {
     const errors = collectErrors(page);
-    await openDriving(page, 'seed=42&still=1');
+    await openDriving(page, 'seed=42&still=1&dev=1');
     const fingerprint = await page.evaluate(() => window.seedCircuit.simHashFor(7));
     const panel = page.getByTestId('tuning-panel');
     await expect(panel).toBeHidden();
@@ -392,7 +407,7 @@ test.describe('the tuning panel', () => {
   });
 
   test('builds a new simulation for a car setting, and none for a camera setting', async ({ page }) => {
-    await openDriving(page, 'seed=42&still=1');
+    await openDriving(page, 'seed=42&still=1&dev=1');
     await page.keyboard.press('t');
     const body = page.locator('body');
     await expect(body).toHaveAttribute('data-tuning-builds', '0');

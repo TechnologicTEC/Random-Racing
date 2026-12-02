@@ -103,16 +103,72 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
 
 **Milestone 6: polish** (branch `milestone-6-polish`, issue #6; plan first; the steps: [`docs/plan/M6-polish.md`](plan/M6-polish.md))
 
-- [ ] **M6.0** Plan approved, with the order and the cut list agreed with Tane
-- [ ] **M6.1** Bridges
-- [ ] **M6.2** Tunnels
-- [ ] **M6.3** The look issues Tane picks
-- [ ] **M6.4** Sound
-- [ ] **M6.5** Effects
-- [ ] **M6.6** Settings
-- [ ] **M6.7** Speed and size
-- [ ] **M6.8** Generator `v1`
-- [ ] **M6.9** The brief's version 1 table checked line by line; README; pull request; **sign-off**; merge; release
+- [x] **M6.0** Plan approved, with the order and the cut list agreed with Tane (2026-11-25; Tane's answers and the parts in STATE.md, "Milestone 6")
+- **M6.1** Bridges:
+  - [x] **M6.1a** Bridge spans, pure; the earthworks rule skips fill on a span; measured over seeds 1 to 200 (2026-11-25)
+  - [x] **M6.1b** The bridge in the world: ground left natural, deck sides, railings, pillars (2026-11-25)
+  - [x] M6.1c and M6.1d planned in plan mode and approved by Tane (2026-11-26; the answers in `docs/plan/M6-polish.md`)
+  - [x] **M6.1c-1** The look by size: wooden or concrete; planks or a pale deck on top, railings to match; pictures of all three looks for Tane's yes (2026-11-26; planks 1 m, Tane)
+  - [x] **M6.1c-2** Under the deck by kind: timber trestles or concrete pillars; the visual bar's bridge row (2026-11-26)
+  - [x] **M6.1c-3** Tane's changes: a concrete bridge keeps the track's own colours and its first white railing; no blend (2026-11-26)
+  - [x] **M6.1d-1** Choosing a crossing, pure: sites, kinds, paths; measured over seeds 1 to 200 (2026-11-26)
+  - [x] **M6.1d-2** The crossing carved into the world: inlet, river and ravine, the bridge found on the carved ground (2026-11-26)
+  - [x] **M6.1d-3** The river high in the hills: its own water surface; the respawn in it (2026-11-26)
+  - [x] **M6.1e** Driven over at top speed; `look=bridge`; pictures (was M6.1c) (2026-11-26)
+- **M6.2** Tunnels:
+  - [x] **M6.2a** Tunnel spans, pure; the earthworks rule skips cut in a span; measured over seeds 1 to 200 (2026-11-27)
+  - [x] **M6.2b-1** The tunnel's shape in the world, not drawn: walls, ceiling, lid and portals; walls both sides; no lap gate, grass, tree or rock under a lid (2026-11-27)
+  - [x] **M6.2b-2** The tunnel drawn and hit: the lid in the ground's colours, walls, ceiling and portals; their colliders; pictures for Tane's yes (2026-11-27)
+  - [x] **M6.2b-3** Grass and trees on a tunnel's lid (Tane, 2026-11-27): the grass, the trees and the land's shadows read the lid's heights (2026-11-27)
+  - [x] **M6.2c** The chase camera under the lid; dimmer light inside; `look=tunnel`; pictures (2026-11-28)
+- [x] **Check-in 1 with Tane** after M6.2: drive over bridges and through tunnels (2026-11-28: it looks good, no changes)
+- **M6.3** The look issues Tane picked (2026-11-28: numbers 1, 2, 3, 4, 6, 7 and 11 of the list offered; generator ones first):
+  - [x] **M6.3a** The massif's foot uneven, not a round cone (generator): **dropped** (Tane, 2026-11-28: tried, it barely showed)
+  - [x] **M6.3b** Wider blends beside deep cuttings on steep ground (generator) (2026-11-28; 45 m, Tane)
+  - [x] **M6.3c** Mountain rock with soft, uneven edges; a less lumpy peak (generator) (2026-11-28; the peak left as it is, Tane)
+  - [x] **M6.3d** The saw-tooth tops of sea cliffs and cut banks (drawing; a generator fallback if Tane asks) (2026-11-28; over 70% steep, Tane)
+  - [x] **M6.3e** The sun's glare on the sea from above (drawing) (2026-11-28; 30% from high up, Tane)
+  - [x] **M6.3f** The time of day: clouds at a low sun, dawn and dusk light, the evening sky, the light's names (drawing) (2026-11-28; evening from 19:00, Tane)
+  - [x] **M6.3g** Smaller flower dabs near the chase camera (drawing) (2026-11-29)
+- **M6.4** Sound:
+  - [x] **M6.4a** Sound, pure (`src/audio/`) (2026-11-29)
+  - [x] **M6.4b** Sound on the page; M mutes (2026-11-29)
+- **M6.5** Effects (**the one step that may be cut**, Tane at M6.0; all four wanted, Tane 2026-11-29; split by Claude, each part's pictures for Tane's yes before its commit):
+  - [x] **M6.5a** Dust off the road, left in the world; tyre smoke only on the road (2026-11-29)
+  - [x] **M6.5b** Smoke and sparks reworked: the smoke left in the world, fuller; the sparks bigger, arcing and falling (2026-11-30)
+  - [x] **M6.5c** The boost flame seen from the chase camera (2026-11-30)
+  - [x] **M6.5d** Speed lines that can be seen (2026-11-30)
+  - [x] **M6.5e** The cost (`npm run perf`) and the visual bar's drive pictures taken again (2026-11-30)
+- [x] **Check-in 2 with Tane** after M6.5 (after M6.4 if M6.5 is cut): listen and look (2026-11-30; answers in STATE.md, "Check-in 2 with Tane")
+  - [x] **M6.5f** Tane's tuning: the flame straight back, the smoke and sparks a touch smaller (2026-11-30)
+- **M6.4 reworked** (Tane at check-in 2; planned and approved 2026-11-30):
+  - [x] **M6.4c** No engine; the ground under the wheels (pure and on the page) (2026-11-30)
+  - [x] **M6.4d** The race and menu cues, pure (2026-11-30)
+  - [x] **M6.4e** The cues on the page; Tane listens (2026-11-30; Tane to listen)
+  - [x] **M6.4f** Trimmed to Tane's picks (2026-11-30; sound from files, Tane)
+  - [x] **M6.4g** The sound files in: the countdown, the gravel, the finish (2026-11-30)
+  - [x] **M6.4h** The music: six tracks, one an island; the results loop; Tane listens (2026-12-01; Tane listened)
+  - [x] **M6.4i** The sound's balance (Tane, 2026-12-01): the music quieter; lowered under the countdown; stopped at the finish line (2026-12-01; Tane listened: good)
+- **M6.6** Settings:
+  - [x] **M6.6a** Settings, pure, kept in `localStorage` (2026-12-01)
+  - [x] **M6.6b** The settings card on the page (2026-12-01; Tane: fine)
+  - [x] **M6.6c** The time of day in four periods (Tane after M6.6b; 2026-12-01)
+  - [x] **M6.6d** Developer mode, `dev=1`: T, F, L, the lab and the sheets only for us (Tane after M6.6b; 2026-12-01; Tane: good)
+- **M6.7** Speed and size (measured and planned 2026-12-01; frame times and world times met, the load on Slow 4G missed; Tane's answers in STATE.md):
+  - [x] **M6.7a** `npm run load`: the built game's load time on Slow 4G and Fast 4G (2026-12-01)
+  - [x] **M6.7b** Rapier's WebAssembly in its own file, shared by the page and the bot worker (our own Vite plugin) (2026-12-01; Slow 4G 20 s to 11.9 s)
+  - [x] **M6.7c** The loading order: the bot's race and the effect pictures after the engine (2026-12-01; Slow 4G 10.6 s)
+  - [x] **M6.7c-2** The engine preloaded as the page opens (Tane, 2026-12-01; Slow 4G 8.8 s)
+  - [x] **M6.7d** The numbers recorded against the targets (2026-12-01; all three met)
+- **M6.8** Generator `v1` (planned 2026-12-01; Tane: keep every released version; v0 favourites keep the note):
+  - [x] **M6.8a** `v1` and the pin test (2026-12-01)
+  - [x] **M6.8b** The generator picked by version; `docs/GENERATOR_VERSIONS.md` (2026-12-01)
+- **M6.9** Version 1 (planned 2026-12-02; Tane: GitHub Pages, the name Random Racing, Claude's scripted check and Tane's checklist, no licence):
+  - [x] **M6.9a** The name: Random Racing (2026-12-02)
+  - [x] **M6.9b** Hosting: the build for `/Random-Racing/`, served under it and tested; the Pages workflow (2026-12-02)
+  - [x] **M6.9c** The version 1 table by script in Chrome, Edge and Firefox (`npm run version1`) (2026-12-02; two fixes)
+  - [x] **M6.9d** README for players; `docs/DEVELOPING.md`; version 1.0.0 (2026-12-02)
+  - [ ] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released
 
 ## The routine for one part
 
@@ -178,9 +234,10 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | --- | --- |
 | How many laps does a ghost cover: the best single lap, or the whole 3-lap race? (Tane, M5.0: the whole race) | M5.0 |
 | May a favourite saved before the generator is `v1` stop rebuilding when the generator changes? (Tane, M5.0: yes, with a note on screen) | M5.0 |
-| What is cut from Milestone 6 if it runs long, and in what order are its steps wanted? | M6.0 |
-| When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) | M6.8 |
-| Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? | M6.9 |
+| What is cut from Milestone 6 if it runs long, and in what order are its steps wanted? (Tane, M6.0: the plan's order; only the new effects, M6.5, may be cut) | M6.0 |
+| How should a bridge look on top (wooden planks and timber railings, another colour, or by its size)? Which crossings (a river to the sea, an inlet, a dry ravine), on how many seeds? (Tane, 2026-11-26: by size, wooden for short and low, concrete otherwise; no paint on planks; railings to match; a rumble, grip unchanged. All four kinds (inlet, river to the sea, ravine, river in the hills), about half the seeds, one a lap, up to 250 m) | M6.1c, M6.1d |
+| When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) (Tane, 2026-12-01: keep every released version; v0 favourites keep the note) | M6.8 |
+| Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? (Tane, 2026-12-02: GitHub Pages; Random Racing) | M6.9 |
 
 ## Where each known issue is dealt with
 
@@ -190,20 +247,23 @@ Every item under "Known issues and risks" in `docs/STATE.md`, by the step that d
 | --- | --- |
 | The start line can sit on a steep slope (seed 5, 8%, since the 20 m road; seed 42 before) | **M4.1** |
 | A gorge can hold the start gate (seed 28496 at 12 m; on the 20 m road the gorges are seeds 39898 and 42, not at the start) | M4.1 checks it; 5d's camera clearance is tested through seed 42's gorge |
-| Mountain placement near-misses on test islands of seed 5 (6h-3) | **M6.3** (Tane picks) |
+| Mountain placement near-misses on test islands of seed 5 (6h-3) | Left (Tane, M6.3, 2026-11-28: checking feet at 64 points would also remove the gorges) |
 | Wall ends are ramps; hillsides of up to 40% open beside mountain roads | **7b** (the wall end met head on), **4e** and **8** (climbing back up, sliding down) |
 | Few roadsides open onto the sea; beaches open; the 40% wall rule | Tane, **check-in 1** (question 6): answered 2026-11-17, the walls are fine as they are |
 | Nobody has watched the grass move; from the road it reads as a fine texture | Tane, **check-in 1** (the chase camera is lower and closer than the flying one) |
 | Near and far tree shapes swap a whole square at once | Watched while driving at **check-in 1**; fixed in **M6.7** if it shows |
 | Mountain worlds are the slowest to build (3.0 to 3.3 s headless); Firefox 1.6 times slower than Chromium | **M6.7** (the budget test uses seed 7 and passes) |
 | The grass's 176,000 triangles; the most wooded islands' 589,000 from above; the water shader's cost; Low gains least from above; the page draws every frame | **M6.7**, and **10b** checks the chase view |
-| Sea cliffs and cut banks have a saw-tooth top edge on the 3 m grid | **M6.3** (Tane picks) |
-| The sun's glare from above is a wide pale patch with wave stripes | **M6.3** |
-| Clouds dark grey-brown at 07:00 and 19:30; those times quite dark; 18:30 called "evening light" with a blue sky; 10:00 called "midday light" | **M6.3** (all one look at `render/daylight.ts` and `lightName`) |
-| The coast cuts high ground into curved rock bands; the round cone under a massif; mountain rock in hard-edged bands; the peak a bit lumpy | **M6.3** if Tane picks them; they are generator changes, so before **M6.8** |
-| Steep rock cuttings beside mountain roads | **M6.2** (tunnels take the deepest), then **M6.3** |
-| Flat seeds show large sandy patches; the mown strip is the same width everywhere; nothing cleared round trees in long grass; the wind blows the same way on every island | **M6.3** candidates (small) |
-| From far above, islands look fairly bare; tree shadows small at midday | Tane, **M6.3** (`world.decor.trees` levels) |
+| Sea cliffs and cut banks have a saw-tooth top edge on the 3 m grid | **M6.3d** (done: squares over 70% steep split along the slope's edge) |
+| The sun's glare from above is a wide pale patch with wave stripes | **M6.3e** (done: 30% from high up) |
+| Clouds dark grey-brown at 07:00 and 19:30; those times quite dark; 18:30 called "evening light" with a blue sky; 10:00 called "midday light" | **M6.3f** (done: peach clouds, lighter low-sun hours, evening from 19:00) |
+| The round cone under a massif | Left (Tane, M6.3a, 2026-11-28: a lobed foot barely showed; the round look is the coast's cliffs) |
+| Mountain rock in hard-edged bands; the peak a bit lumpy | **M6.3c** (done: the edges wander; the peak left, Tane) |
+| The coast cuts high ground into curved rock bands | Left (Tane, M6.3, 2026-11-28: the biggest and riskiest of the list) |
+| Steep rock cuttings beside mountain roads | **M6.2** (tunnels take the deepest), then **M6.3b** (done: they lie back; the coast's cut into high ground, left, makes the trenches) |
+| Flat seeds show large sandy patches; the mown strip is the same width everywhere; nothing cleared round trees in long grass; the wind blows the same way on every island | Left (Tane, M6.3, 2026-11-28) |
+| From far above, islands look fairly bare; tree shadows small at midday | Left (Tane, M6.3, 2026-11-28) |
+| From the chase camera in long meadow grass, the flower dabs look large and busy | **M6.3g** (done: about half the size within 6 m) |
 | The circling camera frames only part of the biggest islands; it can look through clouds | Behind the title and results cards it circles close in round the track (the check-in after M4.4); elsewhere left (a debug view) |
 | A close camera checks the ground, not trees | Left (close views are for screenshots) |
 | The verge dips a little at its outer edge on steep banks | Left; the barrier footing hides it |
@@ -212,4 +272,4 @@ Every item under "Known issues and risks" in `docs/STATE.md`, by the step that d
 | The lab: the sidebar taller than 720 pixels; the rejected-layouts overlay usually empty; the contact sheet frame generous; wall lines thin from far out | Left (debug views) |
 | Two test files never seen failing for a reason other than a missing module | Left |
 | Timing on the laptop is unreliable for spells; the browser suite times out in long runs | The working agreements and "When something does not go to plan" |
-| Edge is not tested separately | **M6.9** checks it by hand |
+| Edge is not tested separately | **M6.9c** (done: `npm run version1` runs in the installed Edge) |

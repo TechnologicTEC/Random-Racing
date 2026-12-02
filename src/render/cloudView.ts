@@ -30,7 +30,7 @@ export interface CloudView {
  * @param fullSkyStrength the strength of the sky's light in full day
  * @param thin how near the camera a puff is gone altogether, and from how far it is full size, in metres
  */
-export function createCloudView(drift: CloudDrift, glow: number, fullSkyStrength: number, thin: readonly [number, number]): CloudView {
+export function createCloudView(drift: CloudDrift, glow: number, fullSkyStrength: number, thin: readonly [number, number], warm = 0): CloudView {
   const object = new THREE.Group();
   const shape = puffShape();
   const geometry = new THREE.BufferGeometry();
@@ -85,7 +85,7 @@ export function createCloudView(drift: CloudDrift, glow: number, fullSkyStrength
     },
 
     setDaylight(light) {
-      const [r, g, b] = cloudGlow(light, glow, fullSkyStrength);
+      const [r, g, b] = cloudGlow(light, glow, fullSkyStrength, warm);
       material.emissive.setRGB(toLinear(r), toLinear(g), toLinear(b));
     },
 

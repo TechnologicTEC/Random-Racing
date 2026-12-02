@@ -26,6 +26,12 @@ export function describeViolation(violation: Violation): string {
       return `Cutting too deep: ${short(violation.value)} m (maximum ${limit} m)`;
     case 'fill-too-high':
       return `Embankment too high: ${short(violation.value)} m (maximum ${limit} m)`;
+    case 'bridge-too-long':
+      return `Bridge too long: ${short(violation.value)} m (maximum ${limit} m)`;
+    case 'tunnel-too-long':
+      return `Tunnel too long: ${short(violation.value)} m (maximum ${limit} m)`;
+    case 'tunnel-at-start':
+      return `Tunnel too near the start line: ${short(violation.value)} m (at least ${limit} m)`;
     case 'bank-too-steep':
       return `Bank between sections too steep: ${Math.round(violation.value * 100)}% (maximum ${Math.round(violation.limit * 100)}%)`;
   }
@@ -230,9 +236,11 @@ export function formatClock(hour: number): string {
 
 /** The kind of light at an hour of the day, in a few words. */
 export function lightName(hour: number): string {
-  if (hour < 10) return 'morning light';
-  if (hour < 14) return 'midday light';
-  if (hour < 17) return 'afternoon light';
+  // M6.3f: morning runs to 11:00, so 10:00 is not called midday, and evening begins at 19:00 (Tane), when the sky
+  // has warmed; at 18:30 it is still blue away from the sun.
+  if (hour < 11) return 'morning light';
+  if (hour < 15) return 'midday light';
+  if (hour < 19) return 'afternoon light';
   return 'evening light';
 }
 

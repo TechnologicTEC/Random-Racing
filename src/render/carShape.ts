@@ -3,6 +3,7 @@ import { STEER_STEPS } from '../sim/input';
 import { rotate, type Quat, type Vec3 } from '../sim/quat';
 import type { CarState } from '../sim/sim';
 import { driftSprites, hopLift, hopSquash, leanAngle, type Sprite } from './driftEffects';
+import { dustSprites, smokeSprites, type TrailCar } from './trailEffects';
 import { KART, type Rgb } from './palette';
 import { createShapeBuilder, type Shape } from './treeShapes';
 
@@ -148,7 +149,7 @@ export interface KartPose {
    * and how far it is turned about the body's up (radians, positive to the left).
    */
   wheels: Array<{ at: Vec3; turn: number }>;
-  /** The drift's effects (sparks, burst, smoke, flame), in the body's own directions (`driftSprites`). */
+  /** The drift's effects (sparks, burst, flame) and those left behind (smoke, dust), in the body's own directions (`driftSprites`, `trailEffects.ts`). */
   sprites: Sprite[];
   /** How far the body is drawn leaned out of a slide, in radians about its front, positive to the left (`leanAngle`); the wheels stay on the road. */
   lean: number;
@@ -180,9 +181,14 @@ export function ghostPose(place: { position: Vec3; rotation: Quat }, resting: Ka
  * ball's bottom is: on the ground, with no gap and no sinking. The front
  * wheels are turned with the stick, and against the slide while the nose is
  * swung in. The drift adds the hop, the body's lean and squash, and the
- * sparks, burst, smoke and boost flame (`driftEffects.ts`).
+ * sparks, burst and boost flame (`driftEffects.ts`), and the car's last
+ * steps the dust and tyre smoke it left behind (`trailEffects.ts`, M6.5a and
+ * M6.5b).
+ *
+ * @param trail the car's last steps, oldest first, one a step (`Driving.recent`); none draws no trail
+ * @param moment the moment drawn, in steps (`Driving.moment`)
  */
-export function kartPose(state: CarState, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>): KartPose {
+export function kartPose(state: CarState, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>, trail: readonly TrailCar[] = [], moment = state.step): KartPose {
   const { rotation } = state;
   const back = { x: -rotation.x, y: -rotation.y, z: -rotation.z, w: rotation.w };
   const look = cfg.render.car;
@@ -202,12 +208,19 @@ export function kartPose(state: CarState, cfg: Pick<GameConfig, 'car' | 'render'
   const up = hop === 0 ? null : rotate(rotation, { x: 0, y: 1, z: 0 });
   const position = up ? { x: state.position.x + up.x * hop, y: state.position.y + up.y * hop, z: state.position.z + up.z * hop } : state.position;
   const ground = (wheel: { at: Vec3 }): Vec3 => ({ x: wheel.at.x, y: wheel.at.y - look.wheelRadius, z: wheel.at.z });
-  const motion = rotate(back, state.velocity);
+  const down = rotate(back, { x: 0, y: -1, z: 0 });
+  const sprites = driftSprites({ drift: state.drift, step: state.step, rear: [ground(wheels[2]!), ground(wheels[3]!)], down }, look, cfg.car.drift.boosts, cfg.sim.stepsPerSecond);
+  // The effects left in the world behind the car (M6.5), brought into its own directions from where it is drawn.
+  const left = [...smokeSprites(trail, moment, look, cfg.car.wheels.radius, cfg.sim.stepsPerSecond), ...dustSprites(trail, moment, look, cfg.car.wheels.radius, cfg.sim.stepsPerSecond)];
+  for (const sprite of left) {
+    const at = rotate(back, { x: sprite.at.x - position.x, y: sprite.at.y - position.y, z: sprite.at.z - position.z });
+    sprites.push({ ...sprite, at });
+  }
   return {
     position,
     rotation,
     wheels,
-    sprites: driftSprites({ drift: state.drift, step: state.step, rear: [ground(wheels[2]!), ground(wheels[3]!)], motion }, look, cfg.car.drift.boosts, cfg.sim.stepsPerSecond),
+    sprites,
     lean: leanAngle(state.drift, cfg.car.drift.angle, look),
     squash: hopSquash(state.drift.hop, look.squash),
   };

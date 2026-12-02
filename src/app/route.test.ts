@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { choosePage, nextCamera, openingCamera, openingScreen, switchAddress } from './route';
 
 const page = (query: string) => choosePage(new URLSearchParams(query));
+/** In developer mode (`dev=1`, Tane after M6.6b), where the lab and the contact sheets open. */
+const dev = (query: string) => page(`${query}&dev=1`);
 const BASE = 'http://127.0.0.1:5173/';
 
 describe('choosePage: which page an address opens', () => {
@@ -12,46 +14,53 @@ describe('choosePage: which page an address opens', () => {
   });
 
   it('keeps ?view=3d on the 3D view even beside sheet options, as before', () => {
-    expect(page('?view=3d&sheet=20')).toEqual({ kind: 'world' });
-    expect(page('?view=3d&seeds=5,99')).toEqual({ kind: 'world' });
+    expect(dev('?view=3d&sheet=20')).toEqual({ kind: 'world' });
+    expect(dev('?view=3d&seeds=5,99')).toEqual({ kind: 'world' });
+  });
+
+  it('opens the lab and the contact sheets only in developer mode (dev=1): otherwise the game', () => {
+    for (const query of ['?lab=1', '?lab=1&seed=5', '?seed=5&candidate=7', '?minRadius=30', '?sheet=20&from=7', '?seeds=5,99', '?lab=1&dev=0']) {
+      expect(page(query), query).toEqual({ kind: 'world' });
+    }
   });
 
   it('opens the lab with lab=1, and for options only the lab understands', () => {
     for (const query of ['?lab=1', '?lab=1&seed=5', '?seed=5&candidate=7', '?minRadius=30', '?seed=9&gapWidths=4']) {
-      expect(page(query), query).toEqual({ kind: 'lab' });
+      expect(dev(query), query).toEqual({ kind: 'lab' });
     }
   });
 
   it('opens a contact sheet of a run of seeds', () => {
-    expect(page('?sheet=20&from=7')).toEqual({ kind: 'sheet', seeds: Array.from({ length: 20 }, (_, i) => 7 + i), run: { from: 7, count: 20 } });
-    expect(page('?sheet=3')).toEqual({ kind: 'sheet', seeds: [1, 2, 3], run: { from: 1, count: 3 } });
-    expect(page('?sheet=3&from=-3')).toEqual({ kind: 'sheet', seeds: [1, 2, 3], run: { from: 1, count: 3 } });
-    expect(page('?sheet=3&from=0')).toEqual({ kind: 'sheet', seeds: [0, 1, 2], run: { from: 0, count: 3 } });
+    expect(dev('?sheet=20&from=7')).toEqual({ kind: 'sheet', seeds: Array.from({ length: 20 }, (_, i) => 7 + i), run: { from: 7, count: 20 } });
+    expect(dev('?sheet=3')).toEqual({ kind: 'sheet', seeds: [1, 2, 3], run: { from: 1, count: 3 } });
+    expect(dev('?sheet=3&from=-3')).toEqual({ kind: 'sheet', seeds: [1, 2, 3], run: { from: 1, count: 3 } });
+    expect(dev('?sheet=3&from=0')).toEqual({ kind: 'sheet', seeds: [0, 1, 2], run: { from: 0, count: 3 } });
   });
 
   it('holds a run to 100 seeds', () => {
-    const sheet = page('?sheet=500');
+    const sheet = dev('?sheet=500');
     expect(sheet.kind).toBe('sheet');
     if (sheet.kind === 'sheet') expect(sheet.seeds).toHaveLength(100);
   });
 
   it('opens a contact sheet of chosen seeds, reading share codes too, before anything but view=3d', () => {
-    expect(page('?seeds=5,99,v0-31337')).toEqual({ kind: 'sheet', seeds: [5, 99, 31337], run: null });
-    expect(page('?lab=1&seeds=5')).toEqual({ kind: 'sheet', seeds: [5], run: null });
-    expect(page('?sheet=20&seeds=5')).toEqual({ kind: 'sheet', seeds: [5], run: null });
+    expect(dev('?seeds=5,99,v0-31337')).toEqual({ kind: 'sheet', seeds: [5, 99, 31337], run: null });
+    expect(dev('?lab=1&seeds=5')).toEqual({ kind: 'sheet', seeds: [5], run: null });
+    expect(dev('?sheet=20&seeds=5')).toEqual({ kind: 'sheet', seeds: [5], run: null });
   });
 
   it('ignores a seed list or a sheet size that holds nothing usable', () => {
-    expect(page('?seeds=junk')).toEqual({ kind: 'world' });
-    expect(page('?sheet=0')).toEqual({ kind: 'world' });
-    expect(page('?sheet=junk&lab=1')).toEqual({ kind: 'lab' });
+    expect(dev('?seeds=junk')).toEqual({ kind: 'world' });
+    expect(dev('?sheet=0')).toEqual({ kind: 'world' });
+    expect(dev('?sheet=junk&lab=1')).toEqual({ kind: 'lab' });
   });
 });
 
 describe('switchAddress: where the L key goes', () => {
-  it('goes from the 3D view to the lab on the same seed, keeping the 3D options', () => {
-    const next = new URL(switchAddress(`${BASE}?seed=42&cam=orbit&time=13:00`, 'lab'));
+  it('goes from the 3D view to the lab on the same seed, keeping the 3D options and developer mode', () => {
+    const next = new URL(switchAddress(`${BASE}?seed=42&cam=orbit&time=13:00&dev=1`, 'lab'));
     expect(next.searchParams.get('lab')).toBe('1');
+    expect(next.searchParams.get('dev')).toBe('1');
     expect(next.searchParams.get('seed')).toBe('42');
     expect(next.searchParams.get('cam')).toBe('orbit');
     expect(next.searchParams.get('time')).toBe('13:00');
@@ -59,20 +68,20 @@ describe('switchAddress: where the L key goes', () => {
   });
 
   it('leaves view=3d behind on the way to the lab, or the lab would not open', () => {
-    const next = new URL(switchAddress(`${BASE}?view=3d&seed=42`, 'lab'));
+    const next = new URL(switchAddress(`${BASE}?view=3d&seed=42&dev=1`, 'lab'));
     expect(next.searchParams.has('view')).toBe(false);
     expect(choosePage(next.searchParams)).toEqual({ kind: 'lab' });
   });
 
   it('goes from the lab to the 3D view on the same seed, dropping what only the lab understands', () => {
-    const next = new URL(switchAddress(`${BASE}?lab=1&seed=48213&candidate=7&minRadius=30&gapWidths=4&cam=orbit`, 'world'));
-    expect([...next.searchParams.keys()].sort()).toEqual(['cam', 'seed']);
+    const next = new URL(switchAddress(`${BASE}?lab=1&seed=48213&candidate=7&minRadius=30&gapWidths=4&cam=orbit&dev=1`, 'world'));
+    expect([...next.searchParams.keys()].sort()).toEqual(['cam', 'dev', 'seed']);
     expect(next.searchParams.get('seed')).toBe('48213');
     expect(choosePage(next.searchParams)).toEqual({ kind: 'world' });
   });
 
   it('comes back to the page it started on', () => {
-    const start = `${BASE}?seed=7&still=1`;
+    const start = `${BASE}?seed=7&still=1&dev=1`;
     const there = switchAddress(start, 'lab');
     const back = new URL(switchAddress(there, 'world'));
     expect(choosePage(back.searchParams)).toEqual({ kind: 'world' });

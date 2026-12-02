@@ -1,4 +1,4 @@
-import { generateTrack, generateWorld } from '../gen';
+import { generatorFor, notReleased } from '../gen';
 import type { GenRequest, GenResponse } from './protocol';
 
 /**
@@ -15,11 +15,13 @@ export function handleRequest(
 ): void {
   try {
     const started = now();
+    const generator = generatorFor(request.version);
+    if (!generator) throw new Error(notReleased(request.version));
     if (request.scope === 'world') {
-      const result = generateWorld(request.seed, request.config);
+      const result = generator.generateWorld(request.seed, request.config);
       post({ id: request.id, type: 'done', scope: 'world', result, ms: now() - started }, collectBuffers(result));
     } else {
-      const result = generateTrack(request.seed, request.config);
+      const result = generator.generateTrack(request.seed, request.config);
       post({ id: request.id, type: 'done', scope: 'track', result, ms: now() - started }, collectBuffers(result));
     }
   } catch (error) {

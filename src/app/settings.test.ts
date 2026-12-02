@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+import { config } from '../config';
+import { hashHandling } from '../sim/record';
+import settingsSource from './settings.ts?raw';
+import {
+  CONTROLS,
+  controlsFor,
+  DEFAULT_SETTINGS,
+  OLD_QUALITY_KEY,
+  SETTINGS_KEY,
+  changeSetting,
+  chaseFor,
+  farthestBack,
+  nextPeriod,
+  readSettings,
+  settingRows,
+  soundLevels,
+  timeFor,
+  writeSettings,
+  type Settings,
+} from './settings';
+
+/** A `localStorage` stand-in. */
+function memory(entries: Record<string, string> = {}): Pick<Storage, 'getItem' | 'setItem'> & { entries: Record<string, string> } {
+  return {
+    entries,
+    getItem: (key) => entries[key] ?? null,
+    setItem: (key, value) => {
+      entries[key] = value;
+    },
+  };
+}
+
+/** A storage the browser refused: every call throws. */
+const refused: Pick<Storage, 'getItem' | 'setItem'> = {
+  getItem: () => {
+    throw new Error('refused');
+  },
+  setItem: () => {
+    throw new Error('refused');
+  },
+};
+
+const [earliest, latest] = config.world.sky.hours;
+const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far' };
+
+describe('the settings record (M6.6a)', () => {
+  it('starts at High, both volumes full, not muted, the seed’s own time and the middle camera', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle' });
+    expect(readSettings(memory())).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('reads back what was written', () => {
+    const storage = memory();
+    expect(writeSettings(storage, changed)).toBe(true);
+    expect(JSON.parse(storage.entries[SETTINGS_KEY]!)).toEqual(changed);
+    expect(readSettings(storage)).toEqual(changed);
+  });
+
+  it('reads text that is not a record as the defaults', () => {
+    expect(readSettings(memory({ [SETTINGS_KEY]: 'not json' }))).toEqual(DEFAULT_SETTINGS);
+    expect(readSettings(memory({ [SETTINGS_KEY]: '[1, 2]' }))).toEqual(DEFAULT_SETTINGS);
+    expect(readSettings(memory({ [SETTINGS_KEY]: 'null' }))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('puts back the default of a field it cannot read and keeps the others', () => {
+    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles' };
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(bad) }))).toEqual(DEFAULT_SETTINGS);
+    const one = { ...changed, music: 'loud' };
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(one) }))).toEqual({ ...changed, music: 100 });
+    // A volume between the steps is rounded to a whole percent.
+    const between = { ...changed, music: 33.4 };
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(between) }))).toMatchObject({ music: 33 });
+  });
+
+  it('reads a time kept in hours (M6.6b) as the nearest period (M6.6c), and one out of the day as the seed’s own', () => {
+    const read = (time: unknown) => readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, time }) })).time;
+    expect(read(7.5)).toBe('dawn');
+    expect(read(8.5)).toBe('morning');
+    expect(read(15)).toBe('midday');
+    expect(read(18.5)).toBe('sunset');
+    expect(read(3)).toBeNull();
+    expect(read(null)).toBeNull();
+    for (const period of ['dawn', 'morning', 'midday', 'sunset'] as const) expect(read(period)).toBe(period);
+  });
+
+  it('keeps a quality chosen before M6.6, when there is no record yet', () => {
+    expect(readSettings(memory({ [OLD_QUALITY_KEY]: 'low' })).quality).toBe('low');
+    // Once there is a record, it is the one read.
+    const both = memory({ [OLD_QUALITY_KEY]: 'low', [SETTINGS_KEY]: JSON.stringify(DEFAULT_SETTINGS) });
+    expect(readSettings(both).quality).toBe('high');
+  });
+
+  it('reads a refused storage as the defaults and says the write was not kept', () => {
+    expect(readSettings(refused)).toEqual(DEFAULT_SETTINGS);
+    expect(readSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(writeSettings(refused, changed)).toBe(false);
+    expect(writeSettings(null, changed)).toBe(false);
+  });
+});
+
+describe('the settings card’s rows (M6.6a)', () => {
+  it('lists the settings in order, each with its value, then Controls and Back', () => {
+    const rows = settingRows(DEFAULT_SETTINGS);
+    expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'controls', 'back']);
+    expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '', '']);
+    expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera']);
+    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '', '']);
+  });
+
+  it('flips the quality and the sound either way', () => {
+    for (const step of [1, -1] as const) {
+      expect(changeSetting(DEFAULT_SETTINGS, 'quality', step).quality).toBe('low');
+      expect(changeSetting(changed, 'quality', step).quality).toBe('high');
+      expect(changeSetting(DEFAULT_SETTINGS, 'sound', step).muted).toBe(true);
+      expect(changeSetting(changed, 'sound', step).muted).toBe(false);
+    }
+  });
+
+  it('moves a volume by 10%, held to 0 and 100', () => {
+    expect(changeSetting(DEFAULT_SETTINGS, 'music', -1).music).toBe(90);
+    expect(changeSetting(DEFAULT_SETTINGS, 'music', 1).music).toBe(100);
+    expect(changeSetting({ ...DEFAULT_SETTINGS, effects: 0 }, 'effects', -1).effects).toBe(0);
+    expect(changeSetting({ ...DEFAULT_SETTINGS, effects: 0 }, 'effects', 1).effects).toBe(10);
+    // From between the steps to the next step.
+    expect(changeSetting({ ...DEFAULT_SETTINGS, music: 33 }, 'music', 1).music).toBe(40);
+    expect(changeSetting({ ...DEFAULT_SETTINGS, music: 33 }, 'music', -1).music).toBe(30);
+  });
+
+  it('steps the time of day through the seed’s own and four periods (Tane, M6.6c), held at the ends', () => {
+    let s: Settings = DEFAULT_SETTINGS;
+    const seen: Array<string | null> = [s.time];
+    for (let k = 0; k < 6; k++) {
+      s = changeSetting(s, 'time', 1);
+      seen.push(s.time);
+    }
+    expect(seen).toEqual([null, 'dawn', 'morning', 'midday', 'sunset', 'sunset', 'sunset']);
+    for (let k = 0; k < 6; k++) s = changeSetting(s, 'time', -1);
+    expect(s.time).toBeNull();
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'dawn' })[4]!.value).toBe('Dawn');
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'morning' })[4]!.value).toBe('Morning');
+    expect(settingRows({ ...DEFAULT_SETTINGS, time: 'midday' })[4]!.value).toBe('Midday');
+  });
+
+  it('puts the periods at Tane’s hours, all within the hours seeds pick from', () => {
+    expect(config.settings.periods).toEqual({ dawn: 7, morning: 9, midday: 13, sunset: 19.25 });
+    for (const hour of Object.values(config.settings.periods)) {
+      expect(hour).toBeGreaterThanOrEqual(earliest);
+      expect(hour).toBeLessThanOrEqual(latest);
+    }
+  });
+
+  it('steps the title’s time button round: the seed’s own, the periods, then the seed’s own again', () => {
+    const seen: Array<string | null> = [];
+    let time: Settings['time'] = null;
+    for (let k = 0; k < 6; k++) {
+      time = nextPeriod(time);
+      seen.push(time);
+    }
+    expect(seen).toEqual(['dawn', 'morning', 'midday', 'sunset', null, 'dawn']);
+  });
+
+  it('moves the camera between Near, Middle and Far, held at the ends', () => {
+    expect(changeSetting(DEFAULT_SETTINGS, 'camera', 1).camera).toBe('far');
+    expect(changeSetting(DEFAULT_SETTINGS, 'camera', -1).camera).toBe('near');
+    expect(changeSetting({ ...DEFAULT_SETTINGS, camera: 'far' }, 'camera', 1).camera).toBe('far');
+    expect(changeSetting({ ...DEFAULT_SETTINGS, camera: 'near' }, 'camera', -1).camera).toBe('near');
+  });
+
+  it('changes nothing on Controls and Back, and never the record given', () => {
+    const before = structuredClone(changed);
+    expect(changeSetting(changed, 'controls', 1)).toEqual(changed);
+    expect(changeSetting(changed, 'back', -1)).toEqual(changed);
+    for (const row of settingRows(changed)) changeSetting(changed, row.row, 1);
+    expect(changed).toEqual(before);
+  });
+});
+
+describe('what the settings change (M6.6a)', () => {
+  it('leaves today’s balance at full volume, mutes with a master of 0, and scales each volume', () => {
+    expect(soundLevels(config.sound, DEFAULT_SETTINGS)).toEqual({ master: config.sound.master, effects: config.sound.effects, music: config.sound.music });
+    expect(soundLevels(config.sound, { ...DEFAULT_SETTINGS, muted: true }).master).toBe(0);
+    const half = soundLevels(config.sound, { ...DEFAULT_SETTINGS, music: 50, effects: 0 });
+    expect(half.music).toBeCloseTo(config.sound.music / 2, 12);
+    expect(half.effects).toBe(0);
+  });
+
+  it('keeps today’s chase camera in the middle and moves only its distance and height', () => {
+    const chase = config.camera.chase;
+    expect(chaseFor(chase, DEFAULT_SETTINGS)).toEqual(chase);
+    for (const camera of ['near', 'far'] as const) {
+      const scale = config.settings.camera[camera];
+      const made = chaseFor(chase, { ...DEFAULT_SETTINGS, camera });
+      expect(made.back).toBeCloseTo(chase.back * scale, 12);
+      expect(made.height).toBeCloseTo(chase.height * scale, 12);
+      expect({ ...made, back: chase.back, height: chase.height }).toEqual(chase);
+    }
+    expect(config.settings.camera.near).toBeLessThan(1);
+    expect(config.settings.camera.far).toBeGreaterThan(1);
+    expect(farthestBack(chase)).toBeCloseTo(chase.back * config.settings.camera.far, 12);
+  });
+
+  it('opens at the address’s time, else the setting’s, else the seed’s', () => {
+    expect(timeFor(9, { ...DEFAULT_SETTINGS, time: 'sunset' }, 12)).toBe(9);
+    expect(timeFor(null, { ...DEFAULT_SETTINGS, time: 'sunset' }, 12)).toBe(19.25);
+    expect(timeFor(null, { ...DEFAULT_SETTINGS, time: 'dawn' }, 12)).toBe(7);
+    expect(timeFor(null, DEFAULT_SETTINGS, 12)).toBe(12);
+  });
+
+  it('never touches the simulation: the handling’s fingerprint is the same with every setting changed', () => {
+    const before = hashHandling(config);
+    for (const camera of ['near', 'middle', 'far'] as const) {
+      const s = { ...changed, camera };
+      const applied = { ...config, camera: { ...config.camera, chase: chaseFor(config.camera.chase, s) } };
+      expect(hashHandling(applied)).toBe(before);
+    }
+    // Nothing from the simulation or the generator is used but types.
+    const imports = [...settingsSource.matchAll(/^import\s+(type\s+)?[^;]*from\s+'([^']+)'/gm)];
+    for (const [, typeOnly, from] of imports) if (/\/(sim|gen)\//.test(from!)) expect(typeOnly).toBe('type ');
+  });
+
+  it('lists every control of the brief’s table, by key and by button', () => {
+    const actions = CONTROLS.map((c) => c.action);
+    for (const action of ['Accelerate', 'Brake and reverse', 'Steer', 'Drift', 'Back to the last checkpoint', 'Change camera', 'Pause']) expect(actions).toContain(action);
+    expect(CONTROLS.find((c) => c.action === 'Drift')).toMatchObject({ keys: 'Space or Shift (hold)', pad: 'Right bumper (hold)' });
+    for (const control of CONTROLS) expect(control.keys.length + control.pad.length).toBeGreaterThan(0);
+  });
+
+  it('names the tuning panel, the frame times and the lab only in developer mode (Tane after M6.6b)', () => {
+    const devOnly = ['Tune the car', 'Frame times', 'The track lab'];
+    expect(controlsFor(true)).toEqual(CONTROLS);
+    const players = controlsFor(false).map((c) => c.action);
+    for (const action of devOnly) {
+      expect(CONTROLS.map((c) => c.action)).toContain(action);
+      expect(players).not.toContain(action);
+    }
+    expect(players).toHaveLength(CONTROLS.length - devOnly.length);
+    for (const keys of ['T', 'F', 'L']) expect(controlsFor(false).map((c) => c.keys)).not.toContain(keys);
+  });
+});

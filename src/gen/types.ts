@@ -84,6 +84,9 @@ export type ViolationKind =
   | 'out-of-bounds'
   | 'cut-too-deep'
   | 'fill-too-high'
+  | 'bridge-too-long'
+  | 'tunnel-too-long'
+  | 'tunnel-at-start'
   | 'bank-too-steep';
 
 /** One reason a candidate layout was rejected, with where it happened. */
@@ -216,6 +219,10 @@ export interface Candidate {
   profile: RoadProfile;
   /** Why it was rejected; empty when valid. */
   violations: Violation[];
+  /** Where its road runs on bridges, in order from sample 0 (M6.1); empty when nowhere. */
+  bridges: BridgeSpan[];
+  /** Where its road runs in tunnels, in order from sample 0 (M6.2); empty when nowhere. */
+  tunnels: TunnelSpan[];
   sections: Section[];
   /** Null when rejected. */
   score: ScoreBreakdown | null;
@@ -296,6 +303,23 @@ export interface WorldResult {
   decor: Decor;
   /** The clouds in the sky, all above the island's highest ground. */
   clouds: Clouds;
+  /** The lap's crossing over water or a ravine, carved into `natural` and `ground` and bridged (M6.1d); null for none. */
+  crossing: Crossing | null;
+  /** A hill river's still water in its gorge (M6.1d-3); null for every other world. */
+  stillWater: StillWater | null;
+}
+
+/**
+ * A hill river's still water (M6.1d-3): a surface at one level filling its gorge, held in all round. Where it is
+ * goes with the crossing's path (`inStillWater`).
+ */
+export interface StillWater {
+  /** The height of its surface, in metres above the sea. */
+  level: number;
+  /** How far the water reaches either side of each point of the crossing's path, in metres; 0 where the floor is above the level. */
+  wet: Float32Array;
+  /** Its surface, flat at the level: the grid's cells over the water and a cell more, under the banks. */
+  mesh: MeshData;
 }
 
 /** The seed's time of day. Drawing turns it into light; generation only picks it. */
@@ -386,6 +410,75 @@ export interface MountainSummit {
 }
 
 /** A kerb: a run of samples along one edge of the road. */
+/** A stretch of the lap the road crosses on a bridge (M6.1): samples `startIndex` on, `sampleCount` of them; it may wrap past the end of the lap. */
+export interface BridgeSpan {
+  startIndex: number;
+  sampleCount: number;
+}
+
+/** A mesh each of whose corners has its own cover, drawn in the ground's colours (M6.2b: a tunnel's lid). */
+export interface CoveredMesh {
+  positions: Float32Array;
+  indices: Uint32Array;
+  /** One value a corner of each kind of cover, as `Cover` has one a cell. */
+  cover: Cover;
+}
+
+/**
+ * Where a tunnel's lid is the top of the land (M6.2b-3): the points of the ground's grid it stands over, with its
+ * height and cover there, for the grass, the trees and the land's shadows to read in place of the ground's.
+ */
+export interface LidTop {
+  /** The grid's points (row by row, as the ground's heights) where the lid stands above the ground, in order. */
+  cells: Uint32Array;
+  /** The lid's height over each, in metres. */
+  height: Float32Array;
+  /** The lid's cover at each: its grass is 0 wherever blades blended between the grid's points would not stand on the drawn lid. */
+  grass: Uint8Array;
+  rock: Uint8Array;
+  variation: Uint8Array;
+  /**
+   * The grid's points, on a lid or on the ground, touching a cell where the heights blended between the grid's points
+   * stray from what is drawn (at a portal, or where a lid's edge stands above the ground), in order: no blade stands there.
+   */
+  rough: Uint32Array;
+}
+
+/** A stretch of the lap the road runs through in a tunnel (M6.2), numbered as a bridge's span is; it may wrap past the end of the lap. */
+export type TunnelSpan = BridgeSpan;
+
+/** How a bridge looks (M6.1c): wooden if short and low, concrete otherwise (`bridgeKinds`). */
+export type BridgeKind = 'wood' | 'concrete';
+
+/**
+ * What a crossing carves across the lap for its bridge (M6.1d, Tane 2026-11-26): an inlet of the sea, a river
+ * running to the sea, a dry ravine, or a river high in the hills holding its own water.
+ */
+export type CrossingKind = 'inlet' | 'river' | 'ravine' | 'hillRiver';
+
+/** One point along a crossing's path: where it is, half the width of its floor there, and the floor's height, in metres. */
+export interface CrossingPoint {
+  x: number;
+  z: number;
+  half: number;
+  floor: number;
+}
+
+/** A crossing over water or a ravine (M6.1d-1, `chooseCrossing`): the lap's one place carved out for a bridge. */
+export interface Crossing {
+  kind: CrossingKind;
+  /** The sample of the lap where its path passes under the road, square to it. */
+  sample: number;
+  /** Unit direction across the road at `sample`, pointing out of the loop. */
+  across: { x: number; z: number };
+  /** The road its bridge is expected to cover: the floor's width and its banks up to `road.bridges.endFill` under the road. */
+  reach: BridgeSpan;
+  /** From its outer end (out at sea, for water) to its inner end, a point every `world.crossings.step` metres. */
+  path: CrossingPoint[];
+  /** A hill river's still water: the height of its surface, in metres above the sea. */
+  water?: { level: number };
+}
+
 export interface KerbSpan {
   /** First sample of the kerb; it may wrap past the end of the lap. */
   startIndex: number;
@@ -427,6 +520,17 @@ export interface Road {
   barriers: MeshData;
   /** The chequered start line and the gate over it, at sample 0 of the winner's centre line. */
   gate: MeshData;
+  /**
+   * Where the road runs on bridges (M6.1): the winner's spans numbered from the start line, each one's look (M6.1c),
+   * and the decks, planks and pillars as triangles (M6.1b).
+   */
+  bridges: { spans: BridgeSpan[]; kinds: BridgeKind[]; mesh: MeshData };
+  /**
+   * Where the road runs in tunnels (M6.2): the winner's spans numbered from the start line; the walls, ceilings and
+   * portals as triangles, and the lids over them in the ground's colours (M6.2b); and how far each lid reaches left
+   * and right of the centre line at each sample, 0 off the tunnels.
+   */
+  tunnels: { spans: TunnelSpan[]; mesh: MeshData; lid: CoveredMesh; left: Float64Array; right: Float64Array; top: LidTop };
   /** The gates a lap is counted by (M5.4d): their samples of the winner's centre line in order round the lap, and their triangles. */
   lapGates: { samples: number[]; mesh: MeshData };
 }

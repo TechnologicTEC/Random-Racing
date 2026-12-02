@@ -23,7 +23,7 @@ export interface Rng {
 }
 
 /** Stream names used by the game. Keeping them here avoids typos. */
-export type StreamName = 'world' | 'track' | 'decor' | 'name';
+export type StreamName = 'world' | 'track' | 'decor' | 'name' | 'music';
 
 export function createRng(seed: number, stream: StreamName): Rng {
   return rngFromKey(`${seed >>> 0}:${stream}`);

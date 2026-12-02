@@ -34,17 +34,25 @@ const A = 0;
 const B = 1;
 const DPAD_UP = 12;
 const DPAD_DOWN = 13;
+const DPAD_LEFT = 14;
+const DPAD_RIGHT = 15;
 const LEFT_STICK_UP_DOWN = 1;
 
 /**
  * The controller on a menu card (M4.4): the D-pad, or the left stick pushed over half way, moves the choice up and
- * down (a stick's up is negative); A picks it and B goes back.
+ * down (a stick's up is negative), and left and right to change a setting (M6.6a); A picks it and B goes back.
  */
-export function padMenu(axes: readonly number[], buttons: readonly number[]): { up: boolean; down: boolean; confirm: boolean; back: boolean } {
+export function padMenu(
+  axes: readonly number[],
+  buttons: readonly number[],
+): { up: boolean; down: boolean; left: boolean; right: boolean; confirm: boolean; back: boolean } {
   const upDown = axes[LEFT_STICK_UP_DOWN] ?? 0;
+  const across = axes[LEFT_STICK_ACROSS] ?? 0;
   return {
     up: (buttons[DPAD_UP] ?? 0) > 0.5 || upDown < -0.5,
     down: (buttons[DPAD_DOWN] ?? 0) > 0.5 || upDown > 0.5,
+    left: (buttons[DPAD_LEFT] ?? 0) > 0.5 || across < -0.5,
+    right: (buttons[DPAD_RIGHT] ?? 0) > 0.5 || across > 0.5,
     confirm: (buttons[A] ?? 0) > 0.5,
     back: (buttons[B] ?? 0) > 0.5,
   };

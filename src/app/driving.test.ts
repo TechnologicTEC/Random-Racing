@@ -42,6 +42,50 @@ describe('the driving session', () => {
     expect(driving.moment()).toBe(12);
   });
 
+  it('keeps the latest states, one a step, for the effects left behind the car (M6.5a)', () => {
+    const driving = createDriving(config, 30);
+    expect(driving.recent()).toEqual([]);
+    driving.setSim(newSim());
+    expect(driving.recent().map((state) => state.step)).toEqual([0]);
+    // Two and a half steps' time on one frame: both steps kept, in order.
+    driving.frame(2.5 * STEP, THROTTLE, true, flat);
+    expect(driving.recent().map((state) => state.step)).toEqual([0, 1, 2]);
+    driving.run(100, THROTTLE);
+    expect(driving.recent().map((state) => state.step)).toEqual(Array.from({ length: 30 }, (_, k) => 73 + k));
+    expect(driving.recent().at(-1)).toBe(driving.latest());
+    // Not stepping: nothing more kept.
+    driving.frame(STEP, THROTTLE, false, flat);
+    expect(driving.recent()).toHaveLength(30);
+    driving.setSim(newSim());
+    expect(driving.recent().map((state) => state.step)).toEqual([0]);
+    driving.setSim(null);
+    expect(driving.recent()).toEqual([]);
+  });
+
+  it('keeps only the latest state by default', () => {
+    const driving = createDriving(config);
+    driving.setSim(newSim());
+    driving.run(10, THROTTLE);
+    expect(driving.recent().map((state) => state.step)).toEqual([10]);
+  });
+
+  it('starts the kept states afresh where the car is put back, and carries them on into a simulation that replaces the last', () => {
+    const driving = createDriving(config, 30);
+    const sim = newSim();
+    driving.setSim(sim);
+    for (let k = 0; k < 120; k++) driving.frame(STEP, THROTTLE, true, flat);
+    expect(driving.recent()).toHaveLength(30);
+    const next = newSim();
+    next.restore(sim.snapshot());
+    driving.replaceSim(next);
+    expect(driving.recent()).toHaveLength(30);
+    expect(driving.recent().at(-1)).toBe(driving.latest());
+    driving.frame(STEP * 1.5, makeInput({ reset: true }), true, flat);
+    expect(next.state().respawn.respawns).toBe(1);
+    expect(driving.recent()).toHaveLength(1);
+    expect(driving.recent()[0]!.respawn.respawns).toBe(1);
+  });
+
   it('shows nothing until it has a simulation', () => {
     const driving = createDriving(config);
     expect(driving.frame(STEP, THROTTLE, true, flat)).toBe(false);
@@ -71,6 +115,20 @@ describe('the driving session', () => {
     expect(state.respawn.respawns).toBe(1);
     expect(driving.shown()!.position).toEqual(state.position);
     expect(driving.view()).toEqual(chaseStart(state, flat, config.camera.chase));
+  });
+
+  it('puts the camera where the chase config given says, read each frame (the settings’ distance, M6.6b), with the same steps', () => {
+    let chase = config.camera.chase;
+    const driving = createDriving(config, 1, () => chase);
+    const sim = newSim();
+    driving.setSim(sim);
+    driving.frame(STEP, THROTTLE, true, flat);
+    expect(driving.view()).toEqual(chaseStart(driving.shown()!, flat, config.camera.chase));
+    chase = { ...config.camera.chase, back: 9, height: 3 };
+    driving.snap();
+    driving.frame(STEP, THROTTLE, true, flat);
+    expect(driving.view()).toEqual(chaseStart(driving.shown()!, flat, chase));
+    expect(sim.state().step).toBe(2);
   });
 
   it('shows the car between the last two steps', () => {
