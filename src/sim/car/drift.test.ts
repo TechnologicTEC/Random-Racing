@@ -186,6 +186,14 @@ describe('stepDrift', () => {
       for (const hit of ['wall', 'gate', 'tree', 'rock'] as const) cancelled(stepDrift(tierTwo(), ask({ hit }), car, steps));
     });
 
+    it('but not a bump from another kart (M7.1a, Tane: a bump never cancels a drift): the slide and its charge go on', () => {
+      const before = tierTwo();
+      const after = stepDrift(before, ask({ hit: 'kart' }), car, steps);
+      expect(after.phase).toBe('slide');
+      expect(after.charge).toBe(before.charge + 1);
+      expect(after.ended).toBe(before.ended);
+    });
+
     it('the brake half down or more, but not at 0.49', () => {
       cancelled(stepDrift(tierTwo(), ask({ brake: 128 / 255 }), car, steps));
       cancelled(stepDrift(tierTwo(), ask({ brake: 1 }), car, steps));

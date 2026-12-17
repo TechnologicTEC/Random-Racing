@@ -88,7 +88,8 @@ export interface SimSnapshot {
 /** Each phase and each thing touched as a number for the fingerprint, in a fixed order. */
 const PHASES = ['none', 'hop', 'slide'] as const;
 const RACE_PHASES: readonly RacePhase[] = ['countdown', 'racing', 'finished'];
-const TOUCHES: readonly Hit[] = [null, 'wall', 'gate', 'tree', 'rock'];
+// Another kart comes last (M7.1a), so every touch before it keeps its number and old fingerprints hold.
+const TOUCHES: readonly Hit[] = [null, 'wall', 'gate', 'tree', 'rock', 'kart'];
 const NO_SLOPE = { x: 0, y: 0, z: 0 };
 const UP = { x: 0, y: 1, z: 0 };
 

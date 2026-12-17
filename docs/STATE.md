@@ -9,8 +9,8 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Version 1 released (2026-12-02):** `v1.0.0`, live at https://technologictec.github.io/Random-Racing/ ([the release](https://github.com/TechnologicTEC/Random-Racing/releases/tag/v1.0.0)). Milestones 1 to 6 merged and signed off (PR #7, #9, #10, #11, #12, #13). How version 1 got there, part by part: `docs/archive/STATE-milestone-4-6.md`
 - **Version 2 planned with Tane (2026-12-18):** racing other people. Computer racers, online with friends, power-ups, kart choice and paint, a cup, night on every island, new places (city, desert, snow, weather), replays, in that order, Milestones 7 to 14 (`docs/GAME_BRIEF.md`, "Version 2"; issues #15 to #22). Each goes live when merged
 - **Branch:** `milestone-7-racers` (issue #15). `main` is protected by a GitHub ruleset (no force pushes, no deletion, pull request required); one branch and pull request per milestone, merged after Tane signs off
-- **Last finished part:** M7.0, the plan and the docs (2026-12-18)
-- **Next:** M7.1a, several kart bodies in one physics world, with the time trial unchanged (`docs/plan/M7-racers.md`)
+- **Last finished part:** M7.1a, several kart bodies in one physics world (2026-12-18)
+- **Next:** M7.1b, the race of several karts, and the step's cost measured (`docs/plan/M7-racers.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest; Opus 5.5 builds from there
 
 ## Milestone 7: computer racers (2026-12-18)
@@ -22,7 +22,7 @@ Planned in plan mode and approved by Tane on 2026-12-18 (plan file: `C:\Users\ta
 | Part | What | Status |
 | --- | --- | --- |
 | M7.0 | Plan approved; the brief's "Version 2"; the version 2 build order; `docs/plan/M7-racers.md`; issues #15 to #22; Milestones 4 to 6's record to the archive | **Done** |
-| M7.1a | Several kart bodies in one physics world; the time trial unchanged | |
+| M7.1a | Several kart bodies in one physics world; the time trial unchanged | **Done** (below) |
 | M7.1b | The race of several karts; the step's cost measured | |
 | M7.2 | Gentle bumps; passing through after a respawn | |
 | M7.3 | The grid and places, pure | |
@@ -35,6 +35,8 @@ Planned in plan mode and approved by Tane on 2026-12-18 (plan file: `C:\Users\ta
 | M7.7 | Tuning; README; version 1.1.0; pull request; sign-off; merge; release | |
 
 **Claude's calls in the plan, for Tane to judge:** the menu layout and wording; Multiplayer hidden, not greyed out, until it works; the racers' names and seven colours; no ghost, island best or saved ghost in a race against racers; favourites raced as a time trial; the others sped up behind the results card (anyone not finished a minute after you placed by distance, with no time); only your kart's sounds plus a thud on a bump; drift effects for every kart, cut back for far karts if M7.6 needs it; the grid spacing (three across at −6, 0 and +6 m, rows 6 m apart); 1.5 s passing through after a respawn; the version numbers 1.1.0, 1.2.0 and so on, 2.0.0 when version 2 is complete; Milestones 4 to 6's record moved to the archive.
+
+**M7.1a, done 2026-12-18.** **Several kart bodies in one physics world, the time trial unchanged.** `createFieldPhysics(rapier, course, cfg, starts)` (`sim/physics/carBody.ts`) builds the world in the order it always was (the course's colliders, one empty step, then a body for each start) and gives a `KartPhysics` for each kart (motion, wheel casts, pushes, twists, place, touching, and `passThrough`) and one `step`, `snapshot` and `restore` for the world; `createCarPhysics` is a field of one, so the simulation and every test that used it are unchanged. Kart bodies are in a collision group of their own (`KART_GROUPS`, `colliders.ts`), so a wheel's cast never lands on a kart; a kart passing through (`PASSING_GROUPS`) meets everything but karts. Another kart's body is a new touch, `kart`, named last after a wall, the gate, a tree or a rock, and appended to `Hit` and to the fingerprint's `TOUCHES` so every older touch keeps its number. **A bump from another kart never cancels a drift** (`stepDrift`'s rule 7; Tane in plan mode); it does not trigger the wall bump (`bounces` is walls and the gate), and the spin is held after it as after any touch (`settle`). Tests first, seen failing: in `carBody.test.ts` 5 (a body for each start; a kart driven into a still one pushes it and both name a kart; a wheel cast down onto a kart passes through to the road; a kart passing through meets no kart, then meets them again; a snapshot brings every kart back in another field); in `drift.test.ts` a kart's bump leaves the slide and its charge going. Every pinned fingerprint unchanged. 3,325 unit tests pass; type check clean; full browser suite 527 passed, 145 skipped (48.8 min). Nothing drawn changed.
 
 ## The plan and the visual bar have their own files
 
@@ -398,3 +400,4 @@ Entries up to the end of Milestone 2 are in `docs/archive/STATE-milestone-1-2.md
 - **2026-12-02 (Milestone 6, Opus 5.5):** M6.9 planned with Tane's answers (GitHub Pages, Random Racing, scripted check plus Tane's checklist, no licence) and split; M6.9a done: the name. M6.9b done: the Pages build, `npm run hosted`, the workflow, Pages turned on. M6.9c done: the version 1 table passes in Chrome, Edge and Firefox, after two fixes (no tab icon asked for; the sound's resume caught). M6.9d done: the README for players, `docs/DEVELOPING.md`, version 1.0.0. M6.9e: the full browser suite passed and the pull request is open with Tane's checklist. Next: Tane's sign-off, then merge and release.
 - **2026-12-02 (Milestone 6, Opus 5.5):** Tane signed off Milestone 6. PR #13 merged, the site published and checked live (24 passed), `v1.0.0` released. Version 1 is out; the build order is finished.
 - **2026-12-18 (Milestone 7, Opus 5.5):** Version 2 planned with Tane in plan mode (online multiplayer; racers, online, power-ups first; 8 karts; three skills with catch-up; lanes; 1 to 7 racers; a random grid place). M7.0 done: branch `milestone-7-racers`, the brief's "Version 2", the version 2 build order in PLAN.md, `docs/plan/M7-racers.md`, issues #15 to #22, Milestones 4 to 6's record moved to `docs/archive/STATE-milestone-4-6.md`. No code changed. Next: M7.1a.
+- **2026-12-18 (Milestone 7, Opus 5.5):** M7.1a done: several kart bodies in one physics world (`createFieldPhysics`), kart contacts named and never cancelling a drift, the time trial unchanged. The repository's commit email set to the GitHub no-reply address (pushes with the Gmail address are now refused). Next: M7.1b.

@@ -10,8 +10,11 @@ import type { CarConfig } from '../../config';
 /** Where a drift is: none, the hop at its start (before the stick picks a side), or the slide. */
 export type DriftPhase = 'none' | 'hop' | 'slide';
 
-/** What the car's body touched on the last physics step that cancels a drift. The ground, road and kerbs never count. */
-export type Hit = 'wall' | 'gate' | 'tree' | 'rock' | null;
+/**
+ * What the car's body touched on the last physics step that cancels a drift. The ground, road and kerbs never count.
+ * `kart` is another kart (M7.1a), which does not cancel a drift.
+ */
+export type Hit = 'wall' | 'gate' | 'tree' | 'rock' | 'kart' | null;
 
 /**
  * Why a slide ended (step 10a, for the readout): let go, touching a wall, the gate, a tree or a rock, the brake, too
@@ -174,9 +177,10 @@ export function stepDrift(state: DriftState, asked: DriftAsk, car: CarConfig, st
     ends++;
   }
 
-  // Rule 7: a hit, the brake half down or more, or too slow along the line of travel cancel it, with no boost.
+  // Rule 7: a hit, the brake half down or more, or too slow along the line of travel cancel it, with no boost. A bump from
+  // another kart is not a hit that cancels (M7.1a, Tane: a bump never cancels a drift).
   const cancel: DriftEnd | null =
-    asked.hit !== null ? asked.hit : asked.brake >= rules.brakeCancel ? 'brake' : asked.speed < rules.endSpeed * top ? 'slow' : null;
+    asked.hit !== null && asked.hit !== 'kart' ? asked.hit : asked.brake >= rules.brakeCancel ? 'brake' : asked.speed < rules.endSpeed * top ? 'slow' : null;
   if (phase !== 'none' && cancel !== null) {
     // Only a slide's end is counted: a hop cut short never started one.
     if (phase === 'slide') {
