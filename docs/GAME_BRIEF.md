@@ -6,7 +6,7 @@ Nov 10, 2026 · @delta
 
 Random Racing is a single-player kart racer for desktop browsers where every race happens on a brand-new world and track, both generated from one number: the seed. You drift through corners to charge speed boosts, chase your best lap against a ghost of your previous run, and save any seed you love to race again.
 
-Version 1 is a solo time trial. AI opponents and multiplayer come later, but the code is structured for them from day one. "Seed Circuit" was the working title; the game is called Random Racing (Tane, 2026-12-02).
+Version 1 is a solo time trial (released 2026-12-02). Version 2 is about racing other people: computer racers, online races with friends, power-ups, a choice of karts, and new places to race (see "Version 2"). "Seed Circuit" was the working title; the game is called Random Racing (Tane, 2026-12-02).
 
 ## Design pillars
 
@@ -112,6 +112,41 @@ Version 1 is a complete solo time trial: generate a track, race 3 laps against y
 | Sound: recorded files Tane picked (the countdown, gravel under the wheels, the finish, the music, one track an island; credited in `public/sounds/LICENSE.md`) and a few made in code (the drift's screech, the boost, snow, hits, the lap's chime); no engine and no menu sounds (Tane, 2026-11-30) | Online leaderboards |
 | Desktop Chrome, Edge and Firefox | Track editing |
 
+## Version 2
+
+Planned with Tane on 2026-12-18. Version 1 is a race against your own ghost; version 2 is about racing other people. The title card offers **Single player** (version 1's time trial, and races against computer racers) or **Multiplayer** (online with friends).
+
+| In version 2 | Not in version 2 |
+| --- | --- |
+| Computer racers: up to 7 beside you, Easy, Normal or Hard, with gentle catch-up | Slipstreaming (Tane: not needed; overtaking is made easy in other ways) |
+| Online races with friends, each at their own computer, joined by a link; computer racers fill the empty places | A daily island with online best times; online leaderboards |
+| Power-ups: item boxes and our own set of items, stronger for karts further back | Sending a friend your ghost |
+| Easy overtaking: gentle bumps between karts, the wide road, drift-boost exits, catch-up items | Phones and touch controls |
+| A choice of karts with different stats, and paint | Track editing |
+| A cup: four islands in a row, points by place | Underground caves |
+| Night on every island | |
+| New places: a night city with buildings and skyscrapers, a desert canyon, a snowy mountain pass, and weather | |
+| Replays from trackside cameras | |
+
+**The order** (one milestone at a time, each planned in plan mode before its code; each goes live when merged, numbered 1.1.0, 1.2.0 and so on, and 2.0.0 when the list is complete):
+
+7. **Computer racers.** Several karts in one race; places; gentle bumps; the Single player card.
+8. **Online with friends.** A room joined by a link; each computer drives its own kart and sends where it is; the host picks the island, how many computer racers fill the empty places (none up to 8 minus the players) and their skill. Needs a small game server outside GitHub Pages.
+9. **Power-ups**, for single player and online at once.
+10. **Kart choice and paint.**
+11. **A cup of four islands.**
+12. **Night on every island**, as a time of day the player picks.
+13. **New places**: the city, desert canyon, snowy pass and weather, all in one new generator version (`docs/GENERATOR_VERSIONS.md`).
+14. **Replays.**
+
+**Tane's answers so far (2026-12-18):**
+- **8 karts a race**, counting you. Online, friends first, computer racers filling the rest.
+- **Computer racers** are today's bot, each driving in its own lane across the road and moving over to pass (not a computed racing line). Three skill levels on the Single player card, with gentle catch-up that never touches the player's kart. In single player you pick how many racers, 1 to 7.
+- **Your place on the grid is random** each race, and kept when you restart it.
+- Power-ups are our own: not another game's items, names or look.
+
+**"Version 2" and "generator v2" are different things.** Version 2 is this release of the game. Generator v2 is the next version of what a seed builds; it comes with the new places (milestone 13), and every v1 island still rebuilds exactly.
+
 ## Technical direction
 
 Build it as a TypeScript browser game with Three.js for graphics and Rapier for physics, keeping generation, simulation and rendering strictly separate.
@@ -137,9 +172,9 @@ Build it as a TypeScript browser game with Three.js for graphics and Rapier for 
 - 60 frames per second at 1080p on a mid-range laptop, with a lower graphics setting for weaker machines.
 - A new world and track generated in under 3 seconds, behind a loading screen.
 
-## Milestones
+## Milestones (version 1)
 
-Build in six milestones, each finished and playtested before the next starts. Track generation comes first because it is the riskiest and most original part.
+Version 2's milestones, 7 to 14, are under "Version 2". Version 1 was built in six milestones, each finished and playtested before the next started. Track generation came first because it was the riskiest and most original part.
 
 1. **Track lab.** Project setup, seeded random numbers, and a 2D top-down viewer that generates tracks from any seed with validation and scores shown.
    - Done when: 20 random seeds all produce valid, varied layouts, and unit tests cover self-intersection and corner-radius checks.
@@ -156,14 +191,11 @@ Build in six milestones, each finished and playtested before the next starts. Tr
 
 ## Later ideas
 
-These are out of scope for version 1, but the architecture should not block any of them.
+AI opponents, easy overtaking, multiplayer, more biomes, weather and car choice moved into version 2 (above). What is left after it; the architecture should not block any of it.
 
-- **AI opponents.** Compute a racing line per track (a minimum-curvature line, using the TUM racing-line work as a reference), then have AI karts follow it with varied skill, sensible catch-up so races stay close, and use of slipstream and drift-boost to overtake.
-- **Easy overtaking.** Slipstreaming behind other karts, wide tracks, and drift-boost exits designed so passing feels achievable.
-- **Multiplayer.** Racing friends in the browser, with the server or the host running the shared simulation. Seeds make this cheap: everyone generates the same track locally.
+- **A computed racing line** for the computer racers (a minimum-curvature line, using the TUM racing-line work as a reference), if racers in lanes look wooden.
 - **Underground sections and caves,** built as separate 3D meshes because the heightmap can't represent ceilings.
-- **More biomes:** desert canyon, snowy mountain pass, night city, plus weather.
-- **Car choice,** custom car models built in Blender, and online leaderboards per seed.
+- **Custom car models built in Blender**, and online leaderboards per seed.
 
 ## Working with Claude Code
 

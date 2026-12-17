@@ -170,6 +170,38 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.9d** README for players; `docs/DEVELOPING.md`; version 1.0.0 (2026-12-02)
   - [x] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released (signed off 2026-12-02, PR #13; released 2026-12-02)
 
+### Version 2
+
+Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milestone at a time, each planned in plan mode before its code; each goes live when merged (the site publishes `main`), numbered 1.1.0, 1.2.0 and so on, and 2.0.0 when the list is complete.
+
+**Milestone 7: computer racers** (branch `milestone-7-racers`, issue #15; the parts: [`docs/plan/M7-racers.md`](plan/M7-racers.md))
+
+- [x] **M7.0** Plan approved; the brief's "Version 2", this build order, the milestone's file, STATE.md; issues #15 to #22 (2026-12-18)
+- **M7.1** Several karts in one race:
+  - [ ] **M7.1a** Several kart bodies in one physics world; the time trial unchanged
+  - [ ] **M7.1b** The race of several karts (`src/sim/field.ts`); the step's cost measured
+- [ ] **M7.2** Gentle bumps; passing through after a respawn
+- [ ] **M7.3** The grid and places, pure
+- **M7.4** The racers:
+  - [ ] **M7.4a** Lanes and passing
+  - [ ] **M7.4b** Skill, spread and catch-up; one fingerprint in Node, Chromium and Firefox
+- **M7.5** On the page:
+  - [ ] **M7.5a** The screens, pure: Single player, its card, the Racers and Skill rows, the address options
+  - [ ] **M7.5b** The race on the page: racers drawn, the place, the results
+- [ ] **M7.6** Speed: a race of 8 in `npm run perf`
+- [ ] **Check-in with Tane**: races on seeds 7, 1, 42, 2024 and 5 at each skill
+- [ ] **M7.7** Tuning; README; version 1.1.0; pull request; **sign-off**; merge; release
+
+**Milestones 8 to 14** (plan each in plan mode first, on its own branch):
+
+- [ ] **Milestone 8: online with friends** (issue #16)
+- [ ] **Milestone 9: power-ups** (issue #17)
+- [ ] **Milestone 10: kart choice and paint** (issue #18)
+- [ ] **Milestone 11: a cup of four islands** (issue #19)
+- [ ] **Milestone 12: night on every island** (issue #20)
+- [ ] **Milestone 13: new places, generator v2** (issue #21)
+- [ ] **Milestone 14: replays** (issue #22)
+
 ## The routine for one part
 
 The same every time. A part is one ticked line above.
@@ -238,6 +270,10 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | How should a bridge look on top (wooden planks and timber railings, another colour, or by its size)? Which crossings (a river to the sea, an inlet, a dry ravine), on how many seeds? (Tane, 2026-11-26: by size, wooden for short and low, concrete otherwise; no paint on planks; railings to match; a rumble, grip unchanged. All four kinds (inlet, river to the sea, ravine, river in the hills), about half the seeds, one a lap, up to 250 m) | M6.1c, M6.1d |
 | When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) (Tane, 2026-12-01: keep every released version; v0 favourites keep the note) | M6.8 |
 | Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? (Tane, 2026-12-02: GitHub Pages; Random Racing) | M6.9 |
+| What is version 2, and in what order? (Tane, 2026-12-18: online with friends, power-ups, easy overtaking without slipstream, kart choice and paint, computer racers, a cup, night on every island, new places and weather, replays; racers first, then online, then power-ups; not a daily island or ghost sharing) | M7.0 |
+| How many karts, how good are the racers, where do you start? (Tane, 2026-12-18: 8; Easy, Normal, Hard with gentle catch-up; lanes, not a racing line; 1 to 7 racers chosen; a random grid place kept on restart) | M7.0 |
+| Which game server for online play, and who sets it up? | M8.0 |
+| Does the seed or the player pick the new places (city, desert, snow)? Does a seed ever pick night or weather itself? | M13.0 |
 
 ## Where each known issue is dealt with
 
