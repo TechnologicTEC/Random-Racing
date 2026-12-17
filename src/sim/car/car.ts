@@ -1,7 +1,7 @@
 import type { PhysicsConfig } from '../../config';
 import { dcos, dsin } from '../../core/dmath';
 import { inputFractions, type InputRecord } from '../input';
-import type { BodyMotion, CarPhysics, Touch } from '../physics/carBody';
+import type { BodyMotion, KartPhysics, Touch } from '../physics/carBody';
 import { rotate, type Vec3 } from '../quat';
 import { add, cross, dot, scale, sub, unit } from '../vec';
 import { bounces, pushDirection, wallPush, wallTurn } from './bump';
@@ -81,7 +81,7 @@ export interface Car {
   /**
    * Works out one step's pushes and gives them to the body. Call it once, just before the physics moves on a step.
    *
-   * @param touch what the body touched on the last physics step, and the contact's slope (`CarPhysics.touching`)
+   * @param touch what the body touched on the last physics step, and the contact's slope (`KartPhysics.touching`)
    * @param launch a boosted race start's push for this step, in m/s², or null (`race.launch`): the race decides it, so
    *   the car remembers nothing of it
    */
@@ -119,7 +119,7 @@ const UP = { x: 0, y: 1, z: 0 };
  *
  * @param surfaceOf names what a wheel met (`surfaceFinder`)
  */
-export function createCar(physics: CarPhysics, cfg: PhysicsConfig, surfaceOf: (collider: number, x: number, z: number) => Surface): Car {
+export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (collider: number, x: number, z: number) => Surface): Car {
   const car = cfg.car;
   const dt = 1 / cfg.sim.stepsPerSecond;
   const spring = springOf(cfg);

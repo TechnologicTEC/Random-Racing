@@ -179,7 +179,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
 - [x] **M7.0** Plan approved; the brief's "Version 2", this build order, the milestone's file, STATE.md; issues #15 to #22 (2026-12-18)
 - **M7.1** Several karts in one race:
   - [x] **M7.1a** Several kart bodies in one physics world; the time trial unchanged (2026-12-18)
-  - [ ] **M7.1b** The race of several karts (`src/sim/field.ts`); the step's cost measured
+  - [x] **M7.1b** The race of several karts (`src/sim/field.ts`); the step's cost measured (2026-12-18; 8 karts under 0.9 ms a step)
 - [ ] **M7.2** Gentle bumps; passing through after a respawn
 - [ ] **M7.3** The grid and places, pure
 - **M7.4** The racers:
