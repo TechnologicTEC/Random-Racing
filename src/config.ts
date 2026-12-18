@@ -1958,6 +1958,16 @@ export interface RacersConfig {
    * until no other kart is close enough to touch it, so it is never put back inside another kart or left on top of one.
    */
   passThrough: number;
+  /**
+   * The grid (M7.3): where the karts stand before a race. Slot 0 is the front row's middle, where the time trial's one
+   * car stands (`sim.start.back` behind the line); then across the row in `lanes` order, then the next row back.
+   */
+  grid: {
+    /** Each slot of a row, in metres right of the centre line (negative to the left), in the order they are filled. */
+    lanes: readonly number[];
+    /** How far each row stands behind the one in front, in metres. */
+    rowGap: number;
+  };
 }
 
 /** The engine. */
@@ -2708,6 +2718,9 @@ export const config: GameConfig = {
     bump: { spin: 1.5, hold: 0.25 },
     // 1.5 s (the plan): long enough for a kart put back onto a racer to drive clear of it, or the racer to pass.
     passThrough: 1.5,
+    // The plan's grid (Claude's call, M7.0): three across at 0, -6 and +6 m, rows 6 m apart, so 8 karts reach 17 m back,
+    // inside the level 30 m of every v1 island (`road.start.before`), with at least 3.8 m between karts' bodies.
+    grid: { lanes: [0, -6, 6], rowGap: 6 },
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.

@@ -5,10 +5,10 @@ import { flatGround, poseOn } from '../testing/testGrounds';
 import { createField, createFieldOn, type Field } from './field';
 import { makeInput, NEUTRAL_INPUT, type InputRecord } from './input';
 import { loadRapier, type Rapier } from './physics/rapier';
-import { rotate } from './quat';
 import { scriptedInput } from './script';
 import { createSim } from './sim';
-import { poseBehind, startPose, type Pose } from './start';
+import { gridPoses } from './grid';
+import { startPose, type Pose } from './start';
 
 /** The race of several karts (M7.1b), on seed 7, a hilly seed. */
 let rapier: Rapier;
@@ -18,19 +18,10 @@ beforeAll(async () => {
   world = generateWorld(7, config);
 }, 60_000);
 
-/**
- * The plan's grid (M7, "The grid"): three across at -6, 0 and +6 m from the centre line, rows 6 m apart from
- * `sim.start.back` behind the line. Slot 0 is the front row's middle. M7.3 builds the real one (`gridPoses`).
- */
-function gridPose(slot: number): Pose {
-  const row = Math.floor(slot / 3);
-  const across = [0, -6, 6][slot % 3]!;
-  const pose = poseBehind(world, config, 0, config.sim.start.back + 6 * row);
-  const side = rotate(pose.rotation, { x: across, y: 0, z: 0 });
-  return { position: { x: pose.position.x + side.x, y: pose.position.y + side.y, z: pose.position.z + side.z }, rotation: pose.rotation };
-}
+/** The grid (M7.3): slot 0 the front row's middle, then across and back. */
+const gridPose = (slot: number): Pose => gridPoses(world, config, slot + 1)[slot]!;
 
-const grid = (count: number): Pose[] => Array.from({ length: count }, (_, slot) => gridPose(slot));
+const grid = (count: number): Pose[] => gridPoses(world, config, count);
 
 /** Each kart's input at a step: the scripted driver, a little later for each kart, so they weave apart and meet. */
 const inputsAt = (step: number, count: number): InputRecord[] => Array.from({ length: count }, (_, k) => scriptedInput(step + 11 * k));
