@@ -1,8 +1,12 @@
+import type { Skill } from '../sim/racers';
+import { settingRow, type SettingRow, type Settings } from './settings';
+
 /**
  * The screens of the 3D page as a pure state machine (M4.4): the title, a new island loading, a race (its countdown
- * and laps), free driving, paused, the results, the favourites (M5.5), and the settings and controls cards (M6.6b). Every move between them is named, and a move a screen does not
- * allow gives null, so the page can never end up somewhere it should not be (no pause on the results, say). The page
- * shows the screen the machine is in; this file knows nothing of the page.
+ * and laps), free driving, paused, the results, the favourites (M5.5), and the settings and controls cards (M6.6b);
+ * since M7.5a the Single player card, and a race against the computer racers beside the time trial. Every move between
+ * them is named, and a move a screen does not allow gives null, so the page can never end up somewhere it should not be
+ * (no pause on the results, say). The page shows the screen the machine is in; this file knows nothing of the page.
  */
 
 /** What the car is being driven for: a race, or freely with no clock. */
@@ -10,16 +14,19 @@ export type DriveKind = 'race' | 'free';
 
 export type Screen =
   | { name: 'title' }
+  /** The Single player card (M7.5a): a race against the racers, the time trial, free driving, and the racers' settings. */
+  | { name: 'single' }
   /**
    * A new island on its way from the worker. It comes in on the title card (Tane, M4.0: the plain address and N open
    * it), or, picked from the favourites (`then: 'race'`), straight into a race.
    */
   | { name: 'loading'; then?: 'race' }
-  | { name: 'race' }
+  /** A race: the time trial (against your ghost), or against the computer racers (`racers`, M7.5a). */
+  | { name: 'race'; racers?: true }
   | { name: 'free' }
   /** Paused, with what it paused to go back to. */
-  | { name: 'paused'; from: DriveKind }
-  | { name: 'results' }
+  | { name: 'paused'; from: DriveKind; racers?: true }
+  | { name: 'results'; racers?: true }
   /** The favourites' own card (Tane, M5.0): a list to race one from or remove one. */
   | { name: 'favourites' }
   /** The settings card (M6.6b), opened from the title or the pause, and the card listing the controls, opened from it. */
@@ -27,13 +34,16 @@ export type Screen =
   | { name: 'controls'; from: SettingsFrom };
 
 /** Where the settings card was opened from, and goes back to. */
-export type SettingsFrom = { name: 'title' } | { name: 'paused'; from: DriveKind };
+export type SettingsFrom = { name: 'title' } | { name: 'paused'; from: DriveKind; racers?: true };
 
 /**
  * `favourites` opens the favourites' card; `raceSeed` races a favourite of another island, built first; `star` saves
- * the island as a favourite or takes it off, and stays on the card it was pressed on.
+ * the island as a favourite or takes it off, and stays on the card it was pressed on. `single` opens the Single player
+ * card, where `start` is the time trial and `racers` a race against the computer racers (M7.5a).
  */
 export type Move =
+  | 'single'
+  | 'racers'
   | 'start'
   | 'freeDrive'
   | 'favourites'
@@ -53,6 +63,8 @@ export type Move =
 
 /** Every move, in a fixed order. */
 export const MOVES: readonly Move[] = [
+  'single',
+  'racers',
   'start',
   'freeDrive',
   'favourites',
@@ -72,6 +84,8 @@ export const MOVES: readonly Move[] = [
 ];
 
 const TITLE: { name: 'title' } = { name: 'title' };
+const SINGLE: Screen = { name: 'single' };
+const RACERS: Screen = { name: 'race', racers: true };
 const LOADING: Screen = { name: 'loading' };
 const LOADING_TO_RACE: Screen = { name: 'loading', then: 'race' };
 const RACE: Screen = { name: 'race' };
@@ -82,8 +96,8 @@ const FAVOURITES: Screen = { name: 'favourites' };
 export function move(screen: Screen, m: Move): Screen | null {
   switch (screen.name) {
     case 'title':
-      if (m === 'start') return RACE;
-      if (m === 'freeDrive') return FREE;
+      // The time trial and free driving are on the Single player card (M7.5a); Multiplayer joins the title in M8.
+      if (m === 'single') return SINGLE;
       if (m === 'favourites') return FAVOURITES;
       if (m === 'settings') return { name: 'settings', from: TITLE };
       if (m === 'newTrack' || m === 'enterSeed') return LOADING;
@@ -95,6 +109,12 @@ export function move(screen: Screen, m: Move): Screen | null {
       // Esc while a favourite is built to race: it comes in on the title instead.
       if (m === 'quit' && screen.then === 'race') return LOADING;
       return null;
+    case 'single':
+      if (m === 'racers') return RACERS;
+      if (m === 'start') return RACE;
+      if (m === 'freeDrive') return FREE;
+      if (m === 'back') return TITLE;
+      return null;
     case 'favourites':
       // The favourite picked is the island shown: race it at once. Another is built first, then raced.
       if (m === 'start') return RACE;
@@ -102,9 +122,10 @@ export function move(screen: Screen, m: Move): Screen | null {
       if (m === 'quit') return TITLE;
       return null;
     case 'race':
-      if (m === 'pause') return { name: 'paused', from: 'race' };
-      if (m === 'restart') return RACE;
-      if (m === 'finished') return { name: 'results' };
+      // A race against the racers stays one through its pause, a restart and its results (M7.5a).
+      if (m === 'pause') return screen.racers ? { name: 'paused', from: 'race', racers: true } : { name: 'paused', from: 'race' };
+      if (m === 'restart') return screen.racers ? RACERS : RACE;
+      if (m === 'finished') return screen.racers ? { name: 'results', racers: true } : { name: 'results' };
       return null;
     case 'free':
       if (m === 'pause') return { name: 'paused', from: 'free' };
@@ -112,9 +133,9 @@ export function move(screen: Screen, m: Move): Screen | null {
       if (m === 'newTrack') return LOADING;
       return null;
     case 'paused':
-      if (m === 'resume' || m === 'restart') return screen.from === 'race' ? RACE : FREE;
+      if (m === 'resume' || m === 'restart') return screen.from === 'free' ? FREE : screen.racers ? RACERS : RACE;
       if (m === 'star') return screen;
-      if (m === 'settings') return { name: 'settings', from: { name: 'paused', from: screen.from } };
+      if (m === 'settings') return { name: 'settings', from: screen };
       if (m === 'quit') return TITLE;
       return null;
     case 'settings':
@@ -125,7 +146,7 @@ export function move(screen: Screen, m: Move): Screen | null {
       if (m === 'back') return { name: 'settings', from: screen.from };
       return null;
     case 'results':
-      if (m === 'restart') return RACE;
+      if (m === 'restart') return screen.racers ? RACERS : RACE;
       if (m === 'star') return screen;
       if (m === 'newTrack') return LOADING;
       if (m === 'quit') return TITLE;
@@ -152,8 +173,18 @@ export function backMove(screen: Screen): Move | null {
   if (screen.name === 'paused') return 'resume';
   if (screen.name === 'results' || screen.name === 'favourites') return 'quit';
   if (screen.name === 'loading' && screen.then === 'race') return 'quit';
-  if (screen.name === 'settings' || screen.name === 'controls') return 'back';
+  if (screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single') return 'back';
   return null;
+}
+
+/**
+ * Whether the screen is part of a race against the computer racers (M7.5a): the race, its pause, the settings and
+ * controls opened from that, its results. Such a race has no ghost, sets no island best and saves no ghost; G does
+ * nothing in it, nor T (the tuning panel, kept for the time trial and free driving).
+ */
+export function againstRacers(screen: Screen): boolean {
+  if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'paused' && screen.from.racers === true;
+  return (screen.name === 'race' || screen.name === 'paused' || screen.name === 'results') && screen.racers === true;
 }
 
 /** One choice on a menu card: what it says, and the move it makes. */
@@ -163,8 +194,8 @@ export interface Choice {
 }
 
 /**
- * The choices on a screen's card, in order; none while driving or loading, nor on the favourites, the settings or the
- * controls (those cards list their own rows).
+ * The choices on a screen's card, in order; none while driving or loading, nor on the favourites, the settings, the
+ * controls or the Single player card (those cards list their own rows).
  *
  * @param starred whether the island shown is a favourite: the star on the pause and results cards is filled
  */
@@ -173,8 +204,7 @@ export function menuFor(screen: Screen, starred = false): Choice[] {
   switch (screen.name) {
     case 'title':
       return [
-        { label: 'Race', move: 'start' },
-        { label: 'Free drive', move: 'freeDrive' },
+        { label: 'Single player', move: 'single' },
         { label: 'Favourites', move: 'favourites' },
         { label: 'Settings', move: 'settings' },
         { label: 'New island', move: 'newTrack' },
@@ -198,4 +228,60 @@ export function menuFor(screen: Screen, starred = false): Choice[] {
 export function choiceAfter(index: number, count: number, step: 1 | -1): number {
   if (count <= 0) return 0;
   return (((index + step) % count) + count) % count;
+}
+
+/** A row of the Single player card (M7.5a): a choice that makes a move, or a setting that left and right change. */
+export interface SingleRow {
+  label: string;
+  /** What a choice is, said quietly beside it; a setting's value. */
+  note: string;
+  /** The move a choice makes; null for a setting. */
+  move: Move | null;
+  /** The setting a row changes (as on the settings card: left, right, and Enter a step on); null for a choice. */
+  setting: Extract<SettingRow, 'racers' | 'skill'> | null;
+}
+
+/** The Single player card's rows, in order (M7.5a): Race, Time trial and Free drive, the Racers and Skill settings, Back. */
+export function singleCard(settings: Settings): SingleRow[] {
+  const choice = (label: string, note: string, m: Move): SingleRow => ({ label, note, move: m, setting: null });
+  const setting = (row: 'racers' | 'skill'): SingleRow => {
+    const view = settingRow(settings, row);
+    return { label: view.label, note: view.value, move: null, setting: row };
+  };
+  return [
+    choice('Race', 'You and the racers, 3 laps', 'racers'),
+    choice('Time trial', '3 laps against your ghost', 'start'),
+    choice('Free drive', 'No clock', 'freeDrive'),
+    setting('racers'),
+    setting('skill'),
+    choice('Back', '', 'back'),
+  ];
+}
+
+/** How a race against the racers is set up (M7.5a): how many, how well they drive, and your place on the grid (0 the front). */
+export interface RaceSetup {
+  racers: number;
+  skill: Skill;
+  yourSlot: number;
+}
+
+/**
+ * The setup of the race against the racers a move leads to (M7.5a), or null when it leads off such a race. Race on the
+ * Single player card starts a new one: the racers and skill set, and your place drawn by the page among all the karts
+ * (`draw(karts)`, a slot from 0; the simulation never draws a number). Every other move on such a race keeps the race's
+ * own, so Restart and Race again keep its racers, skill and place even when the settings were changed on its pause card:
+ * those are for the next race from the Single player card. A move the screen does not allow changes nothing.
+ */
+export function setupAfter(
+  m: Move,
+  before: Screen,
+  current: RaceSetup | null,
+  wanted: Pick<Settings, 'racers' | 'skill'>,
+  draw: (karts: number) => number,
+): RaceSetup | null {
+  const next = move(before, m);
+  if (!next) return current;
+  if (!againstRacers(next)) return null;
+  if (m === 'racers') return { racers: wanted.racers, skill: wanted.skill, yourSlot: draw(wanted.racers + 1) };
+  return current;
 }

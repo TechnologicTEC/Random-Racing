@@ -651,6 +651,28 @@ body,
   font-weight: 500;
 }
 
+/* The Single player card (M7.5a): Race, Time trial and Free drive over the Racers and Skill rows, each saying quietly what it is. */
+.world-settings > button.world-single-choice {
+  margin: 0 calc(2.4rem + 6px);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 7px 14px;
+  text-align: left;
+}
+
+.world-single-note {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+/* Back stands a little apart from the settings above it. */
+.world-single > button.world-single-choice:last-child {
+  margin-top: 6px;
+}
+
 .world-menu-choices button.world-setting-step {
   flex: none;
   width: 2.4rem;

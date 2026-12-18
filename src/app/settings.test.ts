@@ -42,12 +42,28 @@ const refused: Pick<Storage, 'getItem' | 'setItem'> = {
 };
 
 const [earliest, latest] = config.world.sky.hours;
-const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far' };
+const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far', racers: 3, skill: 'hard' };
 
 describe('the settings record (M6.6a)', () => {
-  it('starts at High, both volumes full, not muted, the seed’s own time and the middle camera', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle' });
+  it('starts at High, both volumes full, not muted, the seed’s own time, the middle camera, 7 racers at Normal', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: 7, skill: 'normal' });
     expect(readSettings(memory())).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('reads a record kept before the racers (M7.5a) as 7 racers at Normal, keeping everything else in it', () => {
+    const { racers: _racers, skill: _skill, ...before } = changed;
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(before) }))).toEqual({ ...before, racers: 7, skill: 'normal' });
+  });
+
+  it('reads racers that are not a whole number from 1 to 7, or a skill it does not know, as 7 and Normal', () => {
+    for (const racers of [0, 8, -1, 2.5, '3', null]) {
+      expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, racers }) })).racers, String(racers)).toBe(7);
+    }
+    for (const racers of [1, 4, 7]) expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, racers }) })).racers).toBe(racers);
+    for (const skill of ['expert', '', 3, null]) {
+      expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, skill }) })).skill, String(skill)).toBe('normal');
+    }
+    for (const skill of ['easy', 'normal', 'hard'] as const) expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, skill }) })).skill).toBe(skill);
   });
 
   it('reads back what was written', () => {
@@ -64,7 +80,7 @@ describe('the settings record (M6.6a)', () => {
   });
 
   it('puts back the default of a field it cannot read and keeps the others', () => {
-    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles' };
+    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles', racers: 12, skill: 'wild' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(bad) }))).toEqual(DEFAULT_SETTINGS);
     const one = { ...changed, music: 'loud' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(one) }))).toEqual({ ...changed, music: 100 });
@@ -102,10 +118,29 @@ describe('the settings record (M6.6a)', () => {
 describe('the settings card’s rows (M6.6a)', () => {
   it('lists the settings in order, each with its value, then Controls and Back', () => {
     const rows = settingRows(DEFAULT_SETTINGS);
-    expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'controls', 'back']);
-    expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '', '']);
-    expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera']);
-    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '', '']);
+    expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill', 'controls', 'back']);
+    expect(rows.map((r) => r.label)).toEqual(['Quality', 'Music', 'Effects', 'Sound', 'Time of day', 'Camera', 'Racers', 'Skill', 'Controls', 'Back']);
+    expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal', '', '']);
+    expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill']);
+    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '3', 'Hard', '', '']);
+  });
+
+  it('moves the racers one at a time from 1 to 7, held at the ends (M7.5a)', () => {
+    expect(changeSetting(DEFAULT_SETTINGS, 'racers', 1).racers).toBe(7);
+    expect(changeSetting(DEFAULT_SETTINGS, 'racers', -1).racers).toBe(6);
+    expect(changeSetting({ ...DEFAULT_SETTINGS, racers: 1 }, 'racers', -1).racers).toBe(1);
+    expect(changeSetting({ ...DEFAULT_SETTINGS, racers: 1 }, 'racers', 1).racers).toBe(2);
+    let s: Settings = DEFAULT_SETTINGS;
+    for (let k = 0; k < 10; k++) s = changeSetting(s, 'racers', -1);
+    expect(s.racers).toBe(1);
+  });
+
+  it('steps the skill through Easy, Normal and Hard, held at the ends (M7.5a)', () => {
+    expect(changeSetting(DEFAULT_SETTINGS, 'skill', 1).skill).toBe('hard');
+    expect(changeSetting(DEFAULT_SETTINGS, 'skill', -1).skill).toBe('easy');
+    expect(changeSetting({ ...DEFAULT_SETTINGS, skill: 'hard' }, 'skill', 1).skill).toBe('hard');
+    expect(changeSetting({ ...DEFAULT_SETTINGS, skill: 'easy' }, 'skill', -1).skill).toBe('easy');
+    expect(settingRows({ ...DEFAULT_SETTINGS, skill: 'easy' })[7]!.value).toBe('Easy');
   });
 
   it('flips the quality and the sound either way', () => {

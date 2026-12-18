@@ -186,7 +186,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
   - [x] **M7.4a** Lanes and passing (2026-12-18; seeds 1 to 20: walls within the bot +4, contacts up to 35 a race)
   - [x] **M7.4b** Skill, spread and catch-up; one fingerprint in Node, Chromium and Firefox (2026-12-18; medians Hard < Normal < Easy on seeds 1 to 20; seed 7's race of 8 `85ea1419` everywhere)
 - **M7.5** On the page:
-  - [ ] **M7.5a** The screens, pure: Single player, its card, the Racers and Skill rows, the address options
+  - [x] **M7.5a** The screens, pure: Single player, its card, the Racers and Skill rows, the address options (2026-12-19; the page shows the cards, a race against the racers is one kart until M7.5b)
   - [ ] **M7.5b** The race on the page: racers drawn, the place, the results
 - [ ] **M7.6** Speed: a race of 8 in `npm run perf`
 - [ ] **Check-in with Tane**: races on seeds 7, 1, 42, 2024 and 5 at each skill

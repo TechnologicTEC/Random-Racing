@@ -39,7 +39,7 @@ import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWin
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
 import { GAME_NAME } from './gameName';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
-import { backMove, cameraFree, choiceAfter, menuFor, move, steps, type Move, type Screen } from './screens';
+import { againstRacers, backMove, cameraFree, choiceAfter, menuFor, move, singleCard, steps, type Move, type Screen } from './screens';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -219,6 +219,8 @@ const GHOST_SHOWN_KEY = 'seedCircuit.ghostShown';
 const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the settings card (M6.6b), whose corner card stands aside. */
 const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
+/** On the Single player card (M7.5a), whose corner card stands aside. */
+const SINGLE_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -279,8 +281,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const askedTime = parseClock(params.get('time') ?? '');
   // What the page opens on (M4.4): the title card, a race at once (`mode=race`), or free driving (`mode=free`).
   const opening = openingScreen(params);
-  /** The screen the page is on (`screens.ts`); the title comes in once the island is. */
-  let screen: Screen = opening === 'title' ? { name: 'loading' } : { name: opening };
+  /** The screen the page is on (`screens.ts`); the title comes in once the island is. `mode=racers` races against the racers (M7.5a). */
+  let screen: Screen = opening === 'title' ? { name: 'loading' } : opening === 'racers' ? { name: 'race', racers: true } : { name: opening };
   document.body.dataset.screen = screen.name;
   const [earliest, latest] = config.world.sky.hours;
   /** Holds a time of day to the hours seeds pick from. */
@@ -524,7 +526,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Whose ghost the race is run against, or that it is hidden (M5.3b).
     // and the split against it at the last sector done (M5.4b), by its total, with the player's best under it while the
     // bot is still the ghost (the check-in after M5.4).
-    const [row, best] = ghostRows(ghost, ownGhost, ghostVisible, ghost && ghostGap(race, ghost.record), hashHandling(config), sps);
+    // A race against the racers has no ghost and sets no island best (M7.5a): neither row.
+    const racing = againstRacers(screen);
+    const [row, best] = racing ? [undefined, undefined] : ghostRows(ghost, ownGhost, ghostVisible, ghost && ghostGap(race, ghost.record), hashHandling(config), sps);
     ref('raceGhosts').hidden = row === undefined;
     if (row) {
       const name = ref('raceGhostName');
@@ -555,7 +559,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
-    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null ? ghostPlace(ghost.record, moment) : null;
+    // Never in a race against the racers (M7.5a).
+    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null && !againstRacers(screen) ? ghostPlace(ghost.record, moment) : null;
     view.setGhost(ghostShown && restingKart ? ghostPose(ghostShown, restingKart) : null, config.ghost.opacity);
     document.body.dataset.ghostShown = String(ghostShown !== null);
     // Speed lines while a boost runs, in the driving view only.
@@ -608,9 +613,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // A race only on the race's screen: the title, free driving and the rest drive with no clock.
     const made = createSim(engine, world, tuned, { race: screen.name === 'race' });
     // A race is recorded from its first step (M5.4a): it may become the player's ghost. A race started with tuned
-    // handling is never saved, nor one in which the tuning panel changes anything.
+    // handling is never saved, nor one in which the tuning panel changes anything, nor a race against the racers (M7.5a).
     recording =
-      screen.name === 'race'
+      screen.name === 'race' && !againstRacers(screen)
         ? recordRun(made, { seed: world.seed, generator: world.generatorVersion, driver: 'player', every: config.ghost.every, handling: hashHandling(tuned) })
         : null;
     sim = recording ?? made;
@@ -636,7 +641,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const afterEngine = (world: WorldResult): void => {
     loadEffects();
-    if (shown === world && (screen.name === 'title' || screen.name === 'race')) askBot(world);
+    if (shown === world && (screen.name === 'title' || screen.name === 'race') && !againstRacers(screen)) askBot(world);
   };
   /** Whether a car setting has been moved on the tuning panel since the simulation was last built, and how many times it has been. */
   let rebuildWanted = false;
@@ -656,7 +661,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     : null;
   /** Builds the simulation again with the tuned settings, carrying on from where the car is: at most once a frame. */
   const applyTuning = (): void => {
-    if (!rebuildWanted || !sim || !shown || !rapier) return;
+    // Not in a race against the racers (M7.5a): the panel is for the time trial and free driving.
+    if (!rebuildWanted || !sim || !shown || !rapier || againstRacers(screen)) return;
     rebuildWanted = false;
     const started = performance.now();
     const [world, engine] = [shown, rapier];
@@ -699,7 +705,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         : menuFor(screen).length > 0
           ? menuHint
           : screen.name === 'race'
-            ? `${DRIVING_HINT} G shows or hides the ghost. Esc pauses, M mutes.`
+            ? `${DRIVING_HINT}${screen.racers ? '' : ' G shows or hides the ghost.'} Esc pauses, M mutes.`
             : hints[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
     ref('period').textContent = `Time: ${timeName(settings.time)}`;
@@ -835,13 +841,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const pressed = devices.presses();
     if (pressed.camera && cameraFree(screen)) setMode(nextCamera(mode));
     if (pressed.pause) act(screen.name === 'paused' ? 'resume' : 'pause');
-    if (pressed.ghost && screen.name === 'race') toggleGhost();
+    if (pressed.ghost && screen.name === 'race' && !screen.racers) toggleGhost();
     // On the Favourites card X removes the favourite chosen (M5.5b).
     if (pressed.ghost && screen.name === 'favourites') removeFavouriteAt(choice);
     const count = choiceCount();
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
-    if (screen.name === 'settings' && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    if ((screen.name === 'settings' || screen.name === 'single') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -998,7 +1004,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (botWanted) document.body.dataset.botGhost = botGhost ? 'ready' : 'idle';
     ghostsReadFor = world;
     pickGhost();
-    if (screen.name === 'title' || screen.name === 'race') askBot(world);
+    if ((screen.name === 'title' || screen.name === 'race') && !againstRacers(screen)) askBot(world);
     // Drawn again only if there is a ghost to draw: a picture held still must not change for nothing (`frame times`).
     if (ghost) drawCar();
   };
@@ -1302,7 +1308,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
-    if (screen.name === 'settings' && (key === 'arrowleft' || key === 'arrowright')) {
+    if ((screen.name === 'settings' || screen.name === 'single') && (key === 'arrowleft' || key === 'arrowright')) {
       stepSetting(key === 'arrowleft' ? -1 : 1);
       event.preventDefault();
       return;
@@ -1320,12 +1326,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       }
       return;
     }
-    if (key === 'g' && screen.name === 'race') toggleGhost();
+    if (key === 'g' && screen.name === 'race' && !screen.racers) toggleGhost();
     else if (key === ' ' && mode === 'fly') setPlaying(!playing);
     else if (key === 'c') {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
-    else if (key === 't' && panel) panel.toggle();
+    else if (key === 't' && panel && !againstRacers(screen)) panel.toggle();
     else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
     else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
@@ -1352,6 +1358,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const choiceCount = (): number => {
     if (screen.name === 'favourites') return favouriteChoices().length;
     if (screen.name === 'settings') return settingRows(settings).length;
+    if (screen.name === 'single') return singleCard(settings).length;
     if (screen.name === 'controls') return 1;
     return menuFor(screen, starredNow()).length;
   };
@@ -1368,6 +1375,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     if (screen.name === 'controls') {
       act('back');
+      return;
+    }
+    if (screen.name === 'single') {
+      const row = singleCard(settings)[choice];
+      if (row?.setting) changeSettings(changeSetting(settings, row.setting, 1));
+      else if (row?.move) act(row.move);
       return;
     }
     if (screen.name !== 'favourites') {
@@ -1500,10 +1513,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       addressTime(next.time === null ? null : hour);
       renderControls();
     }
-    if (screen.name === 'settings') renderScreen(true);
+    if (screen.name === 'settings' || screen.name === 'single') renderScreen(true);
   }
   /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
   const stepSetting = (step: 1 | -1): void => {
+    if (screen.name === 'single') {
+      const row = singleCard(settings)[choice];
+      if (row?.setting) changeSettings(changeSetting(settings, row.setting, step));
+      return;
+    }
     const row = settingRows(settings)[choice];
     if (row?.changes) changeSettings(changeSetting(settings, row.row, step));
   };
@@ -1512,6 +1530,61 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (row === 'controls') act('controls');
     else if (row === 'back') act('back');
     else changeSettings(changeSetting(settings, row, 1));
+  };
+  /** ◀ or ▶ beside a setting's row, to click: a step of the setting, with the choice moved onto its row. */
+  const settingStep = (index: number, row: SettingRow, label: string, by: 1 | -1): HTMLButtonElement => {
+    const arrow = document.createElement('button');
+    arrow.type = 'button';
+    arrow.className = 'world-setting-step';
+    arrow.dataset.testid = by < 0 ? 'setting-less' : 'setting-more';
+    arrow.textContent = by < 0 ? '◀' : '▶';
+    // Clicked, never chosen with the keys (left and right do that): out of the Tab order.
+    arrow.tabIndex = -1;
+    arrow.setAttribute('aria-label', `${by < 0 ? 'Less' : 'More'} ${label}`);
+    arrow.addEventListener('click', () => {
+      choice = index;
+      changeSettings(changeSetting(settings, row, by));
+    });
+    return arrow;
+  };
+  /**
+   * The Single player card's rows (M7.5a): Race, Time trial and Free drive, each saying what it is; the Racers and Skill
+   * settings with their values and ◀ ▶ to click; Back; then its keys.
+   */
+  const renderSingleRows = (): HTMLElement[] => {
+    const list = document.createElement('div');
+    list.className = 'world-settings world-single';
+    singleCard(settings).forEach((row, index) => {
+      const button = choiceButton(
+        index,
+        () => {
+          choice = index;
+          pickChoice();
+        },
+        row.setting ? 'single-setting' : 'menu-choice',
+      );
+      button.className = row.setting ? 'world-setting' : 'world-single-choice';
+      const label = document.createElement('span');
+      label.className = 'world-setting-label';
+      label.textContent = row.label;
+      button.append(label);
+      if (row.note) {
+        const note = document.createElement('span');
+        note.className = row.setting ? 'world-setting-value' : 'world-single-note';
+        if (row.setting) note.dataset.testid = 'setting-value';
+        note.textContent = row.note;
+        button.append(note);
+      }
+      if (!row.setting) {
+        list.append(button);
+        return;
+      }
+      const holder = document.createElement('div');
+      holder.className = 'world-setting-row';
+      holder.append(settingStep(index, row.setting, row.label, -1), button, settingStep(index, row.setting, row.label, 1));
+      list.append(holder);
+    });
+    return [list, line(SINGLE_KEYS, 'world-menu-quiet world-settings-keys', 'single-keys')];
   };
   /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
   const renderSettingRows = (): HTMLElement[] => {
@@ -1541,24 +1614,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       value.dataset.testid = 'setting-value';
       value.textContent = row.value;
       button.append(value);
-      // Clicked, never chosen with the keys (left and right do that): out of the Tab order.
-      const step = (by: 1 | -1, text: string, testId: string, name: string): HTMLButtonElement => {
-        const arrow = document.createElement('button');
-        arrow.type = 'button';
-        arrow.className = 'world-setting-step';
-        arrow.dataset.testid = testId;
-        arrow.textContent = text;
-        arrow.tabIndex = -1;
-        arrow.setAttribute('aria-label', `${name} ${row.label}`);
-        arrow.addEventListener('click', () => {
-          choice = index;
-          changeSettings(changeSetting(settings, row.row, by));
-        });
-        return arrow;
-      };
       const holder = document.createElement('div');
       holder.className = 'world-setting-row';
-      holder.append(step(-1, '◀', 'setting-less', 'Less'), button, step(1, '▶', 'setting-more', 'More'));
+      holder.append(settingStep(index, row.row, row.label, -1), button, settingStep(index, row.row, row.label, 1));
       list.append(holder);
     });
     parts.push(list);
@@ -1602,7 +1660,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     document.body.dataset.screen = screen.name;
     const menu = menuFor(screen, starredNow());
     const favourites = screen.name === 'favourites';
-    const ownCard = screen.name === 'settings' || screen.name === 'controls';
+    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single';
     ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
     ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
     // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
@@ -1640,6 +1698,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (screen.name === 'controls') {
       ref('menuHeading').textContent = 'Controls';
       renderControlsCard();
+      return;
+    }
+    if (screen.name === 'single') {
+      ref('menuHeading').textContent = 'Single player';
+      ref('menuBody').replaceChildren(line(shown?.track.name ?? GAME_NAME, 'world-menu-quiet', 'menu-name'));
+      ref('menuChoices').replaceChildren(...renderSingleRows());
+      setChoice(keepChoice ? Math.min(choice, singleCard(settings).length - 1) : 0);
       return;
     }
     if (menu.length === 0) return;
@@ -1696,11 +1761,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       renderControls();
       return;
     }
-    if (m === 'start' || m === 'freeDrive' || m === 'restart' || (m === 'loaded' && screen.name === 'race')) {
+    if (m === 'start' || m === 'racers' || m === 'freeDrive' || m === 'restart' || (m === 'loaded' && screen.name === 'race')) {
       // A new simulation of the same island, a race on the race's screen, and the camera behind the car. A favourite's
       // island just in (M5.5) gets its simulation from `buildSim`, straight after.
       if (m !== 'loaded' && shown && rapier) startSim(shown, rapier);
-      if (screen.name === 'race' && shown) askBot(shown);
+      if (screen.name === 'race' && !screen.racers && shown) askBot(shown);
+      // The tuning panel is for the time trial and free driving (M7.5a).
+      if (againstRacers(screen) && panel) panel.element.hidden = true;
       setMode('chase');
       driving.snap();
     } else if (m === 'star') {
@@ -1717,7 +1784,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else if (m === 'pause') {
       devices.release();
     } else if (m === 'quit' || m === 'finished' || m === 'loaded') {
-      if (m === 'finished') saveRace();
+      // A race against the racers saves no ghost and sets no island best (M7.5a).
+      if (m === 'finished' && !againstRacers(screen)) saveRace();
       // Off the road: the camera circles close in round the track behind the card. Back on the title the car is put back on the line.
       if (shown) frameTrack(shown);
       if (m === 'quit' && shown && rapier) startSim(shown, rapier);
@@ -1738,7 +1806,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
   function behindCards(): boolean {
     if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
-    return screen.name === 'title' || screen.name === 'results' || screen.name === 'favourites';
+    return screen.name === 'title' || screen.name === 'single' || screen.name === 'results' || screen.name === 'favourites';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {

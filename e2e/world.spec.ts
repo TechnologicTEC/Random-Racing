@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { clickSingle } from './menus';
 import { letGo, offRoad, slideAtLeast, slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -543,7 +544,7 @@ test.describe('grass', () => {
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true');
     // A new island comes in on the title card, its camera high over it, where no blade is drawn (M4.4): drive it to see the grass.
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'title');
-    await page.getByTestId('menu-choice').filter({ hasText: 'Free drive' }).click();
+    await clickSingle(page, 'Free drive');
     await expect(page.locator('body')).toHaveAttribute('data-world-camera', 'chase');
     const stats = await page.evaluate(() => window.seedCircuit.view!.stats());
     expect(stats.blades).toBeGreaterThan(50_000);

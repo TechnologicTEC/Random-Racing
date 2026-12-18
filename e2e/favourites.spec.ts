@@ -69,7 +69,7 @@ test.describe('favourites', () => {
     await expect.poll(() => favourites(page)).toEqual([expect.objectContaining({ seed: 7, generator: 1, name: 'Halmore Speedway', best: race.total })]);
 
     await open(page, 'seed=7&still=1&bot=off', 'title');
-    await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
+    await expect(choices(page)).toHaveText(['Single player', 'Favourites', 'Settings', 'New island']);
     if (shots) await page.screenshot({ path: 'test-results/screens/menu-00007-title-favourites.png' });
     await openFavourites(page);
     await expect(rows(page)).toHaveCount(1);

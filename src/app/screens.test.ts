@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { backMove, cameraFree, choiceAfter, menuFor, MOVES, move, steps, type Move, type Screen } from './screens';
+import { DEFAULT_SETTINGS, type Settings } from './settings';
+import { againstRacers, backMove, cameraFree, choiceAfter, menuFor, MOVES, move, setupAfter, singleCard, steps, type Move, type RaceSetup, type Screen } from './screens';
 
 const TITLE: Screen = { name: 'title' };
 const RACE: Screen = { name: 'race' };
@@ -13,13 +14,22 @@ const FAVOURITES: Screen = { name: 'favourites' };
 /** The settings card and the controls card (M6.6b), opened from the title or the pause. */
 const settingsFrom = (from: 'title' | 'race' | 'free'): Screen => ({ name: 'settings', from: from === 'title' ? TITLE : { name: 'paused', from } });
 const controlsFrom = (from: 'title' | 'race' | 'free'): Screen => ({ name: 'controls', from: from === 'title' ? TITLE : { name: 'paused', from } });
+/** The Single player card (M7.5a), and a race against the racers: its pause, the settings opened from that, its results. */
+const SINGLE: Screen = { name: 'single' };
+const RACERS: Screen = { name: 'race', racers: true };
+const PAUSED_RACERS: Screen = { name: 'paused', from: 'race', racers: true };
+const SETTINGS_RACERS: Screen = { name: 'settings', from: { name: 'paused', from: 'race', racers: true } };
+const CONTROLS_RACERS: Screen = { name: 'controls', from: { name: 'paused', from: 'race', racers: true } };
+const RESULTS_RACERS: Screen = { name: 'results', racers: true };
 
 /**
  * Every move from every screen (M4.4): what it leads to, null where it is not allowed. A move left out of a screen's
  * row is not allowed there.
  */
 const TABLE: Array<[string, Screen, Partial<Record<Move, Screen>>]> = [
-  ['the title', TITLE, { start: RACE, freeDrive: FREE, favourites: FAVOURITES, settings: settingsFrom('title'), newTrack: LOADING, enterSeed: LOADING }],
+  // M7.5a: the title offers Single player (Multiplayer joins it in M8); the time trial and free driving are on its card.
+  ['the title', TITLE, { single: SINGLE, favourites: FAVOURITES, settings: settingsFrom('title'), newTrack: LOADING, enterSeed: LOADING }],
+  ['the Single player card', SINGLE, { racers: RACERS, start: RACE, freeDrive: FREE, back: TITLE }],
   // Tane, M4.0: the plain address and N open the title card, so a new island always comes in on it.
   ['loading', LOADING, { loaded: TITLE, newTrack: LOADING, enterSeed: LOADING }],
   // A favourite of another island (M5.5): built, then raced at once. Esc while it builds lands on the title instead,
@@ -39,6 +49,12 @@ const TABLE: Array<[string, Screen, Partial<Record<Move, Screen>>]> = [
   ['the controls from the title', controlsFrom('title'), { back: settingsFrom('title') }],
   ['the controls from a pause', controlsFrom('race'), { back: settingsFrom('race') }],
   ['the results', RESULTS, { restart: RACE, star: RESULTS, newTrack: LOADING, quit: TITLE }],
+  // A race against the racers (M7.5a) keeps being one through its pause, the settings, a restart and its results.
+  ['a race against the racers', RACERS, { pause: PAUSED_RACERS, restart: RACERS, finished: RESULTS_RACERS }],
+  ['paused in a race against the racers', PAUSED_RACERS, { resume: RACERS, restart: RACERS, star: PAUSED_RACERS, settings: SETTINGS_RACERS, quit: TITLE }],
+  ['the settings from a race against the racers', SETTINGS_RACERS, { controls: CONTROLS_RACERS, back: PAUSED_RACERS }],
+  ['the controls from a race against the racers', CONTROLS_RACERS, { back: SETTINGS_RACERS }],
+  ['the results of a race against the racers', RESULTS_RACERS, { restart: RACERS, star: RESULTS_RACERS, newTrack: LOADING, quit: TITLE }],
 ];
 
 describe('move: the screens and the moves between them', () => {
@@ -53,7 +69,7 @@ describe('move: the screens and the moves between them', () => {
 
   it('names every move', () => {
     expect([...MOVES].sort()).toEqual(
-      ['back', 'controls', 'enterSeed', 'favourites', 'finished', 'freeDrive', 'loaded', 'newTrack', 'pause', 'quit', 'raceSeed', 'restart', 'resume', 'settings', 'star', 'start'].sort(),
+      ['back', 'controls', 'enterSeed', 'favourites', 'finished', 'freeDrive', 'loaded', 'newTrack', 'pause', 'quit', 'raceSeed', 'racers', 'restart', 'resume', 'settings', 'single', 'star', 'start'].sort(),
     );
   });
 
@@ -67,14 +83,15 @@ describe('what each screen does', () => {
   it('takes steps only while racing or driving freely', () => {
     expect(steps(RACE)).toBe(true);
     expect(steps(FREE)).toBe(true);
-    for (const screen of [TITLE, LOADING, LOADING_TO_RACE, FAVOURITES, pausedFrom('race'), pausedFrom('free'), RESULTS, settingsFrom('race'), controlsFrom('free')]) {
+    expect(steps(RACERS)).toBe(true);
+    for (const screen of [TITLE, SINGLE, LOADING, LOADING_TO_RACE, FAVOURITES, pausedFrom('race'), pausedFrom('free'), RESULTS, settingsFrom('race'), controlsFrom('free'), PAUSED_RACERS, RESULTS_RACERS]) {
       expect(steps(screen)).toBe(false);
     }
   });
 
   it('lets C change the camera only while driving freely: in a race it does nothing', () => {
     expect(cameraFree(FREE)).toBe(true);
-    for (const screen of [TITLE, RACE, FAVOURITES, pausedFrom('race'), RESULTS, settingsFrom('free'), controlsFrom('free')]) expect(cameraFree(screen)).toBe(false);
+    for (const screen of [TITLE, SINGLE, RACE, RACERS, FAVOURITES, pausedFrom('race'), RESULTS, settingsFrom('free'), controlsFrom('free')]) expect(cameraFree(screen)).toBe(false);
   });
 
   it('gives Esc (and the controller’s B) a move on each screen', () => {
@@ -91,6 +108,21 @@ describe('what each screen does', () => {
     expect(backMove(LOADING_TO_RACE)).toBe('quit');
   });
 
+  it('takes Esc back from the Single player card to the title, and pauses and resumes a race against the racers (M7.5a)', () => {
+    expect(backMove(SINGLE)).toBe('back');
+    expect(backMove(RACERS)).toBe('pause');
+    expect(backMove(PAUSED_RACERS)).toBe('resume');
+    expect(backMove(RESULTS_RACERS)).toBe('quit');
+    expect(backMove(SETTINGS_RACERS)).toBe('back');
+  });
+
+  it('knows a race against the racers on every screen of it, and nothing else as one (M7.5a)', () => {
+    for (const screen of [RACERS, PAUSED_RACERS, SETTINGS_RACERS, CONTROLS_RACERS, RESULTS_RACERS]) expect(againstRacers(screen)).toBe(true);
+    for (const screen of [TITLE, SINGLE, RACE, FREE, pausedFrom('race'), pausedFrom('free'), RESULTS, FAVOURITES, LOADING_TO_RACE, settingsFrom('race'), settingsFrom('title')]) {
+      expect(againstRacers(screen)).toBe(false);
+    }
+  });
+
   it('takes Esc back from the controls to the settings, and from the settings where they were opened (M6.6b)', () => {
     for (const from of ['title', 'race', 'free'] as const) {
       expect(backMove(settingsFrom(from))).toBe('back');
@@ -100,10 +132,9 @@ describe('what each screen does', () => {
 });
 
 describe('the menus', () => {
-  it('offers Race, Free drive, Favourites, Settings and a new island on the title', () => {
+  it('offers Single player, Favourites, Settings and a new island on the title (M7.5a; Multiplayer hidden until M8)', () => {
     expect(menuFor(TITLE)).toEqual([
-      { label: 'Race', move: 'start' },
-      { label: 'Free drive', move: 'freeDrive' },
+      { label: 'Single player', move: 'single' },
       { label: 'Favourites', move: 'favourites' },
       { label: 'Settings', move: 'settings' },
       { label: 'New island', move: 'newTrack' },
@@ -123,6 +154,8 @@ describe('the menus', () => {
   });
 
   it('offers to race again, star the island, a new island or the title on the results', () => {
+    expect(menuFor(RESULTS_RACERS)).toEqual(menuFor(RESULTS));
+    expect(menuFor(PAUSED_RACERS)).toEqual(menuFor(pausedFrom('race')));
     expect(menuFor(RESULTS)).toEqual([
       { label: 'Race again', move: 'restart' },
       { label: '☆ Favourite', move: 'star' },
@@ -138,7 +171,7 @@ describe('the menus', () => {
   });
 
   it('has no menu of choices while driving or loading, nor on the favourites, the settings or the controls (those cards list their own rows)', () => {
-    for (const screen of [RACE, FREE, LOADING, LOADING_TO_RACE, FAVOURITES, settingsFrom('title'), controlsFrom('race')]) expect(menuFor(screen)).toEqual([]);
+    for (const screen of [RACE, RACERS, FREE, LOADING, LOADING_TO_RACE, FAVOURITES, SINGLE, settingsFrom('title'), controlsFrom('race')]) expect(menuFor(screen)).toEqual([]);
   });
 
   it('offers only moves the screen allows', () => {
@@ -151,5 +184,73 @@ describe('the menus', () => {
     expect(choiceAfter(0, 3, -1)).toBe(2);
     expect(choiceAfter(1, 3, -1)).toBe(0);
     expect(choiceAfter(0, 0, 1)).toBe(0);
+  });
+});
+
+describe('the Single player card (M7.5a)', () => {
+  it('offers Race, Time trial and Free drive, the Racers and Skill settings with their values, then Back', () => {
+    const card = singleCard(DEFAULT_SETTINGS);
+    expect(card.map((row) => row.label)).toEqual(['Race', 'Time trial', 'Free drive', 'Racers', 'Skill', 'Back']);
+    expect(card.map((row) => row.move)).toEqual(['racers', 'start', 'freeDrive', null, null, 'back']);
+    expect(card.map((row) => row.setting)).toEqual([null, null, null, 'racers', 'skill', null]);
+    expect(card[3]!.note).toBe('7');
+    expect(card[4]!.note).toBe('Normal');
+    const changed: Settings = { ...DEFAULT_SETTINGS, racers: 2, skill: 'hard' };
+    expect(singleCard(changed)[3]!.note).toBe('2');
+    expect(singleCard(changed)[4]!.note).toBe('Hard');
+    // The choices say what they are.
+    expect(card[0]!.note).not.toBe('');
+    expect(card[1]!.note).not.toBe('');
+  });
+
+  it('offers only moves the card allows', () => {
+    for (const row of singleCard(DEFAULT_SETTINGS)) if (row.move) expect(move(SINGLE, row.move), row.label).not.toBeNull();
+  });
+});
+
+describe('the setup of a race against the racers (M7.5a)', () => {
+  const drawn: number[] = [];
+  /** The page's draw of your place: here always the third slot, and each draw noted with the karts it drew among. */
+  const draw = (karts: number): number => {
+    drawn.push(karts);
+    return 2;
+  };
+  const wanted: Pick<Settings, 'racers' | 'skill'> = { racers: 5, skill: 'easy' };
+  const raced: RaceSetup = { racers: 3, skill: 'hard', yourSlot: 1 };
+
+  it('starts a new race from the Single player card with the settings and a place drawn among all the karts', () => {
+    drawn.length = 0;
+    expect(setupAfter('racers', SINGLE, null, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2 });
+    expect(drawn).toEqual([6]);
+    // A race before it is forgotten.
+    expect(setupAfter('racers', SINGLE, raced, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2 });
+  });
+
+  it('keeps the race’s own racers, skill and place on Restart and Race again, whatever the settings now say', () => {
+    drawn.length = 0;
+    expect(setupAfter('restart', RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('restart', PAUSED_RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('restart', RESULTS_RACERS, raced, wanted, draw)).toEqual(raced);
+    // Through the pause, the settings opened from it (where the racers and skill may be changed), and back.
+    expect(setupAfter('pause', RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('settings', PAUSED_RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('back', SETTINGS_RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('resume', PAUSED_RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('finished', RACERS, raced, wanted, draw)).toEqual(raced);
+    expect(drawn).toEqual([]);
+  });
+
+  it('has none for the time trial, free driving or anywhere off a race against the racers', () => {
+    expect(setupAfter('start', SINGLE, raced, wanted, draw)).toBeNull();
+    expect(setupAfter('freeDrive', SINGLE, raced, wanted, draw)).toBeNull();
+    expect(setupAfter('quit', PAUSED_RACERS, raced, wanted, draw)).toBeNull();
+    expect(setupAfter('quit', RESULTS_RACERS, raced, wanted, draw)).toBeNull();
+    expect(setupAfter('newTrack', RESULTS_RACERS, raced, wanted, draw)).toBeNull();
+    expect(setupAfter('restart', RACE, null, wanted, draw)).toBeNull();
+  });
+
+  it('changes nothing for a move the screen does not allow', () => {
+    expect(setupAfter('racers', TITLE, raced, wanted, draw)).toEqual(raced);
+    expect(setupAfter('start', RACERS, raced, wanted, draw)).toEqual(raced);
   });
 });

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { startFreeDrive, startTimeTrial } from './menus';
 import { musicFor } from '../src/audio/music';
 import { formatRaceTime } from '../src/app/raceCard';
 import { config } from '../src/config';
@@ -115,8 +116,8 @@ test.describe('version 1', () => {
 
   test('3. a 3-lap time trial from the title: countdown, lap and sector times, results', async ({ page }, info) => {
     await open(page, 'seed=7&still=1&bot=off', 'title');
-    await page.keyboard.press('Enter');
-    await expect(body(page)).toHaveAttribute('data-screen', 'race');
+    // Single player, then its Time trial (M7.5a).
+    await startTimeTrial(page);
     await expect(page.getByTestId('race-lap')).toHaveText('Lap 1/3');
     expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race?.phase).toBe('countdown');
     // The bot's race: two seconds and a bit into the countdown, the lights; then three laps, each lap's sectors on the
@@ -203,11 +204,9 @@ test.describe('version 1', () => {
     };
     const [A, B, RIGHT_TRIGGER, START, DOWN] = [0, 1, 7, 9, 13];
 
-    // The keyboard: Free drive from the title, W drives, Esc pauses, Enter resumes.
+    // The keyboard: Free drive from the title's Single player card (M7.5a), W drives, Esc pauses, Enter resumes.
     await open(page, 'seed=7&bot=off', 'title');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await expect(body(page)).toHaveAttribute('data-screen', 'free');
+    await startFreeDrive(page);
     await page.keyboard.down('w');
     await expect.poll(() => speedShown(page), { timeout: 20_000 }).toBeGreaterThan(20);
     await page.keyboard.up('w');
@@ -219,6 +218,9 @@ test.describe('version 1', () => {
 
     // The controller: the D-pad and A on the title, the right trigger drives, Start pauses, B goes back.
     await open(page, 'seed=7&bot=off', 'title');
+    await tap(A);
+    await expect(body(page)).toHaveAttribute('data-screen', 'single');
+    await tap(DOWN);
     await tap(DOWN);
     await tap(A);
     await expect(body(page)).toHaveAttribute('data-screen', 'free');
@@ -235,8 +237,7 @@ test.describe('version 1', () => {
   test('7. menus: new island, enter seed, restart, pause, settings', async ({ page }, info) => {
     // Pause and restart in a race.
     await open(page, 'seed=7&still=1&bot=off', 'title');
-    await page.keyboard.press('Enter');
-    await expect(body(page)).toHaveAttribute('data-screen', 'race');
+    await startTimeTrial(page);
     await page.evaluate(() => window.seedCircuit.drive!.run(600, { throttle: 1 }));
     await page.keyboard.press('Escape');
     await expect(body(page)).toHaveAttribute('data-screen', 'paused');

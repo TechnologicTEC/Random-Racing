@@ -4,6 +4,7 @@ import { config } from '../src/config';
 import { formatClock } from '../src/debug/trackLab/format';
 import { generateWorld } from '../src/gen';
 import { makeInput, packInput } from '../src/sim/input';
+import { startFreeDrive, startTimeTrial } from './menus';
 
 /**
  * The settings (M6.6b): the card opened from the title and from the pause, each setting changed with the keys and kept
@@ -64,17 +65,18 @@ test.describe('the settings card (M6.6b)', () => {
     test.setTimeout(120_000);
     const errors = collectErrors(page);
     await open(page, 'seed=7&still=1', 'title');
-    await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
+    await expect(choices(page)).toHaveText(['Single player', 'Favourites', 'Settings', 'New island']);
     await pick(page, 'Settings');
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
     await expect(page.getByTestId('menu-heading')).toHaveText('Settings');
-    await expect(rows(page)).toHaveCount(8);
+    // The racers and their skill (M7.5a) after the camera.
+    await expect(rows(page)).toHaveCount(10);
     await expect(rows(page).first()).toBeFocused();
-    await expect(page.getByTestId('setting-value')).toHaveText(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle']);
+    await expect(page.getByTestId('setting-value')).toHaveText(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal']);
 
     // The controls card, from the settings' Controls row; Esc goes back to the settings, then to the title.
     await press(page, 'ArrowUp', 2);
-    await expect(rows(page).nth(6)).toBeFocused();
+    await expect(rows(page).nth(8)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(screen(page)).toHaveAttribute('data-screen', 'controls');
     await expect(page.getByTestId('menu-heading')).toHaveText('Controls');
@@ -87,8 +89,7 @@ test.describe('the settings card (M6.6b)', () => {
     await expect(choices(page).first()).toBeFocused();
 
     // From the pause of a race, and back to it; Back goes back too. No steps are taken on the card.
-    await page.keyboard.press('Enter');
-    await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+    await startTimeTrial(page);
     await page.keyboard.press('Escape');
     await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
     await expect(choices(page)).toHaveText(['Resume', 'Restart', '☆ Favourite', 'Settings', 'Quit to title']);
@@ -101,7 +102,7 @@ test.describe('the settings card (M6.6b)', () => {
     await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
     await pick(page, 'Settings');
     await page.keyboard.press('ArrowUp');
-    await expect(rows(page).nth(7)).toBeFocused();
+    await expect(rows(page).nth(9)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
     await page.keyboard.press('Escape');
@@ -143,8 +144,14 @@ test.describe('the settings card (M6.6b)', () => {
     // The camera made farther with a click on its ▶.
     await page.getByTestId('setting-more').nth(5).click();
     await expect(value(5)).toHaveText('Far');
+    // Two racers fewer with the keys, and the skill made harder with a click (M7.5a).
+    await rows(page).nth(6).focus();
+    await press(page, 'ArrowLeft', 2);
+    await expect(value(6)).toHaveText('5');
+    await page.getByTestId('setting-more').nth(7).click();
+    await expect(value(7)).toHaveText('Hard');
 
-    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far' };
+    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far', racers: 5, skill: 'hard' };
     expect(await settingsNow(page)).toEqual(wanted);
     const levels = { effects: (config.sound.effects * 50) / 100, music: (config.sound.music * 70) / 100 };
     expect((await status(page)).levels).toEqual(levels);
@@ -226,7 +233,8 @@ test.describe('the settings card (M6.6b)', () => {
     };
     const [A, B, DOWN, LEFT, RIGHT] = [0, 1, 13, 14, 15];
     await open(page, 'seed=7&still=1', 'title');
-    for (let k = 0; k < 3; k++) await tap(DOWN);
+    // Settings is the title's third choice since M7.5a (Single player, Favourites, Settings, New island).
+    for (let k = 0; k < 2; k++) await tap(DOWN);
     await tap(A);
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
     for (let k = 0; k < 5; k++) await tap(DOWN);
@@ -253,7 +261,7 @@ test('the simulation’s fingerprint is the same with every setting changed (M6.
     return (await p.evaluate(() => window.seedCircuit.drive!.hash()))!;
   };
   const plain = await drive(page);
-  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near' };
+  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near', racers: 2, skill: 'easy' };
   await page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify(changed)] as const);
   const second = await page.context().newPage();
   const withSettings = await drive(second);
@@ -284,8 +292,8 @@ test.describe('pictures of the settings (M6.6b)', () => {
       await shot('controls');
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
-      await pick(page, 'Free drive');
-      await expect(screen(page)).toHaveAttribute('data-screen', 'free');
+      await expect(choices(page).first()).toBeFocused();
+      await startFreeDrive(page);
       await page.keyboard.press('Escape');
       await pick(page, 'Settings');
       await shot('paused');
