@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { KartViewConfig } from '../config';
 import { kartBody, kartWheel, type KartPose } from './carShape';
 import type { Sprite, SpriteKind } from './driftEffects';
-import { GHOST } from './palette';
+import { GHOST, KART, type Rgb } from './palette';
 import type { Shape } from './treeShapes';
 
 /** The layer the bloom draws (`worldView.ts`): the glowing effects, and the kart so that it hides what is behind it. */
@@ -201,14 +201,15 @@ function spriteMesh(kind: SpriteKind, map: THREE.Texture, glow: number): SpriteM
  * light. Nothing here casts a shadow (Tane, check-in 1).
  *
  * @param prepare called with its material, so it can take the land's and the clouds' shadows like the road
+ * @param body the body's colour: the player's yellow-orange, or a racer's (M7.5b)
  */
-export function createCarView(look: KartViewConfig, prepare?: (material: THREE.Material) => void): CarView {
+export function createCarView(look: KartViewConfig, prepare?: (material: THREE.Material) => void, body: Rgb = KART.body): CarView {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
   prepare?.(material);
   /** The smoke's light as told, and the share of it where the kart is. */
   const smokeLight = new THREE.Color(1, 1, 1);
   let share = 1;
-  const bodyGeometry = toGeometry(kartBody());
+  const bodyGeometry = toGeometry(kartBody(body));
   const wheelGeometry = toGeometry(kartWheel(look));
   const object = new THREE.Group();
   object.visible = false;
@@ -223,8 +224,8 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
     made.layers.enable(BLOOM_LAYER);
     return made;
   };
-  const body = lit(bodyGeometry);
-  object.add(body);
+  const bodyMesh = lit(bodyGeometry);
+  object.add(bodyMesh);
   const wheels = [0, 1, 2, 3].map(() => {
     const wheel = lit(wheelGeometry);
     object.add(wheel);
@@ -243,8 +244,8 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
       object.position.set(pose.position.x, pose.position.y, pose.position.z);
       object.quaternion.set(pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w);
       // The body leans and squashes on its springs; the wheels stay on the road.
-      body.rotation.set(0, 0, pose.lean);
-      body.scale.set(1, pose.squash, 1);
+      bodyMesh.rotation.set(0, 0, pose.lean);
+      bodyMesh.scale.set(1, pose.squash, 1);
       pose.wheels.forEach((place, i) => {
         const wheel = wheels[i]!;
         wheel.position.set(place.at.x, place.at.y, place.at.z);

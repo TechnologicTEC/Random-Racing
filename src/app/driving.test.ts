@@ -4,8 +4,9 @@ import { config } from '../config';
 import { makeInput, NEUTRAL_INPUT } from '../sim/input';
 import { loadRapier, type Rapier } from '../sim/physics/rapier';
 import { createSimOn, type Sim } from '../sim/sim';
+import { createFieldOn } from '../sim/field';
 import { flatGround } from '../testing/testGrounds';
-import { createDriving } from './driving';
+import { createDriving, type FieldSim } from './driving';
 
 const STEP = 1 / config.sim.stepsPerSecond;
 const flat = (): number => 0;
@@ -210,5 +211,75 @@ describe('the driving session', () => {
     // Eased on from where it was, not put straight behind the car again: the heading carries on.
     expect(driving.view()!.heading).toBeCloseTo(view.heading, 6);
     expect(driving.view()).not.toBe(view);
+  });
+});
+
+describe('a race against the racers on the page (M7.5b)', () => {
+  /** Two karts on the flat ground, 5 m apart, both driven with the same input: the page's racing as a `FieldSim`. */
+  function twoKarts(): FieldSim {
+    const ground = flatGround();
+    const beside = { ...ground.start, position: { ...ground.start.position, x: ground.start.position.x + 5 } };
+    const field = createFieldOn(rapier, ground.course, config, { starts: [ground.start, beside] });
+    const sim: FieldSim = {
+      step: (input) => field.step([input, input]),
+      state: () => field.states()[0]!,
+      states: () => field.states(),
+      places: () => [1, 2],
+      hash: () => field.hash(),
+      snapshot: () => {
+        throw new Error('none');
+      },
+      restore: () => undefined,
+      free: () => field.free(),
+    };
+    made.push(sim);
+    return sim;
+  }
+
+  it('has no other karts with a simulation of one', () => {
+    const driving = createDriving(config, 30);
+    driving.setSim(newSim());
+    driving.frame(2.5 * STEP, THROTTLE, true, flat);
+    expect(driving.others()).toEqual([]);
+    expect(driving.othersRecent()).toEqual([]);
+    expect(driving.latestAll()).toEqual([driving.latest()]);
+  });
+
+  it('keeps the other karts, blended between steps as the car is, with their own latest steps', () => {
+    const driving = createDriving(config, 30);
+    driving.setSim(twoKarts());
+    expect(driving.others()).toHaveLength(1);
+    expect(driving.latestAll().map((state) => state.step)).toEqual([0, 0]);
+    driving.run(60, THROTTLE);
+    // The frame straight after `run` takes no step of its own.
+    driving.frame(STEP, THROTTLE, true, flat);
+    // Two and a half steps' time: the other kart drawn half way between its states after its last two steps.
+    driving.frame(2.5 * STEP, THROTTLE, true, flat);
+    const trail = driving.othersRecent()[0]!;
+    expect(trail.map((state) => state.step).slice(-3)).toEqual([60, 61, 62]);
+    expect(trail).toHaveLength(30);
+    const [a, b] = [trail.at(-2)!, trail.at(-1)!];
+    const drawn = driving.others()[0]!;
+    expect(drawn.position.x).toBeCloseTo((a.position.x + b.position.x) / 2, 6);
+    expect(drawn.position.z).toBeCloseTo((a.position.z + b.position.z) / 2, 6);
+    expect(Math.hypot(b.position.x - a.position.x, b.position.z - a.position.z)).toBeGreaterThan(0.1);
+    expect(driving.latestAll().map((state) => state.step)).toEqual([62, 62]);
+    expect(driving.latestAll()[1]).toBe(b);
+    driving.setSim(null);
+    expect(driving.others()).toEqual([]);
+    expect(driving.latestAll()).toEqual([]);
+  });
+
+  it('runs the clock faster when asked, its cap on steps a frame raised with it (the race running on behind the results)', () => {
+    const driving = createDriving(config);
+    driving.setSim(twoKarts());
+    driving.frame(STEP, NEUTRAL_INPUT, true, flat, undefined, 4);
+    expect(driving.latest()!.step).toBe(4);
+    // A frame a whole second late: held to the cap times the speed.
+    driving.frame(1, NEUTRAL_INPUT, true, flat, undefined, 4);
+    expect(driving.latest()!.step).toBe(4 + 4 * config.sim.maxStepsPerFrame);
+    // At the usual speed, the usual cap.
+    driving.frame(1, NEUTRAL_INPUT, true, flat);
+    expect(driving.latest()!.step).toBe(4 + 5 * config.sim.maxStepsPerFrame);
   });
 });

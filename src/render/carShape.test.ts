@@ -7,8 +7,8 @@ import { rotate } from '../sim/quat';
 import { createSimOn, type CarState } from '../sim/sim';
 import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
-import { ghostPose, kartBody, kartPose, kartWheel } from './carShape';
-import { KART } from './palette';
+import { effectShare, fadeSprites, ghostPose, kartBody, kartPose, kartWheel } from './carShape';
+import { GHOST, KART, RACER_COLOURS, ROAD, TERRAIN, WATER, type Rgb } from './palette';
 import { dustSprites, smokeSprites } from './trailEffects';
 
 const car = config.car;
@@ -66,6 +66,80 @@ describe('kartBody', () => {
       const found = allowed.some((rgb) => rgb.every((c, k) => Math.abs(c - body.colors[v + k]!) < 1e-6));
       expect(found).toBe(true);
     }
+  });
+});
+
+describe('the racers’ karts (M7.5b)', () => {
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const same = (shape: { colors: Float32Array }, v: number, rgb: Rgb) => rgb.every((c, k) => Math.abs(linear(c) - shape.colors[v + k]!) < 1e-6);
+
+  it('draws the player’s kart exactly as before with the body colour left out', () => {
+    const before = kartBody();
+    const given = kartBody(KART.body);
+    expect(given.positions).toEqual(before.positions);
+    expect(given.colors).toEqual(before.colors);
+    expect(given.indices).toEqual(before.indices);
+  });
+
+  it('paints only the body in a racer’s colour: the same shape, the chassis, driver, helmet and visor unchanged', () => {
+    const player = kartBody();
+    for (const colour of RACER_COLOURS) {
+      const racer = kartBody(colour);
+      expect(racer.positions).toEqual(player.positions);
+      expect(racer.indices).toEqual(player.indices);
+      let painted = 0;
+      for (let v = 0; v < player.colors.length; v += 3) {
+        if (same(player, v, KART.body)) {
+          expect(same(racer, v, colour)).toBe(true);
+          painted++;
+        } else {
+          expect([racer.colors[v], racer.colors[v + 1], racer.colors[v + 2]]).toEqual([player.colors[v], player.colors[v + 1], player.colors[v + 2]]);
+        }
+      }
+      expect(painted).toBeGreaterThan(0);
+    }
+  });
+
+  it('has seven colours that stand apart from each other, the player’s kart, the grass, the road, the sea and the gates’ teal', () => {
+    expect(RACER_COLOURS).toHaveLength(7);
+    const apart = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const others: Array<[string, Rgb]> = [
+      ['the player’s kart', KART.body],
+      ['lush grass', TERRAIN.grassLush],
+      ['dry grass', TERRAIN.grassDry],
+      ['the road', ROAD.asphalt],
+      ['deep sea', WATER.deep],
+      ['shallow sea', WATER.shallow],
+      ['the lap gates’ teal', ROAD.lapGateBeam],
+    ];
+    RACER_COLOURS.forEach((colour, k) => {
+      for (const [name, other] of others) expect(apart(colour, other), `racer ${k + 1} against ${name}`).toBeGreaterThan(0.3);
+      RACER_COLOURS.forEach((other, j) => {
+        if (j !== k) expect(apart(colour, other), `racers ${k + 1} and ${j + 1}`).toBeGreaterThan(0.3);
+      });
+    });
+    // Only the last is white, like the ghost: a race against the racers draws no ghost (M7.5a).
+    expect(RACER_COLOURS.filter((colour) => apart(colour, GHOST) < 0.3)).toHaveLength(1);
+  });
+});
+
+describe('a racer’s effects by its distance from the camera (M7.5b)', () => {
+  it('shows them whole up to the near distance, none from the far one, and fades them between', () => {
+    expect(effectShare(0, 40, 120)).toBe(1);
+    expect(effectShare(40, 40, 120)).toBe(1);
+    expect(effectShare(80, 40, 120)).toBeCloseTo(0.5, 12);
+    expect(effectShare(120, 40, 120)).toBe(0);
+    expect(effectShare(500, 40, 120)).toBe(0);
+  });
+
+  it('fades every sprite of a pose by a share, leaving the kart as it is', () => {
+    const sprite = { kind: 'smoke' as const, at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 1, length: 1, colour: [1, 1, 1] as Rgb, alpha: 0.8 };
+    const pose = { ...ghostPose({ position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }, kartPose(resting, config)), sprites: [sprite, { ...sprite, kind: 'star' as const, alpha: 0.4 }] };
+    expect(fadeSprites(pose, 1)).toBe(pose);
+    const half = fadeSprites(pose, 0.5);
+    expect(half.sprites.map((s) => s.alpha)).toEqual([0.4, 0.2]);
+    expect({ ...half, sprites: [] }).toEqual({ ...pose, sprites: [] });
+    expect(fadeSprites(pose, 0).sprites).toEqual([]);
   });
 });
 

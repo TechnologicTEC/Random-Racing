@@ -1152,6 +1152,11 @@ export interface RenderConfig {
   grass: GrassConfig;
   shadows: ShadowConfig;
   tunnels: TunnelLightConfig;
+  /**
+   * The computer racers as drawn (M7.5b): a racer's drift effects and the smoke and dust it leaves are drawn whole up to
+   * `effectsFull` metres from the camera, fading to none at `effectsWithin`, beyond which none are worked out at all.
+   */
+  racers: { effectsFull: number; effectsWithin: number };
 }
 
 /**
@@ -2009,6 +2014,12 @@ export interface RacersConfig {
    * own top speed (a pace of 1).
    */
   catchUp: { share: number; distance: number };
+  /**
+   * After you finish a race against the racers (M7.5b), it runs on behind the results card `speed` times as fast as
+   * real time, until every kart has finished or `after` seconds of race time have gone since your finish; anyone not
+   * finished then is placed by how far round they are, with no time. The page's, never the simulation's.
+   */
+  results: { speed: number; after: number };
 }
 
 /** The engine. */
@@ -2783,6 +2794,9 @@ export const config: GameConfig = {
     },
     spread: 0.02,
     catchUp: { share: 0.03, distance: 300 },
+    // M7.5b, Claude's: six times as fast (about 5 ms a frame for 8 karts on the Arc laptop, M7.1b), so the last kart, up
+    // to a minute behind you, is in within 10 seconds; a minute of race time (the plan).
+    results: { speed: 6, after: 60 },
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.
@@ -2950,6 +2964,9 @@ export const config: GameConfig = {
     },
     // M6.2c: starting values, judged from pictures.
     tunnels: { light: 0.45, fade: 25, spread: 4.5 },
+    // M7.5b, Claude's, on the restrained side: the smoke of a pack 20 to 100 m ahead streaked the road in the first
+    // pictures; whole only for a kart beside you, faded to none at 100 m, where a kart's sparks are a few pixels.
+    racers: { effectsFull: 20, effectsWithin: 100 },
   },
   camera: {
     orbit: {

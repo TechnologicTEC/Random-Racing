@@ -8,7 +8,7 @@ import type { TunnelRoom } from '../gen/road/tunnels';
 import { surfaceOf } from '../gen/world/tunnelWorld';
 import { createBloom } from './bloom';
 import type { KartPose } from './carShape';
-import { createCarView, createGhostView, type EffectTextures } from './carView';
+import { createCarView, createGhostView, type CarView, type EffectTextures } from './carView';
 import type { SpeedLine } from './driftEffects';
 import { createSpeedLinesView } from './speedLinesView';
 import { createCloudView } from './cloudView';
@@ -19,7 +19,7 @@ import { pixelRatioFor } from './quality';
 import { grassEye } from './grass';
 import { grassGrid } from './grassMaps';
 import { createGrassView } from './grassView';
-import { TERRAIN, toLinear, type Rgb } from './palette';
+import { RACER_COLOURS, TERRAIN, toLinear, type Rgb } from './palette';
 import { createRoadMaterial, createRoadMesh } from './road';
 import { shadowReach } from './nearShadows';
 import { createShadeView } from './shadeView';
@@ -111,6 +111,8 @@ export interface WorldView {
   setCar(pose: KartPose | null): void;
   /** Draws a ghost where the pose says (`ghostPose`), `opacity` solid, or hides it for null (M5.3). */
   setGhost(pose: KartPose | null, opacity: number): void;
+  /** Draws the computer racers (M7.5b), racer 1's pose first, each in its colour (`RACER_COLOURS`); a racer left out or null is hidden. */
+  setRacers(poses: readonly (KartPose | null)[]): void;
   /** The pictures the drift's effects are drawn with, once loaded (`loadEffectTextures`). */
   setEffectTextures(textures: EffectTextures): void;
   /** The speed lines over the picture while a boost runs (`speedLines`); none for an empty list. */
@@ -222,8 +224,18 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   // A ghost of a run on record, see-through, hidden until it is given a pose (M5.3).
   const ghost = createGhostView(cfg.car, (material) => shade.patch(material));
   scene.add(ghost.object);
-  // The glow round the drift's effects, and the speed lines over the picture (6h-5).
+  // The computer racers (M7.5b), each made the first time it is drawn, in its own colour.
+  const racers: CarView[] = [];
+  let racerTextures: EffectTextures | null = null;
+  // The glow round the drift's effects, and the speed lines over the picture (6h-5); every kart's effects glow.
   const bloom = createBloom(renderer, cfg.bloom);
+  const karts = {
+    glowing: (): boolean => car.glowing() || racers.some((racer) => racer.glowing()),
+    setForBloom: (on: boolean): void => {
+      car.setForBloom(on);
+      for (const racer of racers) racer.setForBloom(on);
+    },
+  };
   const speedLinesView = createSpeedLinesView(cfg.car);
   const smokeLight = new THREE.Color();
   const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin, cfg.clouds.sunsetWarm);
@@ -274,6 +286,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       // The light left at a point, inside a tunnel less (M6.2c).
       lightAt = rooms ? (x, y, z) => tunnelLightAt(rooms(x, z), y, cfg.tunnels) : null;
       car.setShare(1);
+      for (const racer of racers) racer.setShare(1);
       const winner = world.track.candidates[world.track.winnerIndex]!;
       // Ground far from the road is only ever seen from a distance, so it is drawn with fewer triangles; so is deep sea bed.
       const options = detailOptions(cfg, winner.line);
@@ -378,6 +391,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       smokeLight.copy(skyLight.color).multiplyScalar(light.skyStrength).add(new THREE.Color().copy(sun.color).multiplyScalar(light.sunStrength * 0.5));
       smokeLight.setRGB(Math.min(1, smokeLight.r), Math.min(1, smokeLight.g), Math.min(1, smokeLight.b));
       car.setLight(smokeLight);
+      for (const racer of racers) racer.setLight(smokeLight);
       sun.position.set(light.sun.x, light.sun.y, light.sun.z).multiplyScalar(1000);
       sky.update(light);
       shade.setSun(light.sun);
@@ -447,8 +461,27 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       ghost.set(pose, opacity);
     },
 
+    setRacers(poses) {
+      poses.forEach((pose, k) => {
+        let racer = racers[k];
+        if (!pose && !racer) return;
+        if (!racer) {
+          racer = createCarView(cfg.car, (material) => shade.patch(material), RACER_COLOURS[k % RACER_COLOURS.length]);
+          if (racerTextures) racer.setTextures(racerTextures);
+          racer.setLight(smokeLight);
+          scene.add(racer.object);
+          racers[k] = racer;
+        }
+        racer.set(pose);
+        if (pose) racer.setShare(lightAt ? lightAt(pose.position.x, pose.position.y, pose.position.z) : 1);
+      });
+      for (let k = poses.length; k < racers.length; k++) racers[k]!.set(null);
+    },
+
     setEffectTextures(textures) {
       car.setTextures(textures);
+      racerTextures = textures;
+      for (const racer of racers) racer.setTextures(textures);
     },
 
     setSpeedLines(lines) {
@@ -472,7 +505,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       follow();
       renderer.info.reset();
       renderer.render(scene, camera);
-      bloom.render(scene, camera, car);
+      bloom.render(scene, camera, karts);
       speedLinesView.render(renderer);
     },
 
@@ -591,6 +624,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       sky.dispose();
       decor.dispose();
       car.dispose();
+      for (const racer of racers) racer.dispose();
       ghost.dispose();
       bloom.dispose();
       speedLinesView.dispose();

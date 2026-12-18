@@ -172,6 +172,22 @@ export const KART = {
   hub: [0.78, 0.78, 0.75] as Rgb,
 };
 
+/**
+ * The computer racers' karts (M7.5b; Claude's picks, for Tane to judge): racer 1's body colour first, each racer's name
+ * the same place in `RACER_NAMES` (Ari, Bo, Cleo, Dex, Esme, Finn, Gus). Red, blue, green, purple, pink, sky blue and
+ * white (with the dark chassis, white-and-black): apart from the grass, the road, the sea, the player's yellow-orange
+ * and the lap gates' teal. The ghost is white too, but a race against the racers draws no ghost.
+ */
+export const RACER_COLOURS: readonly Rgb[] = [
+  [0.86, 0.14, 0.16],
+  [0.16, 0.33, 0.9],
+  [0.26, 0.8, 0.3],
+  [0.56, 0.26, 0.86],
+  [0.98, 0.46, 0.72],
+  [0.38, 0.76, 1.0],
+  [0.95, 0.95, 0.93],
+];
+
 /** The drift sparks of the three tiers (docs/VISUAL_BAR.md): blue, orange, purple. Drawn unlit, so they are bright by their colour alone. */
 export const SPARK: readonly [Rgb, Rgb, Rgb] = [
   [0.25, 0.65, 1.0],

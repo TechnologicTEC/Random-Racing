@@ -7,7 +7,7 @@
 import type { WorldResult } from '../gen/types';
 import { BOT, createBot } from '../sim/bot/bot';
 import type { Hit } from '../sim/car/drift';
-import { makeInput, NEUTRAL_INPUT, type InputRecord } from '../sim/input';
+import { makeInput, NEUTRAL_INPUT, packInput, type InputRecord } from '../sim/input';
 import type { Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
 import { createRacing, type RacingConfig, type RacingSetup } from '../sim/racers';
@@ -98,4 +98,40 @@ export function botWallHits(rapier: Rapier, world: WorldResult, cfg: Cfg): numbe
   }
   sim.free();
   return hits;
+}
+
+/** A race against the racers with a racer standing in for the player, and the player's kart's inputs, packed (M7.5b). */
+export interface StandInRace {
+  /** Kart 0's input on every step, packed (`packInput`): replayed as the player's on the page, they give the same race. */
+  inputs: number[];
+  /** The fingerprint after the last step. */
+  hash: string;
+  /** Each kart's race time in steps, kart 0's first; null for one that did not finish. */
+  totals: (number | null)[];
+  /** Each kart's place at the end. */
+  places: number[];
+}
+
+/**
+ * Races to the end with a racer standing in for the player (`setup.standIn`), as `raceToFinish` does, keeping what the
+ * stand-in pressed each step: the page's race of the same island, setup and inputs is this race exactly, every kart.
+ */
+export function standInRace(rapier: Rapier, world: WorldResult, cfg: Cfg, setup: RacingSetup, lapLimit = BOT.lapLimit / 2): StandInRace {
+  const racing = createRacing(rapier, world, cfg, { ...setup, standIn: true });
+  const limit = raceSteps(cfg.sim.race, cfg.sim.stepsPerSecond).countdown + cfg.sim.race.laps * lapLimit * cfg.sim.stepsPerSecond;
+  const inputs: number[] = [];
+  let states = racing.field.states();
+  while (inputs.length < limit && !states.every((state) => state.race!.phase === 'finished')) {
+    racing.step(NEUTRAL_INPUT);
+    states = racing.field.states();
+    inputs.push(packInput(states[0]!.input));
+  }
+  const result = {
+    inputs,
+    hash: racing.hash(),
+    totals: states.map((state) => (state.race!.phase === 'finished' ? state.race!.total : null)),
+    places: racing.places(),
+  };
+  racing.free();
+  return result;
 }

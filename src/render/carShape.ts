@@ -81,15 +81,17 @@ function pair(b: Builder, bottom: readonly number[], top: readonly number[], col
  * The kart's body, driver and all, without its wheels: a low floor, a wedge
  * nose with a bumper, side pods, an engine block behind, a seat, the driver's
  * body, a steering wheel and a round helmet with its visor.
+ *
+ * @param body the nose's, cowl's and side pods' colour: the player's yellow-orange, or a racer's (M7.5b)
  */
-export function kartBody(): Shape {
+export function kartBody(body: Rgb = KART.body): Shape {
   const b = createShapeBuilder();
   // Each rectangle is [left, right, front, back, height]; the front is -z.
   block(b, [-0.46, 0.46, -0.95, 0.95, -0.3], [-0.46, 0.46, -0.95, 0.95, -0.24], KART.chassis); // floor
   block(b, [-0.44, 0.44, -1.1, -1.03, -0.28], [-0.44, 0.44, -1.1, -1.03, -0.21], KART.chassis); // bumper
-  block(b, [-0.34, 0.34, -1.03, -0.45, -0.27], [-0.3, 0.3, -1.0, -0.45, -0.15], KART.body); // nose, low at the front
-  block(b, [-0.36, 0.36, -0.75, -0.45, -0.15], [-0.32, 0.32, -0.6, -0.45, -0.02], KART.body); // cowl in front of the driver
-  pair(b, [0.44, 0.68, -0.3, 0.5, -0.28], [0.44, 0.64, -0.24, 0.44, -0.08], KART.body); // side pods
+  block(b, [-0.34, 0.34, -1.03, -0.45, -0.27], [-0.3, 0.3, -1.0, -0.45, -0.15], body); // nose, low at the front
+  block(b, [-0.36, 0.36, -0.75, -0.45, -0.15], [-0.32, 0.32, -0.6, -0.45, -0.02], body); // cowl in front of the driver
+  pair(b, [0.44, 0.68, -0.3, 0.5, -0.28], [0.44, 0.64, -0.24, 0.44, -0.08], body); // side pods
   block(b, [-0.42, 0.42, 0.72, 1.1, -0.26], [-0.38, 0.38, 0.76, 1.06, -0.06], KART.chassis); // engine and rear bumper
   block(b, [-0.24, 0.24, 0.3, 0.52, -0.24], [-0.22, 0.22, 0.44, 0.6, 0.14], KART.chassis); // seat, leaning back
   block(b, [-0.2, 0.2, 0.0, 0.42, -0.24], [-0.17, 0.17, 0.12, 0.38, 0.06], KART.driver); // the driver's body
@@ -155,6 +157,22 @@ export interface KartPose {
   lean: number;
   /** The share of its height the body is drawn at: 1, less as the hop lands (`hopSquash`). */
   squash: number;
+}
+
+/**
+ * How much of a racer's effects is drawn at `distance` metres from the camera (M7.5b): all of them up to `full`, none
+ * from `none`, fading between, so the smoke left by a pack far ahead does not streak the road and nothing pops.
+ */
+export function effectShare(distance: number, full: number, none: number): number {
+  if (distance <= full) return 1;
+  if (distance >= none) return 0;
+  return (none - distance) / (none - full);
+}
+
+/** A pose with every sprite `share` as opaque (none at 0); the pose itself when the share is 1. */
+export function fadeSprites(pose: KartPose, share: number): KartPose {
+  if (share >= 1) return pose;
+  return { ...pose, sprites: share <= 0 ? [] : pose.sprites.map((sprite) => ({ ...sprite, alpha: sprite.alpha * share })) };
 }
 
 /**

@@ -16,7 +16,7 @@ import { sampleField } from '../gen/world/heightfield';
 import { formatClock, lightName, parseClock, shortCharacter, shortScenery } from '../debug/trackLab/format';
 import { daylightAt } from '../render/daylight';
 import { parseQuality, qualitySettings, type QualityLevel } from '../render/quality';
-import { ghostPose, kartPose, type KartPose } from '../render/carShape';
+import { effectShare, fadeSprites, ghostPose, kartPose, type KartPose } from '../render/carShape';
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
@@ -24,7 +24,8 @@ import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
 import { createDevices } from '../input/devices';
 import { RACE_LIGHTS, RESPAWN_FADE, type Rgb } from '../render/palette';
-import { makeInput, unpackInput, type RawInput } from '../sim/input';
+import { makeInput, NEUTRAL_INPUT, unpackInput, type RawInput } from '../sim/input';
+import { createRacing } from '../sim/racers';
 import type { Rapier } from '../sim/physics/rapier';
 import { hashHandling, packRun, recordRun, unpackRun, type RecordingSim, type RunRecord } from '../sim/record';
 import { raceSteps } from '../sim/race';
@@ -34,12 +35,13 @@ import { checkpointCount } from '../sim/track/progress';
 import { botClient } from '../worker/botClient';
 import { genClient } from '../worker/client';
 import { cancelReadout, driftReadout, mainSurface, placeReadout, respawnFade, type CancelSeen, type Place } from './drive';
-import { createDriving } from './driving';
+import { createDriving, fieldSim, type FieldSim } from './driving';
+import { ordinal, placeLine, racerName, runOnOver, standings, yourPlace } from './racersCard';
 import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWindow, starWrite, versionNote, writeStar, type CardChoice, type Island } from './favourites';
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
 import { GAME_NAME } from './gameName';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
-import { againstRacers, backMove, cameraFree, choiceAfter, menuFor, move, singleCard, steps, type Move, type Screen } from './screens';
+import { againstRacers, backMove, cameraFree, choiceAfter, menuFor, move, setupAfter, singleCard, steps, type Move, type RaceSetup, type Screen } from './screens';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -59,7 +61,7 @@ import {
   type SettingRow,
   type Settings,
 } from './settings';
-import { devMode, nextCamera, openingCamera, openingScreen, switchAddress, type CameraMode } from './route';
+import { devMode, gridSlot, nextCamera, openingCamera, openingScreen, racingAddress, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -81,6 +83,11 @@ export interface DriveHandle {
   replay(inputs: number[]): CarState;
   /** Puts the car back on the start line, as a new simulation. (R puts it back at the last checkpoint, through the simulation.) */
   reset(): void;
+  /**
+   * The race against the racers (M7.5b), or null in a time trial or free driving: its setup, every kart as it is
+   * (kart 0 yours), their places, their names, and whether the race has stopped running on behind the results.
+   */
+  racing(): { setup: RaceSetup; states: CarState[]; places: number[]; names: string[]; over: boolean } | null;
 }
 
 /**
@@ -185,6 +192,7 @@ const TEMPLATE = `
     </div>
     <div class="world-card world-missed" data-ref="missed" data-testid="race-missed" role="status" hidden></div>
     <div class="world-card world-race" data-ref="race" data-testid="race-card" hidden>
+      <p class="world-race-place" data-ref="racePlace" data-testid="race-place" hidden></p>
       <p class="world-race-lap" data-ref="raceLap" data-testid="race-lap"></p>
       <p class="world-race-time" data-ref="raceTime" data-testid="race-time"></p>
       <div class="world-race-rows" data-ref="raceRows"></div>
@@ -401,6 +409,19 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const engine: Promise<Rapier> = import('../sim/physics/rapier').then(({ loadRapier }) => loadRapier());
   let rapier: Rapier | null = null;
   let sim: Sim | null = null;
+  /** The race against the racers being driven (M7.5b), or null: the same simulation as `sim`, with every kart. */
+  let field: FieldSim | null = null;
+  /** The lap's length of the island shown, for the places. */
+  let lapLength = 0;
+  /**
+   * The race against the racers' setup (M7.5a, M7.5b): the address's for the race `mode=racers` opens, then each from the
+   * Single player card's Race, kept on Restart. Your place is drawn by the page (the simulation never draws a number),
+   * at random, or as `grid=` asks (for tests), held to the last slot.
+   */
+  const asked = racingAddress(params);
+  const drawSlot = (karts: number): number => (asked.grid !== null ? gridSlot(asked.grid, karts) : Math.floor(Math.random() * karts));
+  let raceSetup: RaceSetup | null =
+    opening === 'racers' ? { racers: asked.racers ?? settings.racers, skill: asked.skill ?? settings.skill, yourSlot: drawSlot((asked.racers ?? settings.racers) + 1) } : null;
   /** What the readout last saw of the slides' ends (step 10a). */
   let cancelSeen: CancelSeen | null = null;
   /**
@@ -540,6 +561,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const bestLine = ref('raceBest');
     bestLine.hidden = best === undefined;
     if (best && bestLine.textContent !== best.label) bestLine.textContent = best.label;
+    // Your place among the karts in a race against the racers (M7.5b): "3rd / 8".
+    const all = field ? driving.latestAll() : [];
+    const placeText = all.length > 1 && raceSetup ? placeLine(yourPlace(all, lapLength, raceSetup.yourSlot), all.length) : '';
+    const placeCard = ref('racePlace');
+    placeCard.hidden = placeText === '';
+    if (placeCard.textContent !== placeText) placeCard.textContent = placeText;
     const view = raceCard(race, tuned.sim.race, sps);
     if (ref('raceLap').textContent !== view.lap) ref('raceLap').textContent = view.lap;
     if (ref('raceTime').textContent !== view.time) ref('raceTime').textContent = view.time;
@@ -549,11 +576,30 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       raceRowsShown = rows;
     }
   };
+  /**
+   * The racers (M7.5b), drawn when the car is, in their colours with the drift's effects, faded with the distance from the
+   * camera (`render.racers`: whole to 20 m, none from 100 m, where none are worked out).
+   */
+  const drawRacers = (shownToo: boolean): void => {
+    const others = shownToo && field ? driving.others() : [];
+    const trails = driving.othersRecent();
+    const moment = driving.moment();
+    const { effectsFull, effectsWithin } = tuned.render.racers;
+    view.setRacers(
+      others.map((state, k) => {
+        const away = Math.hypot(state.position.x - shownEye.x, state.position.y - shownEye.y, state.position.z - shownEye.z);
+        const share = shownParts.effects ? effectShare(away, effectsFull, effectsWithin) : 0;
+        const pose = kartPose(state, tuned, share > 0 ? (trails[k] ?? []) : [], moment ?? state.step);
+        return fadeSprites(pose, share);
+      }),
+    );
+  };
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
     const pose = state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null;
     view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
+    drawRacers(state !== null);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
@@ -601,6 +647,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const dropSim = (): void => {
     sim?.free();
     sim = null;
+    field = null;
     cancelSeen = null;
     driving.setSim(null);
     delete document.body.dataset.driveStep;
@@ -610,8 +657,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const startSim = (world: WorldResult, engine: Rapier): void => {
     const started = performance.now();
     dropSim();
+    lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
+    // A race against the racers (M7.5b): every kart in one field, the racers driven inside its step.
+    field = againstRacers(screen) && raceSetup ? fieldSim(createRacing(engine, world, tuned, raceSetup)) : null;
     // A race only on the race's screen: the title, free driving and the rest drive with no clock.
-    const made = createSim(engine, world, tuned, { race: screen.name === 'race' });
+    const made = field ?? createSim(engine, world, tuned, { race: screen.name === 'race' });
     // A race is recorded from its first step (M5.4a): it may become the player's ghost. A race started with tuned
     // handling is never saved, nor one in which the tuning panel changes anything, nor a race against the racers (M7.5a).
     recording =
@@ -856,6 +906,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Driving: the fixed-step loop takes its own measure of the frame (at most five steps), unless the picture is held still.
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
     if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    // After you finish a race against the racers, it runs on behind the results card, sped up, until every kart has
+    // finished or a minute of race time has gone since you did (M7.5b); the list fills in as they cross the line.
+    if (screen.name === 'results' && field && !building && !runOnOver(driving.latestAll(), tuned.sim.stepsPerSecond, config.racers.results.after)) {
+      if (driving.frame(gap / 1000, NEUTRAL_INPUT, !holdStill, groundAt, roomAt, config.racers.results.speed)) drawCar();
+    }
+    if (screen.name === 'results' && field) renderStandings();
     checkFinished();
     cueFrame();
     hearFrame();
@@ -1722,7 +1778,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ref('menuHeading').textContent = 'Finished';
       body.push(line(name, 'world-menu-quiet', 'menu-name'), line(code, 'world-menu-quiet', 'menu-code'));
       const race = sim?.state().race;
-      if (race) {
+      if (race && field) {
+        // A race against the racers (M7.5b): everyone in finishing order, filling in as they cross the line.
+        const list = document.createElement('div');
+        list.className = 'world-results';
+        list.dataset.ref = 'standings';
+        list.dataset.testid = 'results-standings';
+        standingsShown = '';
+        body.push(list);
+      } else if (race) {
         const card = raceCard(race, tuned.sim.race, tuned.sim.stepsPerSecond);
         body.push(line(card.time, 'world-menu-total', 'menu-total'));
         card.laps.forEach((lap, i) => {
@@ -1739,6 +1803,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       if (savedLine) body.push(line(savedLine, 'world-menu-quiet world-menu-saved', 'menu-saved'));
     }
     ref('menuBody').replaceChildren(...body);
+    if (screen.name === 'results' && field) renderStandings();
     ref('menuChoices').replaceChildren(
       ...menu.map((option, i) => {
         const button = choiceButton(i, () => act(option.move));
@@ -1748,12 +1813,45 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     );
     setChoice(keepChoice ? Math.min(choice, menu.length - 1) : 0);
   };
+  /** The results' standings as last written, so they are written again only when they change. */
+  let standingsShown = '';
+  /**
+   * The results of a race against the racers (M7.5b): a row a kart, place, name and time, yours marked, written again as
+   * the karts cross the line behind the card; those not finished once the race stops running on placed with no time.
+   */
+  function renderStandings(): void {
+    const list = ref('menuBody').querySelector<HTMLElement>('[data-ref="standings"]');
+    if (!list) return;
+    const all = driving.latestAll();
+    const over = runOnOver(all, tuned.sim.stepsPerSecond, config.racers.results.after);
+    const rows = standings(all, lapLength, tuned.sim.stepsPerSecond, over);
+    const key = rows.map((row) => `${row.kart}:${row.time}`).join('|');
+    if (key === standingsShown) return;
+    standingsShown = key;
+    document.body.dataset.resultsOver = String(over);
+    list.replaceChildren(
+      ...rows.map((row) => {
+        const p = document.createElement('p');
+        p.className = `world-results-row${row.you ? ' world-race-accent' : ''}${row.finished ? '' : ' world-results-racing'}`;
+        p.dataset.testid = 'results-row';
+        for (const [text, part] of [[ordinal(row.place), 'place'], [row.name, 'name'], [row.time, 'time']] as const) {
+          const span = document.createElement('span');
+          span.className = `world-results-${part}`;
+          span.textContent = text;
+          p.append(span);
+        }
+        return p;
+      }),
+    );
+  }
   /** Makes a move between the screens (`screens.ts`), if the screen allows it, and shows where it leads. */
   function act(m: Move, seed?: number): void {
     const next = move(screen, m);
     if (!next) return;
     const before = screen;
     screen = next;
+    // A race against the racers keeps its own racers, skill and place; Race on the Single player card draws a new one (M7.5a).
+    raceSetup = setupAfter(m, before, raceSetup, settings, drawSlot);
     if (m === 'back' && before.name === 'controls') {
       // Back on the settings with the choice on Controls.
       renderScreen();
@@ -1879,6 +1977,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         return state;
       },
       reset: resetCar,
+      racing: () =>
+        field && raceSetup
+          ? {
+              setup: { ...raceSetup },
+              states: field.states(),
+              places: field.places(),
+              names: field.states().map((_, k) => racerName(k)),
+              over: runOnOver(field.states(), tuned.sim.stepsPerSecond, config.racers.results.after),
+            }
+          : null,
     },
     store: {
       kept: async () => (await storeReady).kept,
