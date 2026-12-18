@@ -74,7 +74,7 @@ describe('a field of several karts (M7.1b)', () => {
       expect(state.position.z).toBeCloseTo(start.position.z, 3);
       expect(state.race!.phase).toBe('countdown');
       // Further back on the lap, row by row.
-      expect(state.progress!.along).toBeCloseTo(states[0]!.progress!.along - 6 * Math.floor(k / 3), 0);
+      expect(state.progress!.along).toBeCloseTo(states[0]!.progress!.along - config.racers.grid.rowGap * Math.floor(k / 3), 0);
     }
     field.free();
   });

@@ -183,7 +183,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
 - [x] **M7.2** Gentle bumps; passing through after a respawn (2026-12-18; 1.5 rad/s for 0.25 s, 1.5 s and until clear)
 - [x] **M7.3** The grid and places, pure (2026-12-18; seeds 1 to 200, the least room to the edge 3.3 m)
 - **M7.4** The racers:
-  - [ ] **M7.4a** Lanes and passing
+  - [x] **M7.4a** Lanes and passing (2026-12-18; seeds 1 to 20: walls within the bot +4, contacts up to 35 a race)
   - [ ] **M7.4b** Skill, spread and catch-up; one fingerprint in Node, Chromium and Firefox
 - **M7.5** On the page:
   - [ ] **M7.5a** The screens, pure: Single player, its card, the Racers and Skill rows, the address options

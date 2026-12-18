@@ -1968,6 +1968,33 @@ export interface RacersConfig {
     /** How far each row stands behind the one in front, in metres. */
     rowGap: number;
   };
+  /**
+   * The lanes a computer racer may drive (M7.4a), in metres right of the centre line (negative to the left): its own, and
+   * the others it moves to to pass. The bot drives each as an offset of the centre line with its own corners.
+   */
+  lanes: readonly number[];
+  /** How a racer passes a slower kart ahead, or follows one it cannot get past (M7.4a). */
+  pass: {
+    /** It looks this far ahead for a kart in its lane, in metres, and further by `time` seconds of how fast it closes on it. */
+    ahead: number;
+    time: number;
+    /** A kart is in a lane when its middle is within this many metres of the lane's line. */
+    clear: number;
+    /** A lane is free to move into with no kart in it from this many metres behind to as far ahead as it looks. */
+    behind: number;
+    /** It pulls out to pass only a kart it closes on by more than this, in metres per second; one no slower it follows. */
+    closing: number;
+    /** Following a kart in its path, it keeps this many metres behind it, braking as for a corner (the bot's share of the brake). */
+    gap: number;
+    /** Steering out round a kart still in front of it and within `gap`, it goes no faster than that kart and this many metres per second more. */
+    creep: number;
+    /** After moving lane it stays in the new one at least this long, in seconds. */
+    settle: number;
+    /** Drift corners of this radius or tighter, in metres, are driven in single file: every lane comes to the centre line... */
+    single: number;
+    /** ...over this many metres before the slide is pressed, and parts again over as many after the corner (`laneShares`). */
+    merge: number;
+  };
 }
 
 /** The engine. */
@@ -2718,9 +2745,20 @@ export const config: GameConfig = {
     bump: { spin: 1.5, hold: 0.25 },
     // 1.5 s (the plan): long enough for a kart put back onto a racer to drive clear of it, or the racer to pass.
     passThrough: 1.5,
-    // The plan's grid (Claude's call, M7.0): three across at 0, -6 and +6 m, rows 6 m apart, so 8 karts reach 17 m back,
-    // inside the level 30 m of every v1 island (`road.start.before`), with at least 3.8 m between karts' bodies.
-    grid: { lanes: [0, -6, 6], rowGap: 6 },
+    // The plan's grid (Claude's call, M7.0): three across at 0, -6 and +6 m. Rows 8 m apart (the plan said 6; M7.4a): with
+    // 5.8 m between bodies a racer from rest steers round a kart stalled in front of it (with 3.8 m it cannot, even at full
+    // lock, and pushed the kart along). 8 karts reach 21 m back, inside the level 30 m of every v1 island (`road.start.before`).
+    grid: { lanes: [0, -6, 6], rowGap: 8 },
+    // M7.4a, Claude's starting values, for Tane to judge at the check-in. Three lanes 4 m apart on the 20 m road, each racer
+    // starting in the one nearest its grid slot: 2.6 m between karts side by side, 5.3 m from a kart to the road's edge.
+    // Five lanes 3 m apart (to +-6 m) were tried first: karts pulled out to the outer lanes, were bumped into the walls.
+    lanes: [-4, 0, 4],
+    // A kart within 15 m ahead, or 2 s of closing on it; a lane's own 2 m either side (a kart is 1.4 m wide); a free lane
+    // clear from 8 m behind; following 8 m back; round a kart close in front at 3 m/s more than it (a kart parked on the
+    // grid); a second in a new lane before moving again. Drift corners of 40 m or tighter in single file, the lanes joining
+    // over 40 m: the slide's tightest circle is 28 m, so their inside lanes cannot be held and their outside lanes slide
+    // wide into the wall (seed 8's first races).
+    pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40 },
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.

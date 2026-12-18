@@ -1,0 +1,101 @@
+/**
+ * Test helper (M7.4): a race against computer racers driven to the end, and what happened in it: who finished and when,
+ * each kart's wall touches, the karts' contacts with each other, and how often places changed. Also the bot's own race
+ * of a seed, alone, with its wall touches, for the bar the racers are held to.
+ */
+
+import type { WorldResult } from '../gen/types';
+import { BOT, createBot } from '../sim/bot/bot';
+import type { Hit } from '../sim/car/drift';
+import { makeInput, NEUTRAL_INPUT, type InputRecord } from '../sim/input';
+import type { Rapier } from '../sim/physics/rapier';
+import { raceSteps } from '../sim/race';
+import { createRacing, type RacingConfig, type RacingSetup } from '../sim/racers';
+import { createSim } from '../sim/sim';
+import type { CarState } from '../sim/field';
+
+type Cfg = RacingConfig;
+
+/** How a race against racers went. */
+export interface RacingRun {
+  /** Each kart's race time in steps once finished, kart 0's first; null for a kart that did not finish. */
+  totals: (number | null)[];
+  /** How many times each kart's body met a wall or the gate while it raced (each new touch, as `lapRun` counts them). */
+  wallHits: number[];
+  /** How many times a kart's body met another kart while it raced, counted once for each kart in the touch. */
+  kartContacts: number;
+  /** Places gained, summed over every kart and every step from "go": each overtake counts once. */
+  overtakes: number;
+  /** How many times a kart was put back. */
+  respawns: number[];
+  /** Steps taken, the countdown's included. */
+  steps: number;
+  /** The fingerprint at the end. */
+  hash: string;
+}
+
+/** Whether a touch is a wall's (a wall or the gate), as the bot's laps count them. */
+const isWall = (touch: Hit): boolean => touch === 'wall' || touch === 'gate';
+
+/**
+ * Races to the end: until every kart has finished, or `lapLimit` seconds a lap have gone by after the countdown. The
+ * player's kart is given `yours` each step (nothing pressed unless told), or driven by its stand-in.
+ */
+export function runRacing(rapier: Rapier, world: WorldResult, cfg: Cfg, setup: RacingSetup, yours: (state: CarState) => InputRecord = () => NEUTRAL_INPUT, lapLimit = BOT.lapLimit / 2): RacingRun {
+  const racing = createRacing(rapier, world, cfg, setup);
+  const countdown = raceSteps(cfg.sim.race, cfg.sim.stepsPerSecond).countdown;
+  const limit = countdown + cfg.sim.race.laps * lapLimit * cfg.sim.stepsPerSecond;
+  const count = racing.field.count;
+  const wallHits = new Array<number>(count).fill(0);
+  let kartContacts = 0;
+  let overtakes = 0;
+  let last: Hit[] = new Array<Hit>(count).fill(null);
+  let places = racing.places();
+  let states = racing.field.states();
+  let steps = 0;
+  while (steps < limit && !states.every((state) => state.race!.phase === 'finished')) {
+    racing.step(yours(states[0]!));
+    steps++;
+    states = racing.field.states();
+    states.forEach((state, k) => {
+      // Only while the kart races: once finished it coasts with nothing pressed (M4.2b), and the bot's own count ends at its finish.
+      if (state.race!.phase === 'racing' && state.touch !== null && state.touch !== last[k]) {
+        if (isWall(state.touch)) wallHits[k]!++;
+        else if (state.touch === 'kart') kartContacts++;
+      }
+    });
+    last = states.map((state) => state.touch);
+    const now = racing.places();
+    if (states[0]!.race!.phase !== 'countdown') for (let k = 0; k < count; k++) overtakes += Math.max(0, places[k]! - now[k]!);
+    places = now;
+  }
+  const run = {
+    totals: states.map((state) => (state.race!.phase === 'finished' ? state.race!.total : null)),
+    wallHits,
+    kartContacts,
+    overtakes,
+    respawns: states.map((state) => state.respawn.respawns),
+    steps,
+    hash: racing.hash(),
+  };
+  racing.free();
+  return run;
+}
+
+/** The bot's own race of a world, alone and sliding as its ghost does: how many times it met a wall or the gate. */
+export function botWallHits(rapier: Rapier, world: WorldResult, cfg: Cfg): number {
+  const bot = createBot(world, cfg, { slide: true });
+  const sim = createSim(rapier, world, cfg, { race: true });
+  const limit = raceSteps(cfg.sim.race, cfg.sim.stepsPerSecond).countdown + cfg.sim.race.laps * BOT.lapLimit * cfg.sim.stepsPerSecond;
+  let hits = 0;
+  let last: Hit = null;
+  let state = sim.state();
+  while (state.race!.phase !== 'finished' && state.step < limit) {
+    sim.step(makeInput(bot(state)));
+    state = sim.state();
+    if (state.touch !== null && state.touch !== last && isWall(state.touch)) hits++;
+    last = state.touch;
+  }
+  sim.free();
+  return hits;
+}
