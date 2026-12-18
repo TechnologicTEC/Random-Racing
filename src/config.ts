@@ -1995,6 +1995,20 @@ export interface RacersConfig {
     /** ...over this many metres before the slide is pressed, and parts again over as many after the corner (`laneShares`). */
     merge: number;
   };
+  /**
+   * How near the limits each skill drives (M7.4b): whether its racers slide through the generator's drift corners
+   * (`slideCorners`), how close to the steering's grip they corner (the bot's margin, 0.9), and the share of the kart's
+   * own top speed they drive at (their pace).
+   */
+  skill: Record<'easy' | 'normal' | 'hard', { slide: boolean; margin: number; pace: number }>;
+  /** The racers' paces spread over this share of their skill's pace, half either side, each racer its own (`racerSpread`). */
+  spread: number;
+  /**
+   * Catch-up (M7.4b; Tane: gentle, never on the player's kart): a racer `distance` metres or more behind the player
+   * drives at `share` more of its pace, one as far ahead at as much less, in proportion between; never past the kart's
+   * own top speed (a pace of 1).
+   */
+  catchUp: { share: number; distance: number };
 }
 
 /** The engine. */
@@ -2759,6 +2773,16 @@ export const config: GameConfig = {
     // over 40 m: the slide's tightest circle is 28 m, so their inside lanes cannot be held and their outside lanes slide
     // wide into the wall (seed 8's first races).
     pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40 },
+    // M7.4b, Claude's starting values, for Tane to judge at the check-in. Easy on grip a good way inside the limits; Normal
+    // sliding a little inside them; Hard sliding at the bot's own margin, a hair under the kart's top speed so catch-up has
+    // room. A spread of 2% (each racer within 1% of its skill's pace); catch-up of up to 3% at 300 m.
+    skill: {
+      easy: { slide: false, margin: 0.8, pace: 0.9 },
+      normal: { slide: true, margin: 0.85, pace: 0.95 },
+      hard: { slide: true, margin: 0.9, pace: 0.98 },
+    },
+    spread: 0.02,
+    catchUp: { share: 0.03, distance: 300 },
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.

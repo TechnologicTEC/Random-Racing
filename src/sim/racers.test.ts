@@ -4,7 +4,8 @@ import { generateWorld, type WorldResult } from '../gen';
 import { gridPoses } from './grid';
 import { makeInput, NEUTRAL_INPUT } from './input';
 import { loadRapier, type Rapier } from './physics/rapier';
-import { createRacing } from './racers';
+import { createRacing, raceToFinish, racerSpread } from './racers';
+import { createBot } from './bot/bot';
 
 /** A race against computer racers (M7.4a): the field, kart 0 the player's, a racer for each other kart. Seed 7. */
 let rapier: Rapier;
@@ -49,7 +50,7 @@ describe('createRacing (M7.4a)', () => {
 
   it('drives the player kart with the inputs given, the racers on their own, all from "go"', () => {
     const racing = createRacing(rapier, world, config, { racers: 3, skill: 'normal', yourSlot: 0 });
-    for (let step = 0; step < 6 * config.sim.stepsPerSecond; step++) racing.step(NEUTRAL_INPUT);
+    for (let step = 0; step < 8 * config.sim.stepsPerSecond; step++) racing.step(NEUTRAL_INPUT);
     const states = racing.field.states();
     // Nothing pressed: the player's kart has not been driven. The racer from the row behind steers out round it from 6 m
     // back and brushes its corner at walking pace (a gentle bump), but it is not pushed along.
@@ -82,4 +83,47 @@ describe('createRacing (M7.4a)', () => {
     };
     expect(run()).toEqual(run());
   });
+});
+
+describe('spread and catch-up in a race (M7.4b)', () => {
+  it('gives the seven racers seven paces, within the spread either side of their skill', () => {
+    const { spread } = config.racers;
+    const paces = [1, 2, 3, 4, 5, 6, 7].map((racer) => racerSpread(racer, config));
+    expect(new Set(paces).size).toBe(7);
+    for (const pace of paces) {
+      expect(pace).toBeGreaterThanOrEqual(1 - spread / 2);
+      expect(pace).toBeLessThanOrEqual(1 + spread / 2);
+    }
+  });
+
+  it("pushes the player's kart the same with catch-up on or off, until a racer touches it", () => {
+    // The player drives the bot's lap from the front of the grid; the racers behind with and without catch-up.
+    const off = { ...config, racers: { ...config.racers, catchUp: { ...config.racers.catchUp, share: 0 } } };
+    const bot = createBot(world, config, { slide: true });
+    const withIt = createRacing(rapier, world, config, { racers: 7, skill: 'normal', yourSlot: 0 });
+    const without = createRacing(rapier, world, off, { racers: 7, skill: 'normal', yourSlot: 0 });
+    let same = 0;
+    let racersDiffer = false;
+    for (let step = 0; step < 90 * config.sim.stepsPerSecond; step++) {
+      const [a, b] = [withIt.field.states(), without.field.states()];
+      if (a[0]!.touch === 'kart' || b[0]!.touch === 'kart') break;
+      expect(a[0], `step ${step}`).toEqual(b[0]);
+      racersDiffer ||= a.slice(1).some((state, k) => state.position.x !== b[k + 1]!.position.x);
+      same = step;
+      withIt.step(makeInput(bot(a[0]!)));
+      without.step(makeInput(bot(b[0]!)));
+    }
+    // Long enough to mean something (12.8 s, round the first corners), with catch-up moving the racers all the while.
+    expect(same, 'steps before a racer touched the player').toBeGreaterThan(10 * config.sim.stepsPerSecond);
+    expect(racersDiffer).toBe(true);
+    withIt.free();
+    without.free();
+  }, 120_000);
+
+  it('sees every racer finish with the player parked on the grid, the player last', () => {
+    const run = raceToFinish(rapier, world, config, { racers: 7, skill: 'normal', yourSlot: 3 });
+    expect(run.totals[0]).toBeNull();
+    for (const k of [1, 2, 3, 4, 5, 6, 7]) expect(run.totals[k], `racer ${k}`).not.toBeNull();
+    expect(run.places[0]).toBe(8);
+  }, 120_000);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placesOf, type PlaceInput } from './places';
+import { placesOf, raceMetres, type PlaceInput } from './places';
 import { startRace, type RaceState } from './race';
 import type { ProgressState } from './track/progress';
 
@@ -87,5 +87,27 @@ describe('placesOf (M7.3)', () => {
   it('breaks a tie by kart order, so the places never flicker', () => {
     expect(placesOf([kart(300, 1, 1), kart(300, 1, 1), kart(300, 1, 1)], L)).toEqual([1, 2, 3]);
     expect(placesOf([finished(9000), finished(9000)], L)).toEqual([1, 2]);
+  });
+});
+
+describe('raceMetres (M7.4b)', () => {
+  it('counts the metres from the start line since "go", a lap length a lap, negative behind the line', () => {
+    expect(raceMetres(onGrid(4), L)).toBeCloseTo(-4, 9);
+    expect(raceMetres(kart(300, 1, 1), L)).toBe(300);
+    expect(raceMetres(kart(1200, 1, 3), L)).toBe(1200);
+    // Nearly round, heading for the line; just over it on lap 2; backed over it on lap 1.
+    expect(raceMetres(kart(1990, 1, 0), L)).toBe(1990);
+    expect(raceMetres(kart(20, 2, 1), L)).toBe(2020);
+    expect(raceMetres(kart(L - 8, 1, 1), L)).toBe(-8);
+    // Past the line on the last sector without going through it: on round, not back at the start of the lap.
+    expect(raceMetres(kart(40, 1, 0, { missed: true }), L)).toBe(2040);
+    expect(raceMetres({ race: null, progress: { near: 0, along: 150, off: 0, next: 0, passed: 0 } }, L)).toBe(150);
+  });
+
+  it('puts karts still racing in the order of their places', () => {
+    const karts = [kart(5, 2, 1), kart(1990, 1, 0), kart(1100, 1, 3), onGrid(10), kart(790, 1, 2), kart(L - 8, 1, 1)];
+    const places = placesOf(karts, L);
+    const byMetres = karts.map((k, i) => ({ i, m: raceMetres(k, L) })).sort((a, b) => b.m - a.m);
+    expect(byMetres.map(({ i }) => places[i])).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });

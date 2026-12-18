@@ -10,7 +10,7 @@ import { rotate } from '../quat';
 import { packRun } from '../record';
 import { poseBehind, type Pose } from '../start';
 import { BOT, botRecord, slideCorners } from './bot';
-import { createRacer, laneLine, laneShares, type Racer } from './racer';
+import { catchUpPace, createRacer, laneLine, laneShares, type Racer, type Skill } from './racer';
 
 /** A computer racer (M7.4a): the bot driving its own lane, passing slower karts. Seed 7, a hilly seed. */
 let rapier: Rapier;
@@ -238,5 +238,60 @@ describe('a racer (M7.4a)', () => {
     for (const k of [0, 1, 2]) expect(aheadOf(states[3]!, states[k]!), `behind kart ${k}`).toBeGreaterThan(0);
     expect(nearest).toBeGreaterThan(3);
     expect(states[3]!.speed).toBeLessThan(states[1]!.speed + 2);
+  });
+});
+
+describe('skill (M7.4b)', () => {
+  it('slides through the drift corners at Normal and Hard, and never at Easy', () => {
+    for (const skill of ['easy', 'normal', 'hard'] as Skill[]) {
+      const field = createField(rapier, world, config, { starts: [poseAt(config.sim.start.back, 0)] });
+      const racer = createRacer(world, config, { lane: 0, skill, pace: 1 });
+      let slid = false;
+      race(field, [racer], 70, ([state]) => {
+        slid ||= state!.drift.phase === 'slide';
+      });
+      expect(slid, skill).toBe(skill !== 'easy');
+      field.free();
+    }
+  }, 60_000);
+});
+
+describe('catch-up (M7.4b)', () => {
+  it("moves a racer's pace by up to its share with its distance behind the player, never past the kart's own", () => {
+    const { share, distance } = config.racers.catchUp;
+    expect(catchUpPace(0.9, 0, config)).toBe(0.9);
+    expect(catchUpPace(0.9, distance, config)).toBeCloseTo(0.9 * (1 + share), 12);
+    expect(catchUpPace(0.9, -distance, config)).toBeCloseTo(0.9 * (1 - share), 12);
+    expect(catchUpPace(0.9, distance / 2, config)).toBeCloseTo(0.9 * (1 + share / 2), 12);
+    // Held there beyond the distance, and never past the kart's own top speed.
+    expect(catchUpPace(0.9, 3 * distance, config)).toBe(catchUpPace(0.9, distance, config));
+    expect(catchUpPace(0.9, -3 * distance, config)).toBe(catchUpPace(0.9, -distance, config));
+    expect(catchUpPace(0.995, distance, config)).toBe(1);
+  });
+
+  it('drives a racer 300 m behind the player at a higher pace than level with it, and one 300 m ahead at a lower one', () => {
+    // One Normal racer from the start, the player kept the same distance ahead of it all the while: a made-up kart 0, the
+    // racer's own state moved along the lap and 30 m off to its side, so it is never in the racer's way.
+    const { line } = winnerOf(world);
+    // The most speed it reaches in its first 8 s: up the start straight and through the first slide, before the corners
+    // after it, where a slide that goes a little differently can cost more than the pace gains.
+    const fastest = (ahead: number): number => {
+      const field = createField(rapier, world, config, { starts: [poseAt(config.sim.start.back, 0)] });
+      const racer = createRacer(world, config, { lane: 0, skill: 'normal', pace: 1 });
+      let most = 0;
+      let state = field.states()[0]!;
+      for (let i = 0; i < 8 * perSecond; i++) {
+        const along = (((state.progress!.along + ahead) % line.length) + line.length) % line.length;
+        const player = { ...state, progress: { ...state.progress!, along, off: 30 } };
+        field.step([makeInput(racer(1, [player, state]))]);
+        state = field.states()[0]!;
+        most = Math.max(most, state.speed);
+      }
+      field.free();
+      return most;
+    };
+    const [behind, level, ahead] = [fastest(300), fastest(0), fastest(-300)];
+    expect(behind, `${behind.toFixed(2)} m/s against ${level.toFixed(2)} level`).toBeGreaterThan(level + 0.5);
+    expect(ahead, `${ahead.toFixed(2)} m/s against ${level.toFixed(2)} level`).toBeLessThan(level - 0.5);
   });
 });

@@ -1,3 +1,3 @@
 import { checkRacers } from '../testing/racersCheck';
 
-checkRacers([16, 17, 18, 19, 20]);
+checkRacers([1, 2, 3, 4]);

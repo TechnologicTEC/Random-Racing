@@ -3,9 +3,11 @@ import type { WorldResult } from '../gen/types';
 import { createRacer, type Racer, type Skill } from './bot/racer';
 import { createField, type Field } from './field';
 import { gridPoses } from './grid';
-import { makeInput, type InputRecord } from './input';
+import { BOT } from './bot/bot';
+import { makeInput, NEUTRAL_INPUT, type InputRecord } from './input';
 import type { Rapier } from './physics/rapier';
 import { placesOf } from './places';
+import { raceSteps } from './race';
 
 export type { Skill } from './bot/racer';
 
@@ -35,6 +37,17 @@ export interface Racing {
   free(): void;
 }
 
+/** Where each racer's pace sits in the spread, racer 1's first: spread out, so neighbours on the grid differ. */
+const SPREAD_ORDER = [0.5, 1, 0, 0.75, 0.25, 0.875, 0.125];
+
+/**
+ * Racer `racer`'s own spread (M7.4b, from 1): its skill's pace is multiplied by this, from `1 - racers.spread / 2` to
+ * `1 + racers.spread / 2`, each of the seven its own. A stand-in for the player has none.
+ */
+export function racerSpread(racer: number, cfg: Pick<PhysicsConfig, 'racers'>): number {
+  return 1 + cfg.racers.spread * (SPREAD_ORDER[(racer - 1) % SPREAD_ORDER.length]! - 0.5);
+}
+
 /** The settings a race against racers reads: the physics, and the generator's drift corners the racers slide through. */
 export type RacingConfig = PhysicsConfig & Pick<GameConfig, 'track'>;
 
@@ -59,7 +72,7 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
     return [...cfg.racers.lanes].sort((a, b) => Math.abs(a - x) - Math.abs(b - x) || Math.abs(a) - Math.abs(b))[0]!;
   };
   const drivers: (Racer | null)[] = slots.map((slot, k) =>
-    k === 0 && !setup.standIn ? null : createRacer(world, cfg, { lane: laneOf(slot), skill: setup.skill, pace: 1 }),
+    k === 0 && !setup.standIn ? null : createRacer(world, cfg, { lane: laneOf(slot), skill: setup.skill, pace: k === 0 ? 1 : racerSpread(k, cfg) }),
   );
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
   return {
@@ -72,4 +85,40 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
     hash: () => field.hash(),
     free: () => field.free(),
   };
+}
+
+/** How a race against racers ended (`raceToFinish`). */
+export interface RacingResult {
+  /** The field's fingerprint at the end. */
+  hash: string;
+  /** Steps taken, the countdown's included. */
+  steps: number;
+  /** Each kart's race time in steps, kart 0's first; null for one that did not finish. */
+  totals: (number | null)[];
+  /** Each kart's place at the end. */
+  places: number[];
+}
+
+/**
+ * Races to the end (M7.4b): until every kart has finished, or for half the bot's limit of a lap (`BOT.lapLimit`) a lap
+ * after the countdown, the player's kart given nothing (parked; with a stand-in, driven by its racer). The same in every
+ * runtime: the browser test of one race of 8 everywhere (`seedCircuit.racingFor`) and the parked player's test use it.
+ */
+export function raceToFinish(rapier: Rapier, world: WorldResult, cfg: RacingConfig, setup: RacingSetup): RacingResult {
+  const racing = createRacing(rapier, world, cfg, setup);
+  const limit = raceSteps(cfg.sim.race, cfg.sim.stepsPerSecond).countdown + cfg.sim.race.laps * (BOT.lapLimit / 2) * cfg.sim.stepsPerSecond;
+  let steps = 0;
+  const done = (): boolean => racing.field.states().every((state, k) => state.race!.phase === 'finished' || (k === 0 && !setup.standIn));
+  while (steps < limit && !done()) {
+    racing.step(NEUTRAL_INPUT);
+    steps++;
+  }
+  const result = {
+    hash: racing.hash(),
+    steps,
+    totals: racing.field.states().map((state) => (state.race!.phase === 'finished' ? state.race!.total : null)),
+    places: racing.places(),
+  };
+  racing.free();
+  return result;
 }

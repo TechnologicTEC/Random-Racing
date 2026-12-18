@@ -57,12 +57,30 @@ function standingOf({ race, progress }: PlaceInput, kart: number, lapLength: num
   if (race === null) return { kart, finished: false, total: 0, laps: 0, lines: 0, metres: aroundLine(along, lapLength) };
   const finished = race.phase === 'finished';
   // Heading for the start line once every gate of the lap is behind it: the last sector, the furthest of the lap.
-  const last = race.started && race.next === 0;
-  const lines = !race.started ? 0 : last ? Number.MAX_SAFE_INTEGER : race.next;
-  // Round the start line before "go"'s first crossing and just after a lap begins, a kart a little behind the line is
-  // that far before it; in the last sector, a kart is short of the line, never past it.
-  const metres = race.missed ? Infinity : last ? (along < lapLength / 2 ? along + lapLength : along) : lines <= 1 ? aroundLine(along, lapLength) : along;
+  const lines = !race.started ? 0 : race.next === 0 ? Number.MAX_SAFE_INTEGER : race.next;
+  const metres = race.missed ? Infinity : lapMetres(race, along, lapLength);
   return { kart, finished, total: race.total, laps: race.laps.length, lines, metres };
+}
+
+/**
+ * Metres round this lap: round the start line before "go"'s first crossing and just after a lap begins, a kart a little
+ * behind the line is that far before it (negative); in the last sector a kart is short of the line, never past it.
+ */
+function lapMetres(race: NonNullable<PlaceInput['race']>, along: number, lapLength: number): number {
+  if (race.started && race.next === 0) return along < lapLength / 2 ? along + lapLength : along;
+  return !race.started || race.next === 1 ? aroundLine(along, lapLength) : along;
+}
+
+/**
+ * How far a kart has come in the race (M7.4b), in metres from the start line at "go": a lap's length for each lap done,
+ * and its metres round this lap, read as the places read them (negative behind the start line before its first crossing
+ * and just after a lap begins; on round, never back at the lap's start, in the last sector). A kart that missed a line
+ * counts where it is. For catch-up: how far a racer is behind the player.
+ */
+export function raceMetres({ race, progress }: PlaceInput, lapLength: number): number {
+  const along = progress?.along ?? 0;
+  if (race === null) return aroundLine(along, lapLength);
+  return race.laps.length * lapLength + lapMetres(race, along, lapLength);
 }
 
 /** Metres from the start line, negative behind it: a place in the lap's second half is taken as behind the line. */

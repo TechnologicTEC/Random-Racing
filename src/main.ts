@@ -4,6 +4,7 @@ import type { DriveHandle, GhostHandle, SoundHandle, StoreHandle, ViewHandle } f
 import { mountTrackLab } from './debug/trackLab/lab';
 import { mountContactSheet } from './debug/trackLab/sheet';
 import { hashTrack, hashWorld } from './gen';
+import type { RacingResult, RacingSetup } from './sim/racers';
 import { genClient } from './worker/client';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -42,6 +43,8 @@ declare global {
       replayHashFor(bytes: number[]): Promise<string>;
       /** The bot's race of a seed from the bot's worker (M5.3b), packed, or null if it did not finish; and how long it took. */
       botRaceFor(seed: number): Promise<{ bytes: number[] | null; ms: number }>;
+      /** A race against the computer racers on a seed run to the end in this browser (M7.4b, `raceToFinish`), to confirm every browser races them alike. */
+      racingFor(seed: number, setup: RacingSetup): Promise<RacingResult>;
       /** The 3D view, when that is the page being shown. */
       view?: ViewHandle;
       /** The simulation of the island on the 3D page, when that is the page being shown. */
@@ -85,5 +88,9 @@ window.seedCircuit = {
     const { botClient } = await import('./worker/botClient');
     const { bytes, ms } = await botClient().race(seed, config);
     return { bytes: bytes && Array.from(bytes), ms };
+  },
+  racingFor: async (seed, setup) => {
+    const [{ loadRapier }, { raceToFinish }, { result }] = await Promise.all([import('./sim/physics/rapier'), import('./sim/racers'), genClient().world(seed, config)]);
+    return raceToFinish(await loadRapier(), result, config, setup);
   },
 };

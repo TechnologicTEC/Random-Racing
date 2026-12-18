@@ -9,13 +9,18 @@
  * its own lane is clear again it goes back to it. Through the tight drift corners the lanes come together on the centre
  * line (`laneShares`) and the racers go through in single file, the one behind giving way.
  *
+ * Its skill (M7.4b, `racers.skill`) sets whether it slides (Easy does not), how near the steering's grip it corners and
+ * its pace, a share of the kart's own top speed, spread a little between racers; catch-up moves that pace a few per cent
+ * with how far it is behind the player's kart, never past the kart's own top speed (`catchUpPace`).
+ *
  * It reads nothing but the karts' states and the island, so a race is the same on every computer.
  */
 import type { CenterLine, CornerSection, WorldResult } from '../../gen/types';
 import type { CarState } from '../field';
 import type { RawInput } from '../input';
 import { BOT, createBot, pedalsFor, slideCorners, type Bot, type BotConfig } from './bot';
-import { BRAKE_SHARE, CORNER_SHARE } from './lineDriver';
+import { raceMetres } from '../places';
+import { BRAKE_SHARE } from './lineDriver';
 
 /** How well a racer drives (M7.4b). */
 export type Skill = 'easy' | 'normal' | 'hard';
@@ -24,9 +29,9 @@ export type Skill = 'easy' | 'normal' | 'hard';
 export interface RacerSetup {
   /** Its own lane, in metres right of the centre line (negative to the left). */
   lane: number;
-  /** How well it drives (M7.4b). */
+  /** How well it drives (M7.4b): `racers.skill`. */
   skill: Skill;
-  /** Its spread (M7.4b): the share of the kart's own top speed it drives at, up to 1. */
+  /** Its spread (M7.4b): its skill's pace is multiplied by this (`racerSpread`), up to the kart's own top speed. */
   pace: number;
 }
 
@@ -89,6 +94,18 @@ function laneWorld(world: WorldResult, offset: Float64Array): WorldResult {
   return { ...world, track: { ...world.track, candidates: [{ ...winner, line: laneLine(winner.line, offset) }], winnerIndex: 0 } };
 }
 
+/**
+ * A racer's pace with catch-up (M7.4b): `racers.catchUp.share` more of its own pace when it is `distance` metres or more
+ * behind the player, as much less when as far ahead, in proportion between; never past the kart's own top speed (1).
+ *
+ * @param behind metres the racer is behind the player in the race (negative ahead)
+ */
+export function catchUpPace(pace: number, behind: number, cfg: Pick<BotConfig, 'racers'>): number {
+  const { share, distance } = cfg.racers.catchUp;
+  const towards = Math.max(-1, Math.min(1, behind / distance));
+  return Math.min(1, pace * (1 + share * towards));
+}
+
 /** Another kart as a racer sees it. */
 interface Seen {
   /** Metres ahead along the lap (negative behind), the nearer way round. */
@@ -108,6 +125,9 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
   const { lanes, pass } = cfg.racers;
   const settle = Math.round(pass.settle * cfg.sim.stepsPerSecond);
   const share = laneShares(line, slideCorners(sections, cfg), cfg);
+  // Its skill (M7.4b): whether it slides, how near the steering's grip it corners, and its pace with its own spread.
+  const level = cfg.racers.skill[setup.skill];
+  const ownPace = Math.min(1, level.pace * setup.pace);
   /** Where lane `x` is at sample `i`, in metres right of the centre line. */
   const laneAt = (x: number, i: number): number => x * share[i]!;
   // A bot for each lane it drives, made the first time it is wanted.
@@ -115,7 +135,7 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
   const botFor = (lane: number): Bot => {
     let bot = bots.get(lane);
     if (!bot) {
-      bot = createBot(laneWorld(world, share.map((part) => lane * part)), cfg, { slide: true, margin: CORNER_SHARE });
+      bot = createBot(laneWorld(world, share.map((part) => lane * part)), cfg, { slide: level.slide, margin: level.margin });
       bots.set(lane, bot);
     }
     return bot;
@@ -163,28 +183,39 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
       }
     }
 
-    // The bot drives the lane, at its pace: the kart's own top speed shared down.
-    const wanted = botFor(lane)({ ...state, top: state.top * setup.pace });
+    // The bot drives the lane, at its pace: the kart's own top speed shared down. Catch-up moves the pace with how far it is
+    // behind the player's kart (kart 0); a stand-in for the player is kart 0 itself, and none moves it.
+    const pace = me === 0 ? ownPace : catchUpPace(ownPace, raceMetres(states[0]!, lapLength) - raceMetres(state, lapLength), cfg);
+    const wanted = botFor(lane)({ ...state, top: state.top * pace });
     // A kart in its path that it cannot get past: it follows, braking rather than hitting it. In its path is where it is
     // and in the lane it is heading for. A kart it is steering out round, still in front of it and within the gap (one
     // standing still on the grid, say), it creeps past, a little faster than that kart, steering for its lane's side at
     // full lock until it is clear, rather than waiting behind it. Where the lanes come together for a corner in single file,
-    // any kart ahead of it there is in its path, whatever lane it was in: the one behind gives way.
+    // any kart moving ahead of it there is in its path, whatever lane it was in: the one behind gives way. A kart standing
+    // still in its path (on the grid, or finished and coasted to a stop past the line, where the lanes may be squeezed
+    // together) it comes up to no slower than creeping and creeps round within the gap, the same way.
     let follow = Infinity;
-    let creeping = false;
+    let creepFrom: number | null = null;
     const braking = 2 * BRAKE_SHARE * cfg.car.brake.strength;
     for (const other of seen) {
-      const merging = share[other.near]! < 1 && other.ahead > 0 && other.ahead <= reach(other);
+      const moving = other.speed > pass.creep;
+      const merging = moving && share[other.near]! < 1 && other.ahead > 0 && other.ahead <= reach(other);
       if (!merging && !before(other, progress.off)) continue;
       const along = Math.max(0, other.speed);
       // Its speed, and what braking at the bot's share of the brake takes off before the gap (as `cornerLimit` brakes for a
       // corner); closer than the gap, less than its speed by as much, so it drops back.
       const beyond = other.ahead - pass.gap;
-      if (merging || beforeIn(other, lane)) follow = Math.min(follow, along + Math.sign(beyond) * Math.sqrt(braking * Math.abs(beyond)));
-      else if (other.ahead < pass.gap) [follow, creeping] = [Math.min(follow, along + pass.creep), true];
+      const behind = along + Math.sign(beyond) * Math.sqrt(braking * Math.abs(beyond));
+      if (!moving) follow = Math.min(follow, Math.max(along + pass.creep, behind));
+      else if (merging || beforeIn(other, lane)) follow = Math.min(follow, behind);
+      else if (other.ahead < pass.gap) follow = Math.min(follow, along + pass.creep);
+      if (other.ahead < pass.gap && (!moving || !beforeIn(other, lane))) creepFrom = other.off;
     }
     held = follow <= speed + pass.closing;
-    const steered = creeping ? { ...wanted, steer: laneAt(lane, progress.near) > progress.off ? 1 : -1 } : wanted;
+    // Creeping round: for its lane if that is off to one side, else away from the kart (to the right if right behind it).
+    const toward = laneAt(lane, progress.near) - progress.off;
+    const side = Math.abs(toward) > 0.5 ? Math.sign(toward) : creepFrom !== null && progress.off < creepFrom ? -1 : 1;
+    const steered = creepFrom !== null ? { ...wanted, steer: side } : wanted;
     if (follow >= speed) return steered;
     const pedals = pedalsFor(speed, follow, cfg);
     if ('brake' in pedals) {
