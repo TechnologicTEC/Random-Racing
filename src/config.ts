@@ -1940,6 +1940,26 @@ export interface BumpConfig {
   lift: number;
 }
 
+/**
+ * Several karts racing together (Milestone 7). Never in `car` or `sim`: those are the handling's fingerprint
+ * (`hashHandling`), and a change there would mark every saved ghost "older version". Nothing here acts in a race of one
+ * kart, the time trial.
+ */
+export interface RacersConfig {
+  /**
+   * Kart against kart (M7.2): karts push each other apart, gently. Straight after a physics step in which a kart's body
+   * touched another kart, and for `hold` seconds after the last such step, its turning (about its up, and its roll and
+   * pitch with it) is held to `spin`, in radians per second: tighter than after a wall (`car.bump.spin`), so a bump nudges a
+   * kart rather than turning it. The rise is held as after any touch (`car.bump.lift`), and a bump never ends a drift.
+   */
+  bump: { spin: number; hold: number };
+  /**
+   * A kart put back (a respawn, R or the water) passes through every other kart for this long, in seconds, and then on
+   * until no other kart is close enough to touch it, so it is never put back inside another kart or left on top of one.
+   */
+  passThrough: number;
+}
+
 /** The engine. */
 export interface EngineConfig {
   /** The speed the car makes for with the throttle right down (brief: 30; Tane, check-in 2: 53). Part way down, it makes for that share of it. */
@@ -2129,6 +2149,7 @@ export interface GameConfig {
   world: WorldConfig;
   sim: SimConfig;
   car: CarConfig;
+  racers: RacersConfig;
   input: InputConfig;
   ghost: GhostConfig;
   render: RenderConfig;
@@ -2150,8 +2171,12 @@ export interface SettingsConfig {
 /** The parts of the config that generation needs. */
 export type GenConfig = Pick<GameConfig, 'track' | 'road' | 'world'>;
 
-/** The parts of the config that the simulation needs: the road's walls and gate, its own settings, and the car. */
-export type PhysicsConfig = Pick<GameConfig, 'road' | 'sim' | 'car'>;
+/**
+ * The parts of the config that the simulation needs: the road's walls and gate, its own settings, the car, and the karts
+ * racing together (M7). Only `car` and `sim` are the handling's fingerprint (`hashHandling`): `racers` never touches a
+ * race of one kart, so the time trial and its saved ghosts are unchanged by it.
+ */
+export type PhysicsConfig = Pick<GameConfig, 'road' | 'sim' | 'car' | 'racers'>;
 
 /** How far a rock is sunk into the ground, as a share of its size: one number for how it is drawn and how it is hit. */
 const ROCK_SINK = 0.4;
@@ -2674,6 +2699,15 @@ export const config: GameConfig = {
     bump: { turn: 3, away: 0.05, push: 1.5, again: 0.5, spin: 3, hold: 0.25, lift: 0.5 },
     brake: { strength: 20, holdBelow: 0.5 },
     reverse: { topSpeed: 8, accel: 6 },
+  },
+  // M7.2, Claude's starting values, on the gentle side, for Tane to judge at the check-in. Karts meet with the body's own
+  // grip (`car.body.grip`, 0.2): Rapier gives no friction for one pair alone without changing how a kart meets walls.
+  racers: {
+    // 1.5 rad/s for a quarter second (a wall's is 3): a rear-end at 20 m/s difference 1.2 m off centre turns the karts 9.5
+    // degrees (17 at 3). Not lower: a slide on its tightest circle turns at about 1.46 rad/s, and a bump should not straighten it.
+    bump: { spin: 1.5, hold: 0.25 },
+    // 1.5 s (the plan): long enough for a kart put back onto a racer to drive clear of it, or the racer to pass.
+    passThrough: 1.5,
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.

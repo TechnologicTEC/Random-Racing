@@ -180,7 +180,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
 - **M7.1** Several karts in one race:
   - [x] **M7.1a** Several kart bodies in one physics world; the time trial unchanged (2026-12-18)
   - [x] **M7.1b** The race of several karts (`src/sim/field.ts`); the step's cost measured (2026-12-18; 8 karts under 0.9 ms a step)
-- [ ] **M7.2** Gentle bumps; passing through after a respawn
+- [x] **M7.2** Gentle bumps; passing through after a respawn (2026-12-18; 1.5 rad/s for 0.25 s, 1.5 s and until clear)
 - [ ] **M7.3** The grid and places, pure
 - **M7.4** The racers:
   - [ ] **M7.4a** Lanes and passing

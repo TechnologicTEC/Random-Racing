@@ -2,7 +2,7 @@ import type { PhysicsConfig } from '../config';
 import { createHasher, type Hasher } from '../core/hash';
 import { gateOpening } from '../gen/road/startGate';
 import type { WorldResult } from '../gen/types';
-import { createCar, type Car, type CarMemory, type CarReading } from './car/car';
+import { createCar, holdTurning, type Car, type CarMemory, type CarReading } from './car/car';
 import { DRIFT_ENDS, type Hit } from './car/drift';
 import { surfaceFinder } from './car/surface';
 import type { Course } from './course';
@@ -94,6 +94,10 @@ export interface KartSnapshot {
   respawn: RespawnState;
   /** The race; null without one. */
   race: RaceState | null;
+  /** Steps of passing through other karts still to come (M7.2); 0 or absent when it meets them. */
+  passLeft?: number;
+  /** Steps since the body last touched another kart (M7.2); absent in a time trial's snapshot, which has no other kart. */
+  sinceKart?: number;
 }
 
 /** A saved moment of a field. */
@@ -130,6 +134,13 @@ interface Kart {
   waiting: boolean;
   driven: InputRecord;
   wasAlong: number;
+  /**
+   * Steps of passing through the other karts still to come after being put back (M7.2): it counts down to 1 and stays
+   * there until no other kart is close enough to touch, then 0, when the kart meets them again.
+   */
+  passLeft: number;
+  /** Physics steps since the body last touched another kart, up to the bump's hold and one more (M7.2). */
+  sinceKart: number;
 }
 
 /**
@@ -175,6 +186,15 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
           stride: cfg.sim.progress.stride,
         }
       : null;
+  // Karts racing together (M7.2): a bump's hold and passing through after being put back. Neither acts in a field of one.
+  const several = starts.length > 1;
+  const kartHold = Math.round(cfg.racers.bump.hold * cfg.sim.stepsPerSecond);
+  /** One more than the hold: nothing held. */
+  const NO_KART = kartHold + 1;
+  const passSteps = Math.max(1, Math.round(cfg.racers.passThrough * cfg.sim.stepsPerSecond));
+  // Two karts whose middles are further apart than the body's whole diagonal cannot touch.
+  const { halfWidth, halfHeight, halfLength } = cfg.car.body;
+  const clearance = 2 * Math.sqrt(halfWidth * halfWidth + halfHeight * halfHeight + halfLength * halfLength);
   const karts: Kart[] = starts.map((start, k) => ({
     physics: physics.karts[k]!,
     car: createCar(physics.karts[k]!, cfg, surfaceOf),
@@ -187,6 +207,8 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     waiting: false,
     driven: NEUTRAL_INPUT,
     wasAlong: 0,
+    passLeft: 0,
+    sinceKart: NO_KART,
   }));
   let step = 0;
 
@@ -218,6 +240,32 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     kart.car.clear();
     kart.touch = null;
     kart.respawn = { ...NO_RESPAWN, placedAt: step, respawns: kart.respawn.respawns + 1 };
+    // Put back, perhaps where another kart stands: it passes through the others for a while (M7.2), so neither is flung.
+    if (several) {
+      kart.sinceKart = NO_KART;
+      kart.passLeft = passSteps;
+      kart.physics.passThrough(true);
+    }
+  }
+
+  /** Whether every other kart's middle is too far from this one's for their bodies to touch. */
+  function clearOfOthers(kart: Kart): boolean {
+    const at = kart.physics.motion().position;
+    return karts.every((other) => {
+      if (other === kart) return true;
+      const there = other.physics.motion().position;
+      const [dx, dy, dz] = [there.x - at.x, there.y - at.y, there.z - at.z];
+      return dx * dx + dy * dy + dz * dz > clearance * clearance;
+    });
+  }
+
+  /** Passing through after being put back counts down, and ends once it is over and the kart is clear of every other. */
+  function passOn(kart: Kart): void {
+    if (kart.passLeft > 1) kart.passLeft--;
+    else if (kart.passLeft === 1 && clearOfOthers(kart)) {
+      kart.passLeft = 0;
+      kart.physics.passThrough(false);
+    }
   }
 
   /** A kart's reset or placing, and its pushes for the step, from where it is now (before the physics moves on). */
@@ -227,6 +275,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     // R, on the step it goes down: the kart is put back at once, wait or no wait.
     const reset = !held && next.reset === 1 && kart.input.reset === 0;
     kart.input = next;
+    if (kart.passLeft > 0) passOn(kart);
     kart.waiting = kart.respawn.waitLeft > 0;
     if (kart.waiting) kart.respawn = { ...kart.respawn, waitLeft: kart.respawn.waitLeft - 1 };
     const placing = reset || (kart.waiting && kart.respawn.waitLeft === 0);
@@ -249,6 +298,11 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     kart.touch = kart.physics.touching();
     // A hit can spin the body; its turning is held to `bump.spin` at once.
     kart.car.settle(kart.touch);
+    // A bump from another kart holds it tighter still, for a while (M7.2): it is nudged, not turned.
+    if (several) {
+      kart.sinceKart = kart.touch?.thing === 'kart' ? 0 : Math.min(NO_KART, kart.sinceKart + 1);
+      if (kart.sinceKart <= kartHold) holdTurning(kart.physics, cfg.racers.bump.spin, cfg.car);
+    }
     if (!kart.waiting) {
       const motion = kart.physics.motion();
       const { position, velocity } = motion;
@@ -326,6 +380,8 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
       // The step is mixed in once, ahead of kart 0's input, as the time trial's fingerprint always had it.
       const hasher = createHasher().numbers([step]);
       for (const kart of karts) hashKart(hasher, kart);
+      // What only karts racing together remember (M7.2), after every kart's own numbers, so a field of one is unchanged.
+      if (several) hasher.numbers(karts.flatMap((kart) => [kart.passLeft, kart.sinceKart]));
       return hasher.digest();
     },
     snapshot: () => ({
@@ -338,6 +394,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
         progress: kart.progress && { ...kart.progress },
         respawn: { ...kart.respawn },
         race: copyRace(kart.race),
+        ...(several ? { passLeft: kart.passLeft, sinceKart: kart.sinceKart } : {}),
       })),
     }),
     restore(saved) {
@@ -351,6 +408,9 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
         kart.respawn = { ...own.respawn };
         kart.race = copyRace(own.race);
         kart.input = unpackInput(own.input);
+        // Whether it passes through the others is the physics' own, restored with it.
+        kart.passLeft = own.passLeft ?? 0;
+        kart.sinceKart = own.sinceKart ?? NO_KART;
       });
       step = saved.step;
     },

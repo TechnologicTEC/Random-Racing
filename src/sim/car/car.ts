@@ -1,4 +1,4 @@
-import type { PhysicsConfig } from '../../config';
+import type { CarConfig, PhysicsConfig } from '../../config';
 import { dcos, dsin } from '../../core/dmath';
 import { inputFractions, type InputRecord } from '../input';
 import type { BodyMotion, KartPhysics, Touch } from '../physics/carBody';
@@ -110,6 +110,16 @@ export interface Car {
 
 const FORWARD = { x: 0, y: 0, z: -1 };
 const UP = { x: 0, y: 1, z: 0 };
+
+/**
+ * Holds a body's turning to `limit`, in radians per second: its spin about its up, and its roll and pitch with it, in
+ * proportion. Turned through the body's own inertia (`twistFor`). For a kart's bump on another (M7.2, `racers.bump`).
+ */
+export function holdTurning(physics: KartPhysics, limit: number, car: CarConfig): void {
+  const motion = physics.motion();
+  const turning = Math.sqrt(dot(motion.spin, motion.spin));
+  if (turning > limit) physics.twist(twistFor(scale(motion.spin, limit / turning - 1), motion.rotation, car));
+}
 
 /**
  * Joins the car's handling to its body. Every sum here starts from the body's
