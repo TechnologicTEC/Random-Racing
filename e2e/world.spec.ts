@@ -166,6 +166,9 @@ test('holds still at a chosen point of the lap when asked', async ({ page }) => 
 });
 
 test('raises a new island from the button, and records its seed', async ({ page }) => {
+  // Two islands built and drawn, the second a random one (a mountain seed can take much longer): 40 to 59 s with three
+  // browsers at once on the laptop, once past 60 s (M7.2), so it has longer than the usual limit.
+  test.setTimeout(120_000);
   await openWorld(page, 'seed=42&cam=fly');
   await page.getByTestId('world-new').click();
   await expect(page.locator('body')).not.toHaveAttribute('data-world-seed', '42');
