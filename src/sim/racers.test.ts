@@ -6,6 +6,7 @@ import { makeInput, NEUTRAL_INPUT } from './input';
 import { loadRapier, type Rapier } from './physics/rapier';
 import { createRacing, raceToFinish, racerSpread } from './racers';
 import { createBot } from './bot/bot';
+import { createRacer } from './bot/racer';
 
 /** A race against computer racers (M7.4a): the field, kart 0 the player's, a racer for each other kart. Seed 7. */
 let rapier: Rapier;
@@ -68,6 +69,26 @@ describe('createRacing (M7.4a)', () => {
     for (let step = 0; step < 6 * config.sim.stepsPerSecond; step++) racing.step(makeInput({ brake: 1 }));
     expect(racing.field.states()[0]!.speed).toBeGreaterThan(10);
     racing.free();
+  });
+
+  it('drives the player kart with a racer of the skill asked for, when the stand-in is given one (M7.6)', () => {
+    // Easy racers and a Hard stand-in (`npm run perf`'s run-on behind the results): kart 0 driven exactly as a Hard racer
+    // in its lane (slot 0, the middle) drives it, and not as an Easy one.
+    const steps = 10 * config.sim.stepsPerSecond;
+    const run = (standIn: boolean | 'hard'): string => {
+      const racing = createRacing(rapier, world, config, { racers: 2, skill: 'easy', yourSlot: 0, standIn });
+      for (let step = 0; step < steps; step++) racing.step(makeInput({ brake: 1 }));
+      const hash = racing.hash();
+      racing.free();
+      return hash;
+    };
+    const byHand = createRacing(rapier, world, config, { racers: 2, skill: 'easy', yourSlot: 0 });
+    const hard = createRacer(world, config, { lane: 0, skill: 'hard', pace: 1 });
+    for (let step = 0; step < steps; step++) byHand.step(makeInput(hard(0, byHand.field.states())));
+    const expected = byHand.hash();
+    byHand.free();
+    expect(run('hard')).toBe(expected);
+    expect(run(true)).not.toBe(expected);
   });
 
   it('gives the same race twice, step for step', () => {

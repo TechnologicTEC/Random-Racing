@@ -19,8 +19,11 @@ export interface RacingSetup {
   skill: Skill;
   /** The player's place on the grid, from 0 (the front row's middle), held to the last slot; the racers fill the rest in order. */
   yourSlot: number;
-  /** The player's kart driven by a racer too, at the same skill, for tests. */
-  standIn?: boolean;
+  /**
+   * The player's kart driven by a racer too, for tests: `true` at the race's skill, a skill at that one (M7.6: a Hard
+   * stand-in among Easy racers finishes well ahead, for `npm run perf`'s run-on behind the results).
+   */
+  standIn?: boolean | Skill;
 }
 
 /** A race against computer racers: the field, kart 0 the player's, and a racer driving each other kart inside the step. */
@@ -71,8 +74,11 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
     const x = across[slot % across.length]!;
     return [...cfg.racers.lanes].sort((a, b) => Math.abs(a - x) - Math.abs(b - x) || Math.abs(a) - Math.abs(b))[0]!;
   };
+  const standInSkill = typeof setup.standIn === 'string' ? setup.standIn : setup.skill;
   const drivers: (Racer | null)[] = slots.map((slot, k) =>
-    k === 0 && !setup.standIn ? null : createRacer(world, cfg, { lane: laneOf(slot), skill: setup.skill, pace: k === 0 ? 1 : racerSpread(k, cfg) }),
+    k === 0 && !setup.standIn
+      ? null
+      : createRacer(world, cfg, { lane: laneOf(slot), skill: k === 0 ? standInSkill : setup.skill, pace: k === 0 ? 1 : racerSpread(k, cfg) }),
   );
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
   return {

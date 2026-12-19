@@ -30,6 +30,11 @@ export interface CarView {
   setForBloom(on: boolean): void;
   /** Whether any glowing effect is shown now: with none, the bloom has nothing to do. */
   glowing(): boolean;
+  /**
+   * Shows the kart with one clear sprite of every kind (nothing to see, but each drawn), for a frame that builds their
+   * shaders before a race (M7.6); false puts back what the last pose showed.
+   */
+  warm(on: boolean): void;
   dispose(): void;
 }
 
@@ -235,10 +240,12 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
   const dot = softDot();
   const sprites = Object.fromEntries(KINDS.map((kind) => [kind, spriteMesh(kind, dot, look.sparks.glow)])) as Record<SpriteKind, SpriteMesh>;
   for (const kind of KINDS) object.add(sprites[kind].mesh);
+  let last: KartPose | null = null;
 
   return {
     object,
     set(pose) {
+      last = pose;
       object.visible = pose !== null;
       if (!pose) return;
       object.position.set(pose.position.x, pose.position.y, pose.position.z);
@@ -275,6 +282,17 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
     },
     glowing() {
       return object.visible && KINDS.some((kind) => kind !== 'smoke' && sprites[kind].mesh.visible);
+    },
+    warm(on) {
+      // Wherever the kart is, drawn: its body's shaders are built along with the sprites'.
+      for (const mesh of [bodyMesh, ...wheels]) mesh.frustumCulled = !on;
+      if (!on) {
+        this.set(last);
+        return;
+      }
+      object.visible = true;
+      const clear = { at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 0.01, length: 0.01, colour: [0, 0, 0] as Rgb, alpha: 0 };
+      for (const kind of KINDS) sprites[kind].fill([{ kind, ...clear }]);
     },
     dispose() {
       bodyGeometry.dispose();

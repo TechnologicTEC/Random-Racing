@@ -57,9 +57,19 @@ export interface Driving {
    * gives (`advance`) with `input`; otherwise it takes none and no time is carried over. Then the car to draw and
    * the camera are worked out (kept in a tunnel's room by `room`, M6.2c). Returns whether anything to draw changed.
    * `speed` runs the clock that many times as fast, the cap on steps a frame with it (the race running on behind the
-   * results card, M7.5b).
+   * results card, M7.5b). `budget`, in seconds, stops the frame's steps before one more would take them past it, going
+   * by the steps' average so far: always one step at least, and the time not stepped dropped (M7.6: the run-on paced by
+   * the time its steps take, so a slow frame never asks for more steps and a slower one after).
    */
-  frame(seconds: number, input: InputRecord, stepping: boolean, groundAt: (x: number, z: number) => number, room?: ChaseRoomAt, speed?: number): boolean;
+  frame(
+    seconds: number,
+    input: InputRecord,
+    stepping: boolean,
+    groundAt: (x: number, z: number) => number,
+    room?: ChaseRoomAt,
+    speed?: number,
+    budget?: number,
+  ): boolean;
   /**
    * Takes `steps` steps at once with `input`, for browser tests and the console. The page's next frame takes no
    * step of its own and shows exactly where the steps ended, with the camera straight behind the car.
@@ -96,8 +106,14 @@ export interface Driving {
 /**
  * @param keep how many of the latest steps' states to keep (`recent`), at least 1
  * @param chaseOf the chase camera's config, read each frame (the player's distance on the tuned config, M6.6b)
+ * @param now the clock a frame's `budget` is measured by, in milliseconds
  */
-export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1, chaseOf: () => ChaseConfig = () => cfg.camera.chase): Driving {
+export function createDriving(
+  cfg: Pick<GameConfig, 'sim' | 'camera'>,
+  keep = 1,
+  chaseOf: () => ChaseConfig = () => cfg.camera.chase,
+  now: () => number = () => performance.now(),
+): Driving {
   const most = Math.max(1, keep);
   let sim: Sim | null = null;
   let field: FieldSim | null = null;
@@ -177,7 +193,7 @@ export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1,
     },
     sim: () => sim,
 
-    frame(seconds, input, stepping, groundAt, room, speed = 1) {
+    frame(seconds, input, stepping, groundAt, room, speed = 1, budget) {
       if (!sim || !after) return false;
       let steps = 0;
       let blend = 0;
@@ -186,7 +202,17 @@ export function createDriving(cfg: Pick<GameConfig, 'sim' | 'camera'>, keep = 1,
         const next = advance(carried, seconds * speed, loop);
         carried = next.carried;
         blend = next.blend;
+        const start = budget === undefined ? 0 : now();
         for (; steps < next.steps; steps++) {
+          if (budget !== undefined && steps > 0) {
+            const spent = now() - start;
+            if (spent + spent / steps > budget * 1000) {
+              // Out of time: what was not stepped is dropped, and the latest step drawn as it is.
+              carried = 0;
+              blend = 0;
+              break;
+            }
+          }
           sim.step(input);
           before = after;
           const was = othersAfter;

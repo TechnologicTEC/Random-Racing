@@ -86,6 +86,39 @@ describe('the car view', () => {
     car.dispose();
   });
 
+  it('shows one clear sprite of every kind while warming, then just what its pose shows again (M7.6)', () => {
+    const car = createCarView(config.render.car);
+    const streak: KartPose = {
+      ...STILL,
+      sprites: [{ kind: 'streak', at: { x: 0.6, y: -0.4, z: 0.9 }, axis: { x: 1, y: 0, z: 0 }, width: 0.02, length: 0.1, colour: [3, 2, 1], alpha: 1 }],
+    };
+    car.set(streak);
+    car.warm(true);
+    expect(car.object.visible).toBe(true);
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(5);
+    expect(car.glowing()).toBe(true);
+    // Drawn wherever the camera looks, so the body's shaders are built too (for the bloom's picture as for the screen).
+    for (const mesh of meshes(car.object)) expect(mesh.frustumCulled).toBe(false);
+    // Each a sprite that shows nothing: no colour added, and none blended in.
+    for (const mesh of sprites(car)) {
+      const tint = mesh.geometry.getAttribute('tint') as THREE.BufferAttribute;
+      expect(mesh.geometry.drawRange.count).toBe(6);
+      expect(tint.getW(0)).toBe(0);
+    }
+    car.warm(false);
+    for (const mesh of lit(car)) expect(mesh.frustumCulled).toBe(true);
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(1);
+    expect((sprites(car).find((mesh) => mesh.visible)!.geometry.getAttribute('tint') as THREE.BufferAttribute).getW(0)).toBe(1);
+    // Hidden before, hidden after.
+    car.set(null);
+    car.warm(true);
+    expect(car.object.visible).toBe(true);
+    car.warm(false);
+    expect(car.object.visible).toBe(false);
+    expect(car.glowing()).toBe(false);
+    car.dispose();
+  });
+
   it("casts no shadow (Tane, check-in 1), and is left out of the sun's shadow maps", () => {
     const car = createCarView(config.render.car);
     for (const mesh of meshes(car.object)) {

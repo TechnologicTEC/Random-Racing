@@ -2017,9 +2017,11 @@ export interface RacersConfig {
   /**
    * After you finish a race against the racers (M7.5b), it runs on behind the results card `speed` times as fast as
    * real time, until every kart has finished or `after` seconds of race time have gone since your finish; anyone not
-   * finished then is placed by how far round they are, with no time. The page's, never the simulation's.
+   * finished then is placed by how far round they are, with no time. The page's, never the simulation's. Its steps in a
+   * frame stop before they would take more than `budget` seconds (M7.6), so on a slower computer it runs on slower
+   * rather than dropping frames.
    */
-  results: { speed: number; after: number };
+  results: { speed: number; budget: number; after: number };
 }
 
 /** The engine. */
@@ -2796,7 +2798,9 @@ export const config: GameConfig = {
     catchUp: { share: 0.03, distance: 300 },
     // M7.5b, Claude's: six times as fast (about 5 ms a frame for 8 karts on the Arc laptop, M7.1b), so the last kart, up
     // to a minute behind you, is in within 10 seconds; a minute of race time (the plan).
-    results: { speed: 6, after: 60 },
+    // M7.6: at most 3 ms of steps a frame (about 3 steps of 8 karts on the Arc laptop), the drawing of the island
+    // behind the card about 11 to 14 ms of the frame's 16.7 there (npm run perf, race of 8).
+    results: { speed: 6, budget: 0.003, after: 60 },
   },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.

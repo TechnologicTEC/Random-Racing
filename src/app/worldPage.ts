@@ -266,7 +266,10 @@ const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the la
  * `shadows=off` to leave out every shadow; `shadowSky=0.5` for a shadow to take that share of the sky's light (0 to 1); `quality=low` (or high) to open at that quality, which the page otherwise
  * remembers from last time (the Quality button and the Q key switch it);
  * `sync=1` to wait for the graphics card to finish each frame before the next, so frame times are what frames cost (for `npm run perf`);
- * `mode=race` to race at once (M4.2c): the car held through a 3-second countdown, then 3 laps timed; `mode=free` to drive with no clock.
+ * `mode=race` to race at once (M4.2c): the car held through a 3-second countdown, then 3 laps timed; `mode=free` to drive with no clock;
+ * `mode=racers` to race the computer racers at once (M7.5a), with `racers=1` to `7`, `skill=easy`, `normal` or `hard`,
+ * `grid=1` and on (your place, 1 the front) and `standin=easy`, `normal` or `hard` (your kart driven by a racer of that
+ * skill, M7.6, for `npm run perf`).
  */
 export function mountWorldPage(root: HTMLElement): ViewHandle {
   root.innerHTML = TEMPLATE;
@@ -421,7 +424,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const asked = racingAddress(params);
   const drawSlot = (karts: number): number => (asked.grid !== null ? gridSlot(asked.grid, karts) : Math.floor(Math.random() * karts));
   let raceSetup: RaceSetup | null =
-    opening === 'racers' ? { racers: asked.racers ?? settings.racers, skill: asked.skill ?? settings.skill, yourSlot: drawSlot((asked.racers ?? settings.racers) + 1) } : null;
+    opening === 'racers'
+      ? {
+          racers: asked.racers ?? settings.racers,
+          skill: asked.skill ?? settings.skill,
+          yourSlot: drawSlot((asked.racers ?? settings.racers) + 1),
+          ...(asked.standIn ? { standIn: asked.standIn } : {}),
+        }
+      : null;
   /** What the readout last saw of the slides' ends (step 10a). */
   let cancelSeen: CancelSeen | null = null;
   /**
@@ -909,7 +919,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // After you finish a race against the racers, it runs on behind the results card, sped up, until every kart has
     // finished or a minute of race time has gone since you did (M7.5b); the list fills in as they cross the line.
     if (screen.name === 'results' && field && !building && !runOnOver(driving.latestAll(), tuned.sim.stepsPerSecond, config.racers.results.after)) {
-      if (driving.frame(gap / 1000, NEUTRAL_INPUT, !holdStill, groundAt, roomAt, config.racers.results.speed)) drawCar();
+      if (driving.frame(gap / 1000, NEUTRAL_INPUT, !holdStill, groundAt, roomAt, config.racers.results.speed, config.racers.results.budget)) drawCar();
     }
     if (screen.name === 'results' && field) renderStandings();
     checkFinished();

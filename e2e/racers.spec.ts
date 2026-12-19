@@ -5,6 +5,8 @@ import { config } from '../src/config';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { gridPoses } from '../src/sim/grid';
+import { NEUTRAL_INPUT } from '../src/sim/input';
+import { createRacing } from '../src/sim/racers';
 import { standInRace, type StandInRace } from '../src/testing/racingRuns';
 import { openSingle } from './menus';
 
@@ -123,6 +125,45 @@ test('a whole race of 8 at Hard from grid place 4, driven by inputs recorded in 
   const again = (await racing(page))!;
   expect(again.setup).toEqual(start.setup);
   expect(again.states.map((s) => s.position)).toEqual(start.states.map((s) => s.position));
+});
+
+test('drives your kart by a racer of the skill standin= asks for (M7.6, for npm run perf), as Node does', async ({ page }) => {
+  test.setTimeout(120_000);
+  const setup = { racers: 7, skill: 'easy' as const, yourSlot: 0, standIn: 'hard' as const };
+  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=easy&grid=1&standin=hard', 'race');
+  expect((await racing(page))!.setup).toEqual(setup);
+  // Through the countdown and 10 s of racing with nothing pressed on the page: the stand-in drives your kart.
+  const steps = (config.sim.race.countdown + 10) * SPS;
+  await page.evaluate((count) => window.seedCircuit.drive!.run(count), steps);
+  const node = createRacing(await loadRapier(), generateWorld(7, config), config, setup);
+  for (let step = 0; step < steps; step++) node.step(NEUTRAL_INPUT);
+  const hash = node.hash();
+  node.free();
+  expect(await page.evaluate(() => window.seedCircuit.drive!.hash())).toBe(hash);
+  expect((await racing(page))!.states[0]!.speed).toBeGreaterThan(10);
+});
+
+test('has every shader the drift’s effects need built before go, so none is built mid-race at the first slide (M7.6)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Seed 7's pack of 8, Hard, slides together about 5 s after go (npm run perf's turn one); held still, stepped by hand.
+  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=hard&grid=8&standin=hard', 'race');
+  const frames = (count: number) =>
+    page.evaluate(async (n) => {
+      for (let k = 0; k < n; k++) await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    }, count);
+  await frames(3);
+  const programs = () => page.evaluate(() => window.seedCircuit.view!.stats().programs);
+  const atGo = await programs();
+  let slid = 0;
+  // Into the slides, through their sparks, and out into the boosts and speed lines; a few frames drawn at each.
+  for (const seconds of [8.4, 9, 9.8, 10.6, 11.5, 13]) {
+    const step = (await racing(page))!.states[0]!.step;
+    await page.evaluate((count) => window.seedCircuit.drive!.run(count), Math.round(seconds * SPS) - step);
+    await frames(3);
+    slid = Math.max(slid, (await racing(page))!.states.filter((state) => state.drift.phase === 'slide').length);
+    expect(await programs(), `shaders built by ${seconds} s`).toBe(atGo);
+  }
+  expect(slid).toBeGreaterThanOrEqual(4);
 });
 
 test('holds the loop to its step cap with 8 karts when a frame comes late, as in a tab hidden mid-race', async ({ page }) => {

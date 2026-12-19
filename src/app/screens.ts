@@ -263,6 +263,8 @@ export interface RaceSetup {
   racers: number;
   skill: Skill;
   yourSlot: number;
+  /** Your kart driven by a racer of this skill (`standin=`, M7.6, for tests); only in the race the address opens. */
+  standIn?: Skill;
 }
 
 /**

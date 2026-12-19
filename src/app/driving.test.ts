@@ -282,4 +282,30 @@ describe('a race against the racers on the page (M7.5b)', () => {
     driving.frame(1, NEUTRAL_INPUT, true, flat);
     expect(driving.latest()!.step).toBe(4 + 5 * config.sim.maxStepsPerFrame);
   });
+
+  it('stops stepping a sped-up frame before its steps would take more than the budget, the rest dropped (M7.6)', () => {
+    // A clock that moves on only when a step is taken: `cost` ms a step.
+    let clock = 0;
+    let cost = 1;
+    const karts = twoKarts();
+    const timed: FieldSim = { ...karts, step: (input) => ((clock += cost), karts.step(input)) };
+    const driving = createDriving(config, 1, () => config.camera.chase, () => clock);
+    driving.setSim(timed);
+    // One step's time at 6 times: six steps wanted, 1 ms each; a budget of 3.5 ms takes three (a fourth would make 4).
+    driving.frame(STEP, NEUTRAL_INPUT, true, flat, undefined, 6, 0.0035);
+    expect(driving.latest()!.step).toBe(3);
+    // A frame a second late takes no more: the time not stepped is dropped, not carried to the next frame.
+    driving.frame(1, NEUTRAL_INPUT, true, flat, undefined, 6, 0.0035);
+    expect(driving.latest()!.step).toBe(6);
+    driving.frame((1.5 * STEP) / 6, NEUTRAL_INPUT, true, flat, undefined, 6, 0.0035);
+    expect(driving.latest()!.step).toBe(7);
+    // Steps that cost nothing: the speed's steps, as without a budget.
+    cost = 0;
+    driving.frame(STEP, NEUTRAL_INPUT, true, flat, undefined, 6, 0.0035);
+    expect(driving.latest()!.step).toBe(13);
+    // A step dearer than the whole budget: still one a frame, so the race always goes on.
+    cost = 5;
+    driving.frame(STEP, NEUTRAL_INPUT, true, flat, undefined, 6, 0.0035);
+    expect(driving.latest()!.step).toBe(14);
+  });
 });

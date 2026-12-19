@@ -237,6 +237,22 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
     },
   };
   const speedLinesView = createSpeedLinesView(cfg.car);
+  let lines: SpeedLine[] = [];
+  // Whether the drift's effects, their glow and the speed lines still have shaders or pictures for the graphics card to
+  // build (M7.6): if so the next frame is drawn once with all of them first, so that happens now and not at the first
+  // slide of a race (about 100 ms on the Arc laptop, a dozen shaders at once).
+  let cold = true;
+  /** One frame with every effect a race can show, each clear, then everything as it was; the frame's own drawing comes after. */
+  const warm = (): void => {
+    cold = false;
+    car.warm(true);
+    speedLinesView.set([{ from: [0, 0], to: [0, 0.01], alpha: 0 }]);
+    renderer.render(scene, camera);
+    bloom.render(scene, camera, karts);
+    speedLinesView.render(renderer);
+    car.warm(false);
+    speedLinesView.set(lines);
+  };
   const smokeLight = new THREE.Color();
   const clouds = createCloudView(cloudDrift(cfg.water.wind, cfg.clouds.speed, cfg.clouds.edgeFade), cfg.clouds.glow, cfg.daylight.skyStrength, cfg.clouds.thin, cfg.clouds.sunsetWarm);
   scene.add(clouds.object);
@@ -481,15 +497,18 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
     setEffectTextures(textures) {
       car.setTextures(textures);
       racerTextures = textures;
+      cold = true;
       for (const racer of racers) racer.setTextures(textures);
     },
 
-    setSpeedLines(lines) {
-      speedLinesView.set(lines);
+    setSpeedLines(next) {
+      lines = next;
+      speedLinesView.set(next);
     },
 
     setBloom(on) {
       bloom.setOn(on);
+      if (on) cold = true;
     },
 
     resize(width, height, pixelRatio) {
@@ -503,6 +522,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     render() {
       follow();
+      if (cold) warm();
       renderer.info.reset();
       renderer.render(scene, camera);
       bloom.render(scene, camera, karts);

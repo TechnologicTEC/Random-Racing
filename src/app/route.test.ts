@@ -152,19 +152,25 @@ describe('racingAddress: the race against the racers an address asks for (M7.5a)
   const asked = (query: string) => racingAddress(new URLSearchParams(query));
 
   it('reads the racers, the skill and your place on the grid', () => {
-    expect(asked('?mode=racers&racers=7&skill=hard&grid=4')).toEqual({ racers: 7, skill: 'hard', grid: 4 });
-    expect(asked('?racers=1&skill=easy&grid=1')).toEqual({ racers: 1, skill: 'easy', grid: 1 });
-    expect(asked('?skill=normal')).toEqual({ racers: null, skill: 'normal', grid: null });
+    expect(asked('?mode=racers&racers=7&skill=hard&grid=4')).toEqual({ racers: 7, skill: 'hard', grid: 4, standIn: null });
+    expect(asked('?racers=1&skill=easy&grid=1')).toEqual({ racers: 1, skill: 'easy', grid: 1, standIn: null });
+    expect(asked('?skill=normal')).toEqual({ racers: null, skill: 'normal', grid: null, standIn: null });
   });
 
   it('leaves out anything it cannot read: racers other than 1 to 7, an unknown skill, a place that is not a whole number from 1', () => {
-    expect(asked('')).toEqual({ racers: null, skill: null, grid: null });
+    expect(asked('')).toEqual({ racers: null, skill: null, grid: null, standIn: null });
     for (const racers of ['0', '8', '2.5', 'many', '']) expect(asked(`?racers=${racers}`).racers, racers).toBeNull();
     for (const skill of ['expert', 'Hard', '']) expect(asked(`?skill=${skill}`).skill, skill).toBeNull();
     for (const grid of ['0', '-1', '1.5', 'front', '']) expect(asked(`?grid=${grid}`).grid, grid).toBeNull();
     // A place past the last slot is read: it is held to the last slot of the race's field (`gridSlot`).
     expect(asked('?grid=8').grid).toBe(8);
     expect(asked('?grid=20').grid).toBe(20);
+  });
+
+  it('reads standin=, a racer of that skill driving your kart (M7.6, for npm run perf), and nothing else for it', () => {
+    expect(asked('?mode=racers&racers=7&skill=easy&grid=1&standin=hard')).toEqual({ racers: 7, skill: 'easy', grid: 1, standIn: 'hard' });
+    for (const skill of ['easy', 'normal', 'hard'] as const) expect(asked(`?standin=${skill}`).standIn, skill).toBe(skill);
+    for (const text of ['1', 'true', 'Hard', 'expert', '']) expect(asked(`?standin=${text}`).standIn, text).toBeNull();
   });
 });
 
