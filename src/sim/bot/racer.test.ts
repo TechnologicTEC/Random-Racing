@@ -8,7 +8,8 @@ import { makeInput } from '../input';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { rotate } from '../quat';
 import { packRun } from '../record';
-import { poseBehind, type Pose } from '../start';
+import { poseBehind, startPose, type Pose } from '../start';
+import { botWallHits } from '../../testing/racingRuns';
 import { BOT, botRecord, slideCorners } from './bot';
 import { catchUpPace, createRacer, laneLine, laneShares, type Racer, type Skill } from './racer';
 
@@ -273,6 +274,27 @@ describe('skill (M7.4b)', () => {
       field.free();
     }
   }, 60_000);
+
+  it('comes out of a slide tighter than its circle without running wide into the wall (M7.7c)', () => {
+    // Seed 8's 22 m drift corners are tighter than a slide's tightest circle (28 m), so a kart drifts outward all through
+    // the slide; where the bot lets go it is heading out from the road at 33 to 35 m/s, too fast to turn back on grip.
+    // A Hard racer cornering nearer its limit than the bot (margin 1.0), alone for 3 laps, touched the outside wall at both
+    // corners' exits on every lap: 6 touches to the bot's own 1.
+    const eight = generateWorld(8, config);
+    const quick = { ...config, racers: { ...config.racers, skill: { ...config.racers.skill, hard: { ...config.racers.skill.hard, margin: 1, pace: 1 } } } };
+    const field = createField(rapier, eight, quick, { starts: [startPose(eight, quick)], race: true });
+    const racer = createRacer(eight, quick, { lane: 0, skill: 'hard', pace: 1 });
+    let walls = 0;
+    let last: CarState['touch'] = null;
+    race(field, [racer], 3 * 60, ([state]) => {
+      if (state!.race!.phase === 'racing' && state!.touch !== last && (state!.touch === 'wall' || state!.touch === 'gate')) walls++;
+      last = state!.touch;
+      return state!.race!.phase === 'finished';
+    });
+    expect(field.states()[0]!.race!.phase).toBe('finished');
+    expect(walls).toBeLessThanOrEqual(botWallHits(rapier, eight, config));
+    field.free();
+  }, 120_000);
 });
 
 describe('catch-up (M7.4b)', () => {
@@ -294,9 +316,11 @@ describe('catch-up (M7.4b)', () => {
     const { line } = winnerOf(world);
     // The most speed it reaches in its first 8 s: up the start straight and through the first slide, before the corners
     // after it, where a slide that goes a little differently can cost more than the pace gains.
+    // A spread of 0.97 (M7.7c: Normal is at 0.98 of the kart's top speed, which leaves catch-up only 2% before the kart's
+    // own; at 0.95, as Normal was, it has its whole 3%).
     const fastest = (ahead: number): number => {
       const field = createField(rapier, world, config, { starts: [poseAt(config.sim.start.back, 0)] });
-      const racer = createRacer(world, config, { lane: 0, skill: 'normal', pace: 1 });
+      const racer = createRacer(world, config, { lane: 0, skill: 'normal', pace: 0.97 });
       let most = 0;
       let state = field.states()[0]!;
       for (let i = 0; i < 8 * perSecond; i++) {

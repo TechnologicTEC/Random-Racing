@@ -193,7 +193,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
 - **M7.7** Tuning from the check-in (planned with Tane in plan mode, 2026-12-19; the parts in `docs/plan/M7-racers.md`):
   - [x] **M7.7a** The Single player card's three modes; Race opens its own Race card (2026-12-19)
   - [ ] **M7.7b** Racers go round your kart instead of queueing behind it (the bar from the first measurement, written in STATE.md before tuning; first step, the passing line out to 5 m, committed 2026-12-20; the bar measured again after M7.7c, Tane's call)
-  - [ ] **M7.7c** Racers choose per corner whether to slide; Hard faster than the bot's ghost (measured and the target written 2026-12-20; stopped for Tane: no drift corner is quicker on grip, and the target cannot be met within M7.4a's wall bar by pace and margin; options in STATE.md)
+  - [x] **M7.7c** Racers choose per corner whether to slide; Hard faster than the bot's ghost (2026-12-20: no drift corner is quicker on grip, so no per-corner choice; Tane chose racers that come out of a slide without running wide; Hard 4.6 s ahead of the ghost by the median of seeds 1 to 20)
   - [ ] **M7.7d** Smoke thinner in a pack
   - [ ] **M7.7e** README; version 1.1.0; pull request; **sign-off**; merge; the live site checked; release
 

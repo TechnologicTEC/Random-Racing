@@ -8,7 +8,9 @@
  * in its lane sends it to the nearest free lane to pass, or with none free to a free line beside that kart (M7.7b: a
  * player drives anywhere, not in a lane); with none of those it follows, braking rather than hitting it; once its own
  * lane is clear again it goes back to it. Through the tight drift corners the lanes come together on the centre
- * line (`laneShares`) and the racers go through in single file, the one behind giving way.
+ * line (`laneShares`) and the racers go through in single file, the one behind giving way. Coming out of a slide still
+ * heading out from the road, it keeps the slide past where the bot lets go, until its path is back along the road
+ * (M7.7c, `outOfSlide`).
  *
  * Its skill (M7.4b, `racers.skill`) sets whether it slides (Easy does not), how near the steering's grip it corners and
  * its pace, a share of the kart's own top speed, spread a little between racers; catch-up moves that pace a few per cent
@@ -22,6 +24,7 @@ import type { RawInput } from '../input';
 import { BOT, createBot, pedalsFor, slideCorners, type Bot, type BotConfig } from './bot';
 import { raceMetres } from '../places';
 import { BRAKE_SHARE } from './lineDriver';
+import { dsin, length2 } from '../../core/dmath';
 
 /** How well a racer drives (M7.4b). */
 export type Skill = 'easy' | 'normal' | 'hard';
@@ -141,11 +144,43 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
     }
     return bot;
   };
+  // The corners it slides through, and at each sample those whose stretch from their start to `exit.after` past their end
+  // covers it (M7.7c): where one corner's stretch runs into the next, both.
+  const exitAt: CornerSection[][] = Array.from({ length: line.count }, () => []);
+  if (level.slide) {
+    const after = Math.round(cfg.racers.exit.after / line.spacing);
+    for (const c of slideCorners(sections, cfg)) {
+      for (let k = c.startIndex; k < c.startIndex + c.sampleCount + after; k++) exitAt[((k % line.count) + line.count) % line.count]!.push(c);
+    }
+  }
+  const sideOf = (c: CornerSection): -1 | 1 => (c.direction === 'right' ? 1 : -1);
+  const holdUntil = dsin((cfg.racers.exit.hold * Math.PI) / 180);
   const home = setup.lane;
   // What it remembers: the lane it is driving, the step it moved to it, and whether a kart in its path held it back on the last step.
   let lane = home;
   let movedOn = -Infinity;
   let held = false;
+
+  /**
+   * Out of a slide (M7.7c): where the bot lets go of a slide at a corner's exit and the kart, sliding that corner's way,
+   * still heads out from the road by more than `exit.hold` degrees, it keeps the slide, turned into the corner at full
+   * lock, braking no harder than the bot does in a slide, until its path is back along the road or it is `exit.after`
+   * metres past the corner. A slide turns on its own circle at any speed; on grip at that speed the kart turns much
+   * wider, into the wall.
+   */
+  const outOfSlide = (state: CarState, wanted: RawInput): RawInput => {
+    const near = state.progress!.near;
+    // Only a slide going the way of a corner it is in or just out of.
+    const corner = exitAt[near]!.find((c) => sideOf(c) === state.drift.dir);
+    const moving = length2(state.velocity.x, state.velocity.z);
+    if (state.drift.phase !== 'slide' || wanted.drift === true || corner === undefined || moving === 0) return wanted;
+    const dir = sideOf(corner);
+    // Its speed across the road, right of the line's direction being (-tz, tx); out of a right-hander is to the left.
+    const across = -state.velocity.x * line.tz[near]! + state.velocity.z * line.tx[near]!;
+    if ((-dir * across) / moving <= holdUntil) return wanted;
+    const cap = cfg.car.drift.brakeCancel * BOT.slideBrake;
+    return { ...wanted, drift: true, steer: dir, brake: Math.min(wanted.brake ?? 0, cap) };
+  };
 
   return (me, states) => {
     const state = states[me]!;
@@ -194,7 +229,7 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
     // The bot drives the lane, at its pace: the kart's own top speed shared down. Catch-up moves the pace with how far it is
     // behind the player's kart (kart 0); a stand-in for the player is kart 0 itself, and none moves it.
     const pace = me === 0 ? ownPace : catchUpPace(ownPace, raceMetres(states[0]!, lapLength) - raceMetres(state, lapLength), cfg);
-    const wanted = botFor(lane)({ ...state, top: state.top * pace });
+    const wanted = outOfSlide(state, botFor(lane)({ ...state, top: state.top * pace }));
     // A kart in its path that it cannot get past: it follows, braking rather than hitting it. In its path is where it is
     // and in the lane it is heading for. A kart it is steering out round, still in front of it and within the gap (one
     // standing still on the grid, say), it creeps past, a little faster than that kart, steering for its lane's side at

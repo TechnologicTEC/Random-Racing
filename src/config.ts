@@ -2008,6 +2008,13 @@ export interface RacersConfig {
     edge: number;
   };
   /**
+   * Coming out of a slide (M7.7c). The bot lets go of a slide a little before a corner's end; in a corner tighter than the
+   * slide's own circle the kart has drifted out all through it, and on grip it is then too fast to turn back before the
+   * wall. A racer still sliding there whose path points out from the road keeps the slide, turned into the corner, until
+   * its path points out by no more than `hold` degrees, or it is `after` metres past the corner's end.
+   */
+  exit: { hold: number; after: number };
+  /**
    * How near the limits each skill drives (M7.4b): whether its racers slide through the generator's drift corners
    * (`slideCorners`), how close to the steering's grip they corner (the bot's margin, 0.9), and the share of the kart's
    * own top speed they drive at (their pace).
@@ -2796,13 +2803,18 @@ export const config: GameConfig = {
     // 5 m. Out to 6 m (beyond the outer lanes, as M7.4a's first lanes were) racers met the walls: seed 7's worst kart 8
     // touches over a bar of 7, seed 4's 6 over 4; at 5 m 6 and 3.
     pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40, beside: 3, edge: 5 },
-    // M7.4b, Claude's starting values, for Tane to judge at the check-in. Easy on grip a good way inside the limits; Normal
-    // sliding a little inside them; Hard sliding at the bot's own margin, a hair under the kart's top speed so catch-up has
-    // room. A spread of 2% (each racer within 1% of its skill's pace); catch-up of up to 3% at 300 m.
+    // M7.7c, Claude's: on seed 8 the bot let go heading 25 degrees out from the road at 33 to 35 m/s; held until within
+    // 5 degrees, a Hard racer at margin 1.0 alone there touched the wall 0 times in 3 laps (6 before).
+    exit: { hold: 5, after: 30 },
+    // M7.4b, Claude's starting values, tuned at the check-in. Easy on grip a good way inside the limits. M7.7c (Tane: Hard
+    // faster than the bot's ghost; Normal about where Hard was): Normal at Hard's old values, sliding at the bot's own
+    // margin a hair under the kart's top speed; Hard at the kart's top speed and cornering nearer the steering's grip than
+    // the bot (margin 1.0: 4.6 s ahead of the ghost by the median of seeds 1 to 20; 0.95 and 0.975 were 3.3 and 4.0 s).
+    // A spread of 2% (each racer within 1% of its skill's pace, never past the kart's own); catch-up of up to 3% at 300 m.
     skill: {
       easy: { slide: false, margin: 0.8, pace: 0.9 },
-      normal: { slide: true, margin: 0.85, pace: 0.95 },
-      hard: { slide: true, margin: 0.9, pace: 0.98 },
+      normal: { slide: true, margin: 0.9, pace: 0.98 },
+      hard: { slide: true, margin: 1, pace: 1 },
     },
     spread: 0.02,
     catchUp: { share: 0.03, distance: 300 },

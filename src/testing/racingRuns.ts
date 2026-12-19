@@ -84,6 +84,14 @@ export function runRacing(rapier: Rapier, world: WorldResult, cfg: Cfg, setup: R
 
 /** The bot's own race of a world, alone and sliding as its ghost does: how many times it met a wall or the gate. */
 export function botWallHits(rapier: Rapier, world: WorldResult, cfg: Cfg): number {
+  return botAlone(rapier, world, cfg).wallHits;
+}
+
+/**
+ * The bot's own race of a world, alone and sliding as its ghost does (M7.7c): how many times it met a wall or the gate,
+ * and its race time in steps (its ghost's), null if it did not finish.
+ */
+export function botAlone(rapier: Rapier, world: WorldResult, cfg: Cfg): { wallHits: number; total: number | null } {
   const bot = createBot(world, cfg, { slide: true });
   const sim = createSim(rapier, world, cfg, { race: true });
   const limit = raceSteps(cfg.sim.race, cfg.sim.stepsPerSecond).countdown + cfg.sim.race.laps * BOT.lapLimit * cfg.sim.stepsPerSecond;
@@ -97,7 +105,7 @@ export function botWallHits(rapier: Rapier, world: WorldResult, cfg: Cfg): numbe
     last = state.touch;
   }
   sim.free();
-  return hits;
+  return { wallHits: hits, total: state.race!.phase === 'finished' ? state.race!.total : null };
 }
 
 /** A race against the racers with a racer standing in for the player, and the player's kart's inputs, packed (M7.5b). */
