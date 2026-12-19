@@ -190,7 +190,12 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
   - [x] **M7.5b** The race on the page: racers drawn, the place, the results (2026-12-19; seed 7's race of 8 at Hard replayed on the page as Node's)
 - [x] **M7.6** Speed: a race of 8 in `npm run perf` (2026-12-19; at 1080p on the Arc the 95th 9.6 to 15.0 ms at High and Low, turn one and the run-on included, after the drift shaders were built before the race and the run-on paced by time)
 - [x] **Check-in with Tane**: races on seeds 7, 1, 42, 2024 and 5 at each skill (2026-12-19, raced before M7.6; answers in STATE.md: the three modes made obvious on the card, racers choosing per corner whether to drift and Hard quicker, less smoke in turn one; the rest good)
-- [ ] **M7.7** Tuning from the check-in (plan its parts first: the Single player card's modes, the racers' corner choice and Hard's pace, the pack's smoke); README; version 1.1.0; pull request; **sign-off**; merge; release
+- **M7.7** Tuning from the check-in (planned with Tane in plan mode, 2026-12-19; the parts in `docs/plan/M7-racers.md`):
+  - [x] **M7.7a** The Single player card's three modes; Race opens its own Race card (2026-12-19)
+  - [ ] **M7.7b** Racers go round your kart instead of queueing behind it (the bar from the first measurement, written in STATE.md before tuning)
+  - [ ] **M7.7c** Racers choose per corner whether to slide; Hard faster than the bot's ghost
+  - [ ] **M7.7d** Smoke thinner in a pack
+  - [ ] **M7.7e** README; version 1.1.0; pull request; **sign-off**; merge; the live site checked; release
 
 **Milestones 8 to 14** (plan each in plan mode first, on its own branch):
 

@@ -9,7 +9,7 @@ import { formatClock } from '../src/debug/trackLab/format';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { createBot, raceRun, type RaceRun } from '../src/testing/botDriver';
-import { clickSingle, openSingle, SINGLE_CHOICES, startFreeDrive, startTimeTrial } from './menus';
+import { clickSingle, openRaceCard, openSingle, SINGLE_CHOICES, startFreeDrive, startTimeTrial } from './menus';
 
 /**
  * The screens and menus (M4.4): the title card over the circling island at the plain address, Race and Free drive, the
@@ -69,11 +69,13 @@ test('takes the whole round with the keyboard: the time trial, pause, the result
   await expect(choices(page).nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(choices(page).first()).toBeFocused();
-  // The Single player card (M7.5a): Race, Time trial, Free drive, the racers and their skill, Back. Esc goes back.
+  // The Single player card (M7.5a): its three modes, Race, Time trial and Free drive, then Back (M7.7a: no settings on
+  // it, the modes larger). Esc goes back.
   await openSingle(page);
   await expect(page.getByTestId('menu-heading')).toHaveText('Single player');
   await expect(choices(page).locator('.world-setting-label')).toHaveText([...SINGLE_CHOICES]);
-  await expect(page.getByTestId('single-setting').locator('.world-setting-label')).toHaveText(['Racers', 'Skill']);
+  await expect(page.getByTestId('single-setting')).toHaveCount(0);
+  await expect(page.locator('.world-single-mode .world-setting-label')).toHaveText(['Race', 'Time trial', 'Free drive']);
   await expect(choices(page).first()).toBeFocused();
   await expect(screen(page)).toHaveAttribute('data-world-camera', 'orbit');
   await page.keyboard.press('Escape');
@@ -163,14 +165,24 @@ test('takes the same round with a controller', async ({ page }) => {
   await expect(screen(page)).toHaveAttribute('data-screen', 'title');
 });
 
-test('changes the racers and their skill on the Single player card, kept as settings; mode=racers races with no ghost (M7.5a)', async ({ page }) => {
+test('changes the racers and their skill on the Race card, kept as settings; mode=racers races with no ghost (M7.5a, M7.7a)', async ({ page }) => {
   test.setTimeout(120_000);
   await openTitle(page, 'seed=7&still=1&bot=off');
-  await openSingle(page);
+  if (test.info().project.name === 'chromium') {
+    await openSingle(page);
+    await page.screenshot({ path: 'test-results/screens/menu-00007-single.png' });
+    await page.keyboard.press('Escape');
+    await expect(screen(page)).toHaveAttribute('data-screen', 'title');
+  }
+  // Race on the Single player card opens the Race card (M7.7a), on its Start.
+  await openRaceCard(page);
+  await expect(page.getByTestId('menu-heading')).toHaveText('Race');
+  await expect(page.locator('.world-single .world-setting-label')).toHaveText(['Racers', 'Skill', 'Start', 'Back']);
+  await expect(choices(page).filter({ hasText: 'Start' })).toBeFocused();
   const values = page.getByTestId('setting-value');
   await expect(values).toHaveText(['7', 'Normal']);
-  // Down to Racers: left twice; down to Skill: right once; the skill back with a click on its ◀.
-  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowDown');
+  // Up to Racers: left twice; down to Skill: right once; the skill back with a click on its ◀.
+  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
   await expect(page.getByTestId('single-setting').first()).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
@@ -185,9 +197,15 @@ test('changes the racers and their skill on the Single player card, kept as sett
   await page.keyboard.press('Enter');
   await expect(values.last()).toHaveText('Hard');
   expect(await page.evaluate(() => window.seedCircuit.view!.settings.now())).toMatchObject({ racers: 5, skill: 'hard' });
-  if (test.info().project.name === 'chromium') await page.screenshot({ path: 'test-results/screens/menu-00007-single.png' });
-  // Back, and Esc, to the title; the settings card has them too.
+  if (test.info().project.name === 'chromium') await page.screenshot({ path: 'test-results/screens/menu-00007-race.png' });
+  // Back to the Single player card, and Esc from there to the title; the settings card has the racers and skill too.
   await choices(page).filter({ hasText: 'Back' }).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'single');
+  await page.keyboard.press('Enter');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'raceSetup');
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'single');
+  await page.keyboard.press('Escape');
   await expect(screen(page)).toHaveAttribute('data-screen', 'title');
 
   // A race against the racers at once: no ghost, no best, and G does nothing.

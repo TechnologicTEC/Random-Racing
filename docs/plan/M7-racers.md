@@ -2,7 +2,7 @@
 
 Part of the plan. `docs/PLAN.md` has the build order, the routine for one part, what to do when something does not go to plan, and the questions for Tane; this file has the parts of one milestone. Tick the build order in `docs/PLAN.md` as parts are finished. The version 2 design is in `docs/GAME_BRIEF.md` ("Version 2").
 
-Issue #15. Branch `milestone-7-racers`; one pull request. Planned in plan mode and approved by Tane on 2026-12-18 (plan file: `C:\Users\tanee\.claude\plans\random-racing-version-1-memoized-dewdrop-of-4234b14b-f5fe-4cba-885c-7467414d3225.md`).
+Issue #15. Branch `milestone-7-racers`; one pull request. Planned in plan mode and approved by Tane on 2026-12-18 (plan file: `C:\Users\tanee\.claude\plans\random-racing-version-1-memoized-dewdrop-of-4234b14b-f5fe-4cba-885c-7467414d3225.md`); M7.7's parts planned and approved on 2026-12-19 (plan file: `C:\Users\tanee\.claude\plans\smooth-snacking-raven-of-421e337f-921a-46ee-89bd-c806580b9951.md`).
 
 **Done when:** a 3-lap race against 1 to 7 computer racers plays from the title and back on any seed, every kart finishes, the places are right, the time trial is unchanged step for step, and the game holds 60 frames a second at 1080p on the Arc laptop. Tane's playtest sign-off.
 
@@ -17,12 +17,16 @@ Issue #15. Branch `milestone-7-racers`; one pull request. Planned in plan mode a
     Settings
     New island             (Multiplayer joins this list in M8)
 
-  SINGLE PLAYER
-  > Race          you and the racers, 3 laps
+  SINGLE PLAYER                                (M7.7a: three modes, then Race's own card)
+  > Race          You against the racers, 3 laps
     Time trial    3 laps against your ghost (today's race)
-    Free drive
+    Free drive    The island, no clock
+    Back
+
+  RACE
     Racers        ‹ 7 ›
     Skill         ‹ Normal ›
+  > Start
     Back
 ```
 
@@ -46,7 +50,11 @@ Issue #15. Branch `milestone-7-racers`; one pull request. Planned in plan mode a
 | **M7.5b** | **The race on the page**: the racing in the page's loop; racers drawn in their colours with their effects; the race card's place; the results filling in; Restart keeps the grid | Browser tests: a race from the Single player card with the chosen number of karts; a whole race at `mode=racers&racers=7&skill=hard&grid=4` (recorded inputs through `drive.run`) finishes with 8 places; Restart keeps your place and the racers; racers and skill kept after a reload; every time-trial browser test unchanged. Pictures of the grid, a pack in a corner and the results on seeds 1, 7, 42, 100 and 2024, looked at against `docs/VISUAL_BAR.md` |
 | **M7.6** | **Speed**: a race case in `npm run perf` (8 karts, the chase camera in the pack); Low measured | 60 frames a second at 1080p on the Arc (95th percentile under 16.7 ms); the numbers in STATE.md |
 | **Check-in** | Tane races seeds 7, 1, 42, 2024 and 5 at each skill | Answers on pace by skill, catch-up, bumps, lanes and passing, the grid, colours and names |
-| **M7.7** | Tuning from the check-in; README for players; version 1.1.0; the pull request; **sign-off**; merge; the live site checked; the release | Tane's sign-off |
+| **M7.7a** | **The Single player card's three modes** (Tane at the check-in): the card lists Race, Time trial and Free drive, each larger with what it is under it, then Back; Race opens the **Race card** (Racers, Skill, Start, Back; opens on Start). `src/app/screens.ts` (`raceSetup` screen and move, `raceSetupCard`, `cardRows`, `firstChoice`), the page and its CSS | Unit tests of the moves and both cards; the browser tests through the cards (`e2e/menus.ts` `openRaceCard`); pictures of both cards on seeds 7, 42 and 2024 |
+| **M7.7b** | **Racers go round you instead of queueing** (Tane, after the check-in): a racer held behind a kart takes a passing line beside it on the side with more road; single file only inside the tight drift corners | Measured first (an Easy stand-in at the front among Hard racers, seeds 1 to 20, on a lane and 2 m off it); the bar written in STATE.md before tuning; M7.4a's walls and contacts bars still met |
+| **M7.7c** | **Racers choose per corner whether to slide; Hard faster than the ghost** (Tane): a drift corner the racer can take at full speed on grip is taken on grip (`gripFrom` per skill, through `createBot`'s `corners`); Hard's pace and margin raised | Measured first; on seeds 1 to 20 Hard's quickest racer beats the bot's ghost on every seed, by a median of at least 3 s (written in STATE.md before tuning); Hard < Normal < Easy on every seed; Easy unchanged; the bot's ghost byte for byte |
+| **M7.7d** | **Smoke thinner in a pack** (Tane): each kart's smoke at `1 / sqrt(n)` of its strength, n the karts sliding near it, eased over half a second (`packShare`, `render.racers.pack`) | Unit tests; pictures of turn one on seeds 7, 1 and 8 before and after |
+| **M7.7e** | README for players; version 1.1.0; the pull request; **sign-off**; merge; the live site checked; the release | Tane's sign-off |
 
 ## Names and shapes the parts share
 

@@ -41,7 +41,22 @@ import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWin
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
 import { GAME_NAME } from './gameName';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
-import { againstRacers, backMove, cameraFree, choiceAfter, menuFor, move, setupAfter, singleCard, steps, type Move, type RaceSetup, type Screen } from './screens';
+import {
+  againstRacers,
+  backMove,
+  cameraFree,
+  cardRows,
+  choiceAfter,
+  firstChoice,
+  menuFor,
+  move,
+  setupAfter,
+  steps,
+  type Move,
+  type RaceSetup,
+  type Screen,
+  type SingleRow,
+} from './screens';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -228,7 +243,9 @@ const MENU_HINT = 'Up and down choose, Enter picks, Esc goes back; on a controll
 /** On the settings card (M6.6b), whose corner card stands aside. */
 const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, Esc goes back; on a controller the D-pad or stick, A and B.';
 /** On the Single player card (M7.5a), whose corner card stands aside. */
-const SINGLE_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
+/** On the Race card (M7.7a). */
+const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -907,7 +924,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const count = choiceCount();
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
-    if ((screen.name === 'settings' || screen.name === 'single') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -1374,7 +1391,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
-    if ((screen.name === 'settings' || screen.name === 'single') && (key === 'arrowleft' || key === 'arrowright')) {
+    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (key === 'arrowleft' || key === 'arrowright')) {
       stepSetting(key === 'arrowleft' ? -1 : 1);
       event.preventDefault();
       return;
@@ -1424,7 +1441,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const choiceCount = (): number => {
     if (screen.name === 'favourites') return favouriteChoices().length;
     if (screen.name === 'settings') return settingRows(settings).length;
-    if (screen.name === 'single') return singleCard(settings).length;
+    const rows = cardRows(screen, settings);
+    if (rows) return rows.length;
     if (screen.name === 'controls') return 1;
     return menuFor(screen, starredNow()).length;
   };
@@ -1443,8 +1461,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       act('back');
       return;
     }
-    if (screen.name === 'single') {
-      const row = singleCard(settings)[choice];
+    const rows = cardRows(screen, settings);
+    if (rows) {
+      const row = rows[choice];
       if (row?.setting) changeSettings(changeSetting(settings, row.setting, 1));
       else if (row?.move) act(row.move);
       return;
@@ -1579,12 +1598,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       addressTime(next.time === null ? null : hour);
       renderControls();
     }
-    if (screen.name === 'settings' || screen.name === 'single') renderScreen(true);
+    if (screen.name === 'settings' || screen.name === 'raceSetup') renderScreen(true);
   }
   /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
   const stepSetting = (step: 1 | -1): void => {
-    if (screen.name === 'single') {
-      const row = singleCard(settings)[choice];
+    const rows = cardRows(screen, settings);
+    if (rows) {
+      const row = rows[choice];
       if (row?.setting) changeSettings(changeSetting(settings, row.setting, step));
       return;
     }
@@ -1614,13 +1634,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     return arrow;
   };
   /**
-   * The Single player card's rows (M7.5a): Race, Time trial and Free drive, each saying what it is; the Racers and Skill
-   * settings with their values and ◀ ▶ to click; Back; then its keys.
+   * The rows of the Single player card (M7.5a; since M7.7a its three modes, each larger with what it is under it, and
+   * Back) or the Race card (M7.7a: the Racers and Skill settings with their values and ◀ ▶ to click, Start, Back); then
+   * the card's keys.
    */
-  const renderSingleRows = (): HTMLElement[] => {
+  const renderCardRows = (rows: readonly SingleRow[], keys: string): HTMLElement[] => {
     const list = document.createElement('div');
     list.className = 'world-settings world-single';
-    singleCard(settings).forEach((row, index) => {
+    rows.forEach((row, index) => {
       const button = choiceButton(
         index,
         () => {
@@ -1629,7 +1650,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         },
         row.setting ? 'single-setting' : 'menu-choice',
       );
-      button.className = row.setting ? 'world-setting' : 'world-single-choice';
+      button.className = row.setting ? 'world-setting' : row.mode ? 'world-single-choice world-single-mode' : 'world-single-choice';
       const label = document.createElement('span');
       label.className = 'world-setting-label';
       label.textContent = row.label;
@@ -1650,7 +1671,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       holder.append(settingStep(index, row.setting, row.label, -1), button, settingStep(index, row.setting, row.label, 1));
       list.append(holder);
     });
-    return [list, line(SINGLE_KEYS, 'world-menu-quiet world-settings-keys', 'single-keys')];
+    return [list, line(keys, 'world-menu-quiet world-settings-keys', 'single-keys')];
   };
   /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
   const renderSettingRows = (): HTMLElement[] => {
@@ -1726,7 +1747,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     document.body.dataset.screen = screen.name;
     const menu = menuFor(screen, starredNow());
     const favourites = screen.name === 'favourites';
-    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single';
+    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single' || screen.name === 'raceSetup';
     ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
     ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
     // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
@@ -1766,11 +1787,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       renderControlsCard();
       return;
     }
-    if (screen.name === 'single') {
-      ref('menuHeading').textContent = 'Single player';
+    const rows = cardRows(screen, settings);
+    if (rows) {
+      ref('menuHeading').textContent = screen.name === 'raceSetup' ? 'Race' : 'Single player';
       ref('menuBody').replaceChildren(line(shown?.track.name ?? GAME_NAME, 'world-menu-quiet', 'menu-name'));
-      ref('menuChoices').replaceChildren(...renderSingleRows());
-      setChoice(keepChoice ? Math.min(choice, singleCard(settings).length - 1) : 0);
+      ref('menuChoices').replaceChildren(...renderCardRows(rows, screen.name === 'raceSetup' ? RACE_SETUP_KEYS : SINGLE_KEYS));
+      setChoice(keepChoice ? Math.min(choice, rows.length - 1) : firstChoice(screen));
       return;
     }
     if (menu.length === 0) return;
@@ -1914,7 +1936,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
   function behindCards(): boolean {
     if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
-    return screen.name === 'title' || screen.name === 'single' || screen.name === 'results' || screen.name === 'favourites';
+    return screen.name === 'title' || screen.name === 'single' || screen.name === 'raceSetup' || screen.name === 'results' || screen.name === 'favourites';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {

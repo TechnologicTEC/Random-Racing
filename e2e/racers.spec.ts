@@ -8,7 +8,7 @@ import { gridPoses } from '../src/sim/grid';
 import { NEUTRAL_INPUT } from '../src/sim/input';
 import { createRacing } from '../src/sim/racers';
 import { standInRace, type StandInRace } from '../src/testing/racingRuns';
-import { openSingle } from './menus';
+import { openRaceCard } from './menus';
 
 /**
  * A race against the computer racers on the page (M7.5b): from the Single player card with the racers chosen there,
@@ -36,15 +36,15 @@ async function feed(page: Page, inputs: readonly number[]): Promise<void> {
   }
 }
 
-test('races from the Single player card with the racers chosen there, and Restart keeps your place and the racers', async ({ page }) => {
+test('races from the Race card with the racers chosen there, and Restart keeps your place and the racers', async ({ page }) => {
   test.setTimeout(150_000);
   await open(page, 'seed=7&still=1&bot=off', 'title');
-  await openSingle(page);
-  // Down to Racers, four fewer: 3 racers, 4 karts. Up to Race, and Enter.
-  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowDown');
+  await openRaceCard(page);
+  // Up from Start to Racers, four fewer: 3 racers, 4 karts. Down to Start, and Enter.
+  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
   for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('setting-value').first()).toHaveText('3');
-  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowUp');
+  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(body(page)).toHaveAttribute('data-screen', 'race');
   const first = (await racing(page))!;
@@ -73,8 +73,8 @@ test('races from the Single player card with the racers chosen there, and Restar
 test('keeps the racers and their skill after a reload', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, 'seed=7&still=1&bot=off', 'title');
-  await openSingle(page);
-  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowDown');
+  await openRaceCard(page);
+  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
   for (let k = 0; k < 5; k++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowLeft');
@@ -82,7 +82,7 @@ test('keeps the racers and their skill after a reload', async ({ page }) => {
   await page.reload();
   await expect(body(page)).toHaveAttribute('data-screen', 'title', { timeout: 45_000 });
   expect(await page.evaluate(() => window.seedCircuit.view!.settings.now())).toMatchObject({ racers: 2, skill: 'easy' });
-  await openSingle(page);
+  await openRaceCard(page);
   await expect(page.getByTestId('setting-value')).toHaveText(['2', 'Easy']);
 });
 

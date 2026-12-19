@@ -706,9 +706,23 @@ body,
   opacity: 0.75;
 }
 
-/* Back stands a little apart from the settings above it. */
+/* Back stands a little apart from the rows above it. */
 .world-single > button.world-single-choice:last-child {
   margin-top: 6px;
+}
+
+/* The Single player card's three modes (M7.7a; Tane: they must read as three ways to drive): each a larger title with
+   what it is under it, not a row with a note beside it. */
+.world-settings > button.world-single-mode {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 16px;
+}
+
+.world-single-mode .world-setting-label {
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .world-menu-choices button.world-setting-step {

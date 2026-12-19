@@ -1,12 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 
 /**
- * The way from the title to a drive (M7.5a): the title offers Single player, whose card offers Race (against the
- * racers), Time trial, Free drive, the Racers and Skill settings, and Back. The time trial and free driving are what the
- * title's Race and Free drive were before.
+ * The way from the title to a drive (M7.5a): the title offers Single player, whose card offers its three modes, Race
+ * (against the racers), Time trial and Free drive, and Back. Race opens the Race card (M7.7a): the Racers and Skill
+ * settings, Start and Back. The time trial and free driving are what the title's Race and Free drive were before.
  */
 
-/** The Single player card's choices, in order (the Racers and Skill rows between Free drive and Back are settings). */
+/** The Single player card's choices, in order. */
 export const SINGLE_CHOICES = ['Race', 'Time trial', 'Free drive', 'Back'] as const;
 
 /** From the title, with its first choice chosen: Enter opens the Single player card. */
@@ -32,9 +32,16 @@ export async function startFreeDrive(page: Page): Promise<void> {
   await expect(page.locator('body')).toHaveAttribute('data-screen', 'free');
 }
 
-/** From the title, by the keys: Single player, then Race, against the racers (M7.5a). */
-export async function startRacers(page: Page): Promise<void> {
+/** From the title, by the keys: Single player, then Race, which opens the Race card (M7.7a), on its Start. */
+export async function openRaceCard(page: Page): Promise<void> {
   await openSingle(page);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'raceSetup');
+}
+
+/** From the title, by the keys: Single player, Race, then Start on the Race card: a race against the racers (M7.5a). */
+export async function startRacers(page: Page): Promise<void> {
+  await openRaceCard(page);
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-screen', 'race');
 }
