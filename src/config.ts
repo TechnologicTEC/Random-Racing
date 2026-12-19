@@ -1999,6 +1999,13 @@ export interface RacersConfig {
     single: number;
     /** ...over this many metres before the slide is pressed, and parts again over as many after the corner (`laneShares`). */
     merge: number;
+    /**
+     * With no lane free (M7.7b; Tane: racers queued behind his kart, which a player drives anywhere, not in a lane), it
+     * may pass on a line this many metres to either side of the kart it closes on, if that line is free...
+     */
+    beside: number;
+    /** ...and no further from the centre line than this, in metres. */
+    edge: number;
   };
   /**
    * How near the limits each skill drives (M7.4b): whether its racers slide through the generator's drift corners
@@ -2785,7 +2792,10 @@ export const config: GameConfig = {
     // grid); a second in a new lane before moving again. Drift corners of 40 m or tighter in single file, the lanes joining
     // over 40 m: the slide's tightest circle is 28 m, so their inside lanes cannot be held and their outside lanes slide
     // wide into the wall (seed 8's first races).
-    pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40 },
+    // M7.7b, Claude's: a passing line 3 m beside the kart in the way (its 1.4 m body and 1.6 m of room), no further out than
+    // 5 m. Out to 6 m (beyond the outer lanes, as M7.4a's first lanes were) racers met the walls: seed 7's worst kart 8
+    // touches over a bar of 7, seed 4's 6 over 4; at 5 m 6 and 3.
+    pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40, beside: 3, edge: 5 },
     // M7.4b, Claude's starting values, for Tane to judge at the check-in. Easy on grip a good way inside the limits; Normal
     // sliding a little inside them; Hard sliding at the bot's own margin, a hair under the kart's top speed so catch-up has
     // room. A spread of 2% (each racer within 1% of its skill's pace); catch-up of up to 3% at 300 m.

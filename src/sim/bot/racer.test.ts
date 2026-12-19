@@ -219,6 +219,25 @@ describe('a racer (M7.4a)', () => {
     field.free();
   });
 
+  it('goes round a slower kart off its lane through the room beside it, when every lane is taken (M7.7b)', () => {
+    // Tane, after the check-in: racers queued behind his kart rather than passing. Three slow karts across the road, one in
+    // each outer lane and one 1.5 m right of the middle (as a player drives, between lanes): every lane is taken, but there
+    // is room between the left one and the middle one. A fast kart comes up behind the middle one.
+    const field = createField(rapier, world, config, { starts: [poseAt(-10, -4), poseAt(-10, 1.5), poseAt(-10, 4), poseAt(20, 0)] });
+    const racers = [-4, 1.5, 4].map((lane) => createRacer(world, config, { lane, skill: 'normal', pace: 0.4 }));
+    racers.push(createRacer(world, config, { lane: 0, skill: 'normal', pace: 1 }));
+    let touched = false;
+    let passedAt = -1;
+    race(field, racers, 20, (states) => {
+      if (states.some((s) => s.touch === 'kart')) touched = true;
+      if (passedAt < 0 && aheadOf(states[1]!, states[3]!) > 5) passedAt = states[3]!.step;
+      return passedAt > 0;
+    });
+    expect(touched, 'a kart met another').toBe(false);
+    expect(passedAt, 'the fast kart got past').toBeGreaterThan(0);
+    field.free();
+  });
+
   it('follows a kart it cannot get past, braking rather than hitting it', () => {
     // Three slow karts abreast fill the only three lanes; a fast one comes up behind the middle one.
     const narrow = { ...config, racers: { ...config.racers, lanes: [-4, 0, 4] } };

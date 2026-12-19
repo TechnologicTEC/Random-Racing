@@ -5,8 +5,9 @@
  * line to follow, the centre line moved across with the lane's own curvature (`laneLine`), so the bot aims along the
  * lane, brakes for the lane's own corners (an inside lane is tighter, an outside one wider) and slides through the
  * generator's drift corners as the bot's ghost does. Around that, the racer watches the other karts: a slower kart ahead
- * in its lane sends it to the nearest free lane to pass; with none free it follows, braking rather than hitting it; once
- * its own lane is clear again it goes back to it. Through the tight drift corners the lanes come together on the centre
+ * in its lane sends it to the nearest free lane to pass, or with none free to a free line beside that kart (M7.7b: a
+ * player drives anywhere, not in a lane); with none of those it follows, braking rather than hitting it; once its own
+ * lane is clear again it goes back to it. Through the tight drift corners the lanes come together on the centre
  * line (`laneShares`) and the racers go through in single file, the one behind giving way.
  *
  * Its skill (M7.4b, `racers.skill`) sets whether it slides (Easy does not), how near the steering's grip it corners and
@@ -175,8 +176,15 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
       const blocker = nearestIn(lane);
       // A kart it closes on, or one that holds it back (it follows it, or it stands still behind it at the start).
       if (blocker && (speed - blocker.speed > pass.closing || held)) {
-        // Out to the nearest free lane, the one nearer the middle first.
-        const choice = lanes.filter((x) => x !== lane).sort((a, b) => Math.abs(a - lane) - Math.abs(b - lane) || Math.abs(a) - Math.abs(b)).find(free);
+        // Out to the nearest free lane, the one nearer the middle first; with none, to a free line beside the kart in the
+        // way (M7.7b), the side nearer first. A line beside it is a lane at the kart's point of the lap, so where the lanes
+        // are coming together it is the line's own offset there over the lanes' share, held within the road's edge.
+        // (To the half metre, so a racer makes few bots.)
+        const part = Math.max(share[blocker.near]!, 0.25);
+        const besides = [-1, 1].map((side) => Math.round(((blocker.off + side * pass.beside) / part) * 2) / 2).filter((x) => Math.abs(x) <= pass.edge);
+        const nearest = (list: readonly number[]): number[] =>
+          list.filter((x) => x !== lane).sort((a, b) => Math.abs(a - lane) - Math.abs(b - lane) || Math.abs(a) - Math.abs(b));
+        const choice = nearest(lanes).find(free) ?? nearest(besides).find(free);
         if (choice !== undefined) [lane, movedOn] = [choice, state.step];
       } else if (!blocker && lane !== home && free(home)) {
         [lane, movedOn] = [home, state.step];
