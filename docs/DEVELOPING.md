@@ -18,7 +18,7 @@ Then open http://127.0.0.1:5173.
 | Address | What it shows |
 | --- | --- |
 | `/` | A random island, on the title card |
-| `/?seed=48213` | One seed, on the title card. `mode=race` races at once, `mode=free` drives at once; `cam=fly`, `cam=orbit`, `look=car` and the other views drive freely. `bot=off` leaves out the bot's ghost. Also `time=17:45`, `quality=low`, `still=1` and more: see `src/app/worldPage.ts` |
+| `/?seed=48213` | One seed, on the title card. `mode=race` races the time trial at once, `mode=racers` races the computer racers at once (`racers=1` to `7`, `skill=easy`, `normal` or `hard`, `grid=1` to `8` for your place on the grid, `standin=easy`, `normal` or `hard` to hand your kart to a racer), `mode=free` drives at once; `cam=fly`, `cam=orbit`, `look=car` and the other views drive freely. `bot=off` leaves out the bot's ghost. Also `time=17:45`, `quality=low`, `still=1` and more: see `src/app/worldPage.ts` |
 | `/?seed=48213&dev=1` | Developer mode: T opens the tuning panel (the car's handling, live), F shows frame times, L switches to the track lab on the same seed and back, and the time of day has an exact slider |
 | `/?lab=1&seed=48213&dev=1` | One seed in the track lab, a 2D view of how the track was chosen. Leave the seed off for a random one |
 | `/?seed=48213&candidate=7&dev=1` | The lab, showing one of the 30 candidates instead of the winner |
