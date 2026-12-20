@@ -13,6 +13,7 @@ import {
   farthestBack,
   nextPeriod,
   readSettings,
+  setName,
   settingRows,
   soundLevels,
   timeFor,
@@ -42,12 +43,34 @@ const refused: Pick<Storage, 'getItem' | 'setItem'> = {
 };
 
 const [earliest, latest] = config.world.sky.hours;
-const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far', racers: 3, skill: 'hard' };
+const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far', racers: 3, skill: 'hard', name: 'Tane' };
 
 describe('the settings record (M6.6a)', () => {
   it('starts at High, both volumes full, not muted, the seed’s own time, the middle camera, 7 racers at Normal', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: 7, skill: 'normal' });
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: 7, skill: 'normal', name: '' });
     expect(readSettings(memory())).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('reads a record kept before M8 with no name, keeping everything else, so the name is asked for on first use (M8.7a)', () => {
+    const { name: _name, ...before } = changed;
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(before) }))).toEqual({ ...before, name: '' });
+  });
+
+  it('reads a kept name as the room shows it: cleaned and cut to 12 characters; anything but text as no name (M8.7a)', () => {
+    const read = (name: unknown) => readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, name }) })).name;
+    expect(read('Tane')).toBe('Tane');
+    expect(read('  Tane <3  ')).toBe('Tane 3');
+    expect(read('Alexandra-Jones')).toBe('Alexandra-Jo');
+    expect(read('Zoë')).toBe('Zoë');
+    for (const name of [7, null, true, ['Tane'], '   ']) expect(read(name), String(name)).toBe('');
+  });
+
+  it('keeps a typed name cleaned as the room shows it, never changing the record given (M8.7a)', () => {
+    expect(setName(DEFAULT_SETTINGS, '  Sam  ')).toEqual({ ...DEFAULT_SETTINGS, name: 'Sam' });
+    expect(setName(changed, 'a very long name indeed').name).toBe('a very long');
+    expect(setName(changed, '!!!').name).toBe('');
+    expect(changed.name).toBe('Tane');
+    expect(DEFAULT_SETTINGS.name).toBe('');
   });
 
   it('reads a record kept before the racers (M7.5a) as 7 racers at Normal, keeping everything else in it', () => {
@@ -80,7 +103,7 @@ describe('the settings record (M6.6a)', () => {
   });
 
   it('puts back the default of a field it cannot read and keeps the others', () => {
-    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles', racers: 12, skill: 'wild' };
+    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles', racers: 12, skill: 'wild', name: 12 };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(bad) }))).toEqual(DEFAULT_SETTINGS);
     const one = { ...changed, music: 'loud' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(one) }))).toEqual({ ...changed, music: 100 });
