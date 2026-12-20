@@ -1155,8 +1155,10 @@ export interface RenderConfig {
   /**
    * The computer racers as drawn (M7.5b): a racer's drift effects and the smoke and dust it leaves are drawn whole up to
    * `effectsFull` metres from the camera, fading to none at `effectsWithin`, beyond which none are worked out at all.
+   * Each kart's tyre smoke, yours too, is thinned in a pack (M7.7d, `packShare`): to `1 / sqrt(n)`, n the karts sliding
+   * within `pack.near` metres of it, eased over `pack.ease` seconds.
    */
-  racers: { effectsFull: number; effectsWithin: number };
+  racers: { effectsFull: number; effectsWithin: number; pack: { near: number; ease: number } };
 }
 
 /**
@@ -2992,7 +2994,10 @@ export const config: GameConfig = {
     tunnels: { light: 0.45, fade: 25, spread: 4.5 },
     // M7.5b, Claude's, on the restrained side: the smoke of a pack 20 to 100 m ahead streaked the road in the first
     // pictures; whole only for a kart beside you, faded to none at 100 m, where a kart's sparks are a few pixels.
-    racers: { effectsFull: 20, effectsWithin: 100 },
+    // M7.7d (Tane: the smoke too thick in a pack): a puff lasts a second, about 30 m of trail at turn one's speed, so
+    // the trails of karts sliding within 20 m of each other mostly lie over each other; Claude's, for Tane to judge on
+    // pictures.
+    racers: { effectsFull: 20, effectsWithin: 100, pack: { near: 20, ease: 0.5 } },
   },
   camera: {
     orbit: {

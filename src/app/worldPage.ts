@@ -16,7 +16,7 @@ import { sampleField } from '../gen/world/heightfield';
 import { formatClock, lightName, parseClock, shortCharacter, shortScenery } from '../debug/trackLab/format';
 import { daylightAt } from '../render/daylight';
 import { parseQuality, qualitySettings, type QualityLevel } from '../render/quality';
-import { effectShare, fadeSprites, ghostPose, kartPose, type KartPose } from '../render/carShape';
+import { easeShare, effectShare, fadeSprites, ghostPose, kartPose, packShare, slidingNear, thinSmoke, type KartPose } from '../render/carShape';
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
@@ -607,8 +607,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * The racers (M7.5b), drawn when the car is, in their colours with the drift's effects, faded with the distance from the
    * camera (`render.racers`: whole to 20 m, none from 100 m, where none are worked out).
    */
-  const drawRacers = (shownToo: boolean): void => {
-    const others = shownToo && field ? driving.others() : [];
+  const drawRacers = (others: readonly CarState[], smoke: readonly number[]): void => {
     const trails = driving.othersRecent();
     const moment = driving.moment();
     const { effectsFull, effectsWithin } = tuned.render.racers;
@@ -617,16 +616,32 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         const away = Math.hypot(state.position.x - shownEye.x, state.position.y - shownEye.y, state.position.z - shownEye.z);
         const share = shownParts.effects ? effectShare(away, effectsFull, effectsWithin) : 0;
         const pose = kartPose(state, tuned, share > 0 ? (trails[k] ?? []) : [], moment ?? state.step);
-        return fadeSprites(pose, share);
+        return fadeSprites(thinSmoke(pose, smoke[k + 1] ?? 1), share);
       }),
     );
+  };
+  /** Each kart's share of its tyre smoke in a pack as last drawn (M7.7d), kart 0 yours, with the step it was eased to. */
+  const packSmoke: { share: number; step: number }[] = [];
+  /** Each kart's share of its tyre smoke now (`packShare`), eased from the last, kart 0 yours. */
+  const packShares = (karts: readonly CarState[]): number[] => {
+    const { near, ease } = tuned.render.racers.pack;
+    const sliding = slidingNear(karts, near);
+    return karts.map((kart, k) => {
+      const target = packShare(sliding[k]!);
+      const last = packSmoke[k];
+      const share = last ? easeShare(last.share, target, (kart.step - last.step) / tuned.sim.stepsPerSecond, ease) : target;
+      packSmoke[k] = { share, step: kart.step };
+      return share;
+    });
   };
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    const pose = state ? kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step) : null;
+    const others = state && field ? driving.others() : [];
+    const smoke = state ? packShares([state, ...others]) : [];
+    const pose = state ? thinSmoke(kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step), smoke[0] ?? 1) : null;
     view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
-    drawRacers(state !== null);
+    drawRacers(others, smoke);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;

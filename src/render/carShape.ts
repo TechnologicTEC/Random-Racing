@@ -169,6 +169,39 @@ export function effectShare(distance: number, full: number, none: number): numbe
   return (none - distance) / (none - full);
 }
 
+/**
+ * How much of its tyre smoke a kart leaves where `sliding` karts slide near it, itself among them (M7.7d, Tane: the
+ * smoke too thick in a pack): `1 / sqrt(n)`, so a pack's smoke together is thicker than one kart's but not n times.
+ */
+export function packShare(sliding: number): number {
+  return 1 / Math.sqrt(Math.max(1, sliding));
+}
+
+/** For each kart, how many karts are sliding within `near` metres of it, itself included when it slides. */
+export function slidingNear(karts: readonly { position: Vec3; drift: { phase: string } }[], near: number): number[] {
+  return karts.map((kart) =>
+    karts.filter(
+      (other) => other.drift.phase === 'slide' && Math.hypot(other.position.x - kart.position.x, other.position.y - kart.position.y, other.position.z - kart.position.z) <= near,
+    ).length,
+  );
+}
+
+/**
+ * A share moved towards `target` over `seconds`, so that from all to none takes `ease` seconds and a kart's smoke does
+ * not jump as karts come and go; going back in time (a restart), straight to the target.
+ */
+export function easeShare(current: number, target: number, seconds: number, ease: number): number {
+  if (seconds < 0 || ease <= 0) return target;
+  const most = seconds / ease;
+  return current < target ? Math.min(target, current + most) : Math.max(target, current - most);
+}
+
+/** A pose with its smoke `share` as opaque, everything else as it is; the pose itself when the share is 1. */
+export function thinSmoke(pose: KartPose, share: number): KartPose {
+  if (share >= 1) return pose;
+  return { ...pose, sprites: pose.sprites.map((sprite) => (sprite.kind === 'smoke' ? { ...sprite, alpha: sprite.alpha * share } : sprite)) };
+}
+
 /** A pose with every sprite `share` as opaque (none at 0); the pose itself when the share is 1. */
 export function fadeSprites(pose: KartPose, share: number): KartPose {
   if (share >= 1) return pose;

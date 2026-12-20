@@ -7,7 +7,7 @@ import { rotate } from '../sim/quat';
 import { createSimOn, type CarState } from '../sim/sim';
 import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
-import { effectShare, fadeSprites, ghostPose, kartBody, kartPose, kartWheel } from './carShape';
+import { easeShare, effectShare, fadeSprites, ghostPose, kartBody, kartPose, kartWheel, packShare, slidingNear, thinSmoke } from './carShape';
 import { GHOST, KART, RACER_COLOURS, ROAD, TERRAIN, WATER, type Rgb } from './palette';
 import { dustSprites, smokeSprites } from './trailEffects';
 
@@ -140,6 +140,40 @@ describe('a racer’s effects by its distance from the camera (M7.5b)', () => {
     expect(half.sprites.map((s) => s.alpha)).toEqual([0.4, 0.2]);
     expect({ ...half, sprites: [] }).toEqual({ ...pose, sprites: [] });
     expect(fadeSprites(pose, 0).sprites).toEqual([]);
+  });
+});
+
+describe('smoke thinner in a pack (M7.7d)', () => {
+  it('leaves each kart 1 / sqrt(n) of its smoke, n the karts sliding near it, itself counted', () => {
+    expect(packShare(0)).toBe(1);
+    expect(packShare(1)).toBe(1);
+    expect(packShare(4)).toBeCloseTo(0.5, 12);
+    expect(packShare(8)).toBeCloseTo(1 / Math.sqrt(8), 12);
+  });
+
+  it('counts for each kart the karts sliding within the distance of it, itself when it slides', () => {
+    const at = (x: number, phase: 'none' | 'slide') => ({ position: { x, y: 0, z: 0 }, drift: { phase } });
+    // Three sliding within 20 m of each other; one sliding 50 m off; one beside them not sliding.
+    const karts = [at(0, 'slide'), at(10, 'slide'), at(19, 'slide'), at(69, 'slide'), at(5, 'none')];
+    expect(slidingNear(karts, 20)).toEqual([3, 3, 3, 1, 3]);
+  });
+
+  it('eases the share towards its target, from all to none over the ease time', () => {
+    expect(easeShare(1, 0.5, 0.1, 0.5)).toBeCloseTo(0.8, 12);
+    expect(easeShare(1, 0.5, 1, 0.5)).toBe(0.5);
+    expect(easeShare(0.5, 1, 0.25, 0.5)).toBe(1);
+    expect(easeShare(0.6, 0.6, 0.1, 0.5)).toBe(0.6);
+    // Back in time (a restart): straight to the target.
+    expect(easeShare(1, 0.5, -1, 0.5)).toBe(0.5);
+  });
+
+  it('thins only the smoke of a pose by the share', () => {
+    const sprite = { kind: 'smoke' as const, at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 1, length: 1, colour: [1, 1, 1] as Rgb, alpha: 0.8 };
+    const pose = { ...kartPose(resting, config), sprites: [sprite, { ...sprite, kind: 'star' as const, alpha: 0.4 }] };
+    expect(thinSmoke(pose, 1)).toBe(pose);
+    const thin = thinSmoke(pose, 0.5);
+    expect(thin.sprites.map((s) => s.alpha)).toEqual([0.4, 0.4]);
+    expect({ ...thin, sprites: [] }).toEqual({ ...pose, sprites: [] });
   });
 });
 
