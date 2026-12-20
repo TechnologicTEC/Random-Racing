@@ -2236,6 +2236,50 @@ export interface GameConfig {
   camera: CameraConfig;
   sound: SoundConfig;
   settings: SettingsConfig;
+  online: OnlineConfig;
+}
+
+/**
+ * Online races with friends (M8, `src/net`, `server/`). Outside `car` and `sim`, so not in the handling fingerprint;
+ * the game server reads the same values. Times in seconds unless said.
+ */
+export interface OnlineConfig {
+  /** A kart's state is sent every this many simulation steps: 20 times a second at 60 steps. */
+  sendEvery: number;
+  /** Other karts are drawn this long behind their newest state, smoothed between the states either side. */
+  drawBehind: number;
+  /** For bumping into, another kart is moved on from its newest state by its velocity, for at most this long. */
+  aheadMax: number;
+  /** A kart silent for this long fades out, and its player shows as gone. */
+  fadeAfter: number;
+  /** A player gone for less than this keeps their slot and comes back where their kart is; after it they have left. */
+  rejoinWithin: number;
+  /** The host silent this long while racing hands the racers to the next player. */
+  takeOverAfter: number;
+  /** After Start, the race waits this long at most for everyone to load the island; anyone still loading watches. */
+  loadWait: number;
+  /** "Go" is set this long after everyone has loaded, on top of the countdown, so the message reaches everyone first. */
+  startLead: number;
+  /** The race ends this long after the first player finishes (Tane, M8), or sooner once every player has. */
+  endAfter: number;
+  /** The results show this long after the race ends; then everyone is back in the room's lobby. */
+  resultsFor: number;
+  /** A room nobody is in closes after this long. */
+  idleClose: number;
+  /** Players in a room at most: a race's karts. */
+  maxPlayers: number;
+  /** A name's characters at most. */
+  nameMax: number;
+  /** Name tags show over karts nearer than this, in metres. */
+  tagRange: number;
+  /** A connection sending more messages than this in a second is closed. */
+  maxRate: number;
+  /** A connection sending a message bigger than this, in bytes, is closed. */
+  maxBytes: number;
+  /** The game asks the server's time this often, for the shared clock. */
+  pingEvery: number;
+  /** After a dropped connection, the game tries again after each of these waits in turn, then gives up. */
+  reconnect: readonly number[];
 }
 
 /** The player's settings (M6.6, `app/settings.ts`): drawing and sound only, never the simulation or the generator. */
@@ -3070,5 +3114,26 @@ export const config: GameConfig = {
     volumeStep: 10,
     periods: { dawn: 7, morning: 9, midday: 13, sunset: 19.25 },
     camera: { near: 0.8, middle: 1, far: 1.3 },
+  },
+  // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
+  online: {
+    sendEvery: 3,
+    drawBehind: 0.1,
+    aheadMax: 0.25,
+    fadeAfter: 5,
+    rejoinWithin: 30,
+    takeOverAfter: 2,
+    loadWait: 15,
+    startLead: 1,
+    endAfter: 60,
+    resultsFor: 10,
+    idleClose: 600,
+    maxPlayers: 8,
+    nameMax: 12,
+    tagRange: 80,
+    maxRate: 40,
+    maxBytes: 1024,
+    pingEvery: 2,
+    reconnect: [0.5, 1, 2, 4],
   },
 };

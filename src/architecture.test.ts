@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findViolations, importsRapier, importsThree } from './testing/architectureRules';
 
 // Every non-test source file in the pure layers, loaded as text by Vite.
-const allPureFiles = import.meta.glob<string>(['./core/**/*.ts', './gen/**/*.ts', './sim/**/*.ts'], {
+const allPureFiles = import.meta.glob<string>(['./core/**/*.ts', './gen/**/*.ts', './sim/**/*.ts', './net/**/*.ts'], {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -11,10 +11,11 @@ const pureSources = Object.fromEntries(
   Object.entries(allPureFiles).filter(([path]) => !path.endsWith('.test.ts')),
 );
 
-describe('architecture rules for src/core, src/gen and src/sim', () => {
+describe('architecture rules for src/core, src/gen, src/sim and src/net', () => {
   it('finds the pure source files', () => {
     expect(Object.keys(pureSources).length).toBeGreaterThan(0);
     expect(Object.keys(pureSources).some((path) => path.startsWith('./sim/'))).toBe(true);
+    expect(Object.keys(pureSources).some((path) => path.startsWith('./net/'))).toBe(true);
   });
 
   it.each(Object.entries(pureSources))('%s follows the rules', (path, source) => {
@@ -110,6 +111,38 @@ export const x = dsin(1);`;
   it('never lets the simulation import Three.js, the physics folder included', () => {
     expect(findViolations('./sim/sim.ts', `import { Vector3 } from 'three';`)).toHaveLength(1);
     expect(findViolations('./sim/physics/colliders.ts', `import { Vector3 } from 'three';`)).toHaveLength(1);
+  });
+});
+
+describe('findViolations in src/net (M8)', () => {
+  it('lets the network code use core, generation, the simulation and itself, and the config\'s types', () => {
+    const source = `import { dsqrt } from '../core/dmath';
+import type { WorldResult } from '../gen/types';
+import { placesOf } from '../sim/places';
+import type { KartRecord } from './types';
+import type { OnlineConfig } from '../config';
+export const x = 1;`;
+    expect(findViolations('./net/room.ts', source)).toEqual([]);
+  });
+
+  it('stops it importing the page, the drawing, the input devices, the server or config values', () => {
+    expect(findViolations('./net/session.ts', `import { mount } from '../app/drive';`)).toHaveLength(1);
+    expect(findViolations('./net/session.ts', `import { draw } from '../render/carView';`)).toHaveLength(1);
+    expect(findViolations('./net/session.ts', `import { keys } from '../input/keyboard';`)).toHaveLength(1);
+    expect(findViolations('./net/room.ts', `import { RoomObject } from '../../server/roomObject';`)).toHaveLength(1);
+    expect(findViolations('./net/room.ts', `import { config } from '../config';`)).toHaveLength(1);
+  });
+
+  it('catches chance, the clock and inexact maths: the time and randomness are passed in', () => {
+    expect(findViolations('./net/room.ts', 'const r = Math.random();')).toHaveLength(1);
+    expect(findViolations('./net/clock.ts', 'const t = Date.now();')).toHaveLength(1);
+    expect(findViolations('./net/clock.ts', 'const t = performance.now();')).toHaveLength(1);
+    expect(findViolations('./net/smooth.ts', 'const v = Math.sin(1);')).toHaveLength(1);
+  });
+
+  it('never lets it import Three.js or the physics engine', () => {
+    expect(findViolations('./net/session.ts', `import { Vector3 } from 'three';`)).toHaveLength(1);
+    expect(findViolations('./net/session.ts', `import R from '@dimforge/rapier3d-deterministic-compat';`)).toHaveLength(1);
   });
 });
 

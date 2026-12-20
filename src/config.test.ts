@@ -192,3 +192,38 @@ describe('the lap gates and the sectors (M5.4d)', () => {
     expect(config.sim.race.sectors).toBe(config.road.lapGates.count + 1);
   });
 });
+
+describe('online (M8)', () => {
+  it('keeps the online settings in their own block, outside the handling (car and sim)', () => {
+    expect(config.online).toBeDefined();
+    expect(Object.keys(config.car)).not.toContain('online');
+    expect(Object.keys(config.sim)).not.toContain('online');
+  });
+
+  it('starts from the plan\'s values', () => {
+    expect(config.online).toEqual({
+      sendEvery: 3,
+      drawBehind: 0.1,
+      aheadMax: 0.25,
+      fadeAfter: 5,
+      rejoinWithin: 30,
+      takeOverAfter: 2,
+      loadWait: 15,
+      startLead: 1,
+      endAfter: 60,
+      resultsFor: 10,
+      idleClose: 600,
+      maxPlayers: 8,
+      nameMax: 12,
+      tagRange: 80,
+      maxRate: 40,
+      maxBytes: 1024,
+      pingEvery: 2,
+      reconnect: [0.5, 1, 2, 4],
+    });
+  });
+
+  it('sends a kart about 20 times a second', () => {
+    expect(config.sim.stepsPerSecond / config.online.sendEvery).toBe(20);
+  });
+});

@@ -203,7 +203,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
 
 - **Wave 0** (lead):
   - [x] **M8.0** Plan approved; this build order, the milestone's file, STATE.md; issue #16; names checked against M7; wrangler 4.176.0; the `wrangler dev` spike (2026-12-21)
-  - [ ] **M8.1** The messages and the shared shapes, pure
+  - [x] **M8.1** The messages and the shared shapes, pure (2026-12-21; a kart is 57 bytes, 8 in one message 458)
 - **Wave 1** (four sub-agents at once):
   - [ ] **M8.2** The room's rules, pure
   - [ ] **M8.4a** Karts from the network in the field; the single player game unchanged
