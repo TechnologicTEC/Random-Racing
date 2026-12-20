@@ -194,7 +194,7 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
   - [x] **M7.7a** The Single player card's three modes; Race opens its own Race card (2026-12-19)
   - [x] **M7.7b** Racers go round your kart instead of queueing behind it (Tane signed it off on a race by hand, 2026-12-20; the bar from the first measurement, written in STATE.md before tuning; first step, the passing line out to 5 m, committed 2026-12-20; measured again after M7.7c on 2026-12-20, the bar still not met; Tane raced Hard by hand; second step 2026-12-20: racers never give way to your kart, and every racer now passes; Tane to judge it by hand)
   - [x] **M7.7c** Racers choose per corner whether to slide; Hard faster than the bot's ghost (2026-12-20: no drift corner is quicker on grip, so no per-corner choice; Tane chose racers that come out of a slide without running wide; Hard 4.6 s ahead of the ghost by the median of seeds 1 to 20)
-  - [ ] **M7.7d** Smoke thinner in a pack (built 2026-12-20; Tane to judge on pictures)
+  - [x] **M7.7d** Smoke thinner in a pack (2026-12-20; Tane signed off the pictures)
   - [ ] **M7.7e** README; version 1.1.0; pull request; **sign-off**; merge; the live site checked; release
 
 **Milestones 8 to 14** (plan each in plan mode first, on its own branch):
