@@ -9,8 +9,8 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Version 1 released (2026-12-02):** `v1.0.0`, live at https://technologictec.github.io/Random-Racing/ ([the release](https://github.com/TechnologicTEC/Random-Racing/releases/tag/v1.0.0)). Milestones 1 to 6 merged and signed off (PR #7, #9, #10, #11, #12, #13). How version 1 got there, part by part: `docs/archive/STATE-milestone-4-6.md`
 - **Version 2 planned with Tane (2026-12-18):** racing other people. Computer racers, online with friends, power-ups, kart choice and paint, a cup, night on every island, new places (city, desert, snow, weather), replays, in that order, Milestones 7 to 14 (`docs/GAME_BRIEF.md`, "Version 2"; issues #15 to #22). Each goes live when merged
 - **Branch:** `milestone-7-racers` (issue #15). `main` is protected by a GitHub ruleset (no force pushes, no deletion, pull request required); one branch and pull request per milestone, merged after Tane signs off
-- **Last finished part:** M7.7c, racers come out of a slide without running wide and Hard faster than the ghost (2026-12-20). M7.7b's first step (the passing line, out to 5 m) committed 2026-12-20 within M7.4a's wall bar
-- **Next:** M7.7c done 2026-12-20 (racers come out of a slide without running wide; Hard 4.6 s ahead of the ghost by the median); M7.7b's bar measured again after it and still not met (below); Tane accepted the one Hard kart over the wall bar on seed 4, and raced Hard by hand (2026-12-20): racers slowed to creep round Tane's kart before a pair of tight corners on seed 7; now racers never give way to the player's kart (M7.7b's second step, below); Tane to race it again and judge M7.7b; then M7.7d
+- **Last finished part:** M7.7b, racers go round your kart and never give way to it (Tane signed it off, 2026-12-20). Before it, M7.7c, racers come out of a slide without running wide and Hard faster than the ghost (2026-12-20). M7.7b's first step (the passing line, out to 5 m) committed 2026-12-20 within M7.4a's wall bar
+- **Next:** M7.7c done 2026-12-20 (racers come out of a slide without running wide; Hard 4.6 s ahead of the ghost by the median); M7.7b's bar measured again after it and still not met (below); Tane accepted the one Hard kart over the wall bar on seed 4, and raced Hard by hand (2026-12-20): racers slowed to creep round Tane's kart before a pair of tight corners on seed 7; now racers never give way to the player's kart (M7.7b's second step, below); Tane signed M7.7b off, 2026-12-20; next M7.7d (smoke thinner in a pack)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest; Opus 5.5 builds from there
 
 ## Milestone 7: computer racers (2026-12-18)
@@ -33,7 +33,7 @@ Planned in plan mode and approved by Tane on 2026-12-18 (plan file: `C:\Users\ta
 | M7.6 | Speed: a race of 8 in `npm run perf` | **Done** (below) |
 | | **Check-in with Tane** | **Done** 2026-12-19, before M7.6 (answers below) |
 | M7.7a | The Single player card's three modes; the Race card | **Done** (below) |
-| M7.7b | Racers go round you instead of queueing | In progress: first step committed (the passing line); second step committed (racers never give way to your kart); every racer now passes; Tane to judge by hand (below) |
+| M7.7b | Racers go round you instead of queueing | **Done** 2026-12-20 (the passing line; racers never give way to your kart; Tane: "looks good", the two Hard karts 1 over the wall bar accepted; below) |
 | M7.7c | Racers choose per corner whether to slide; Hard faster than the ghost | **Done** (Tane's option 3: racers come out of a slide without running wide; no per-corner choice, below) |
 | M7.7d | Smoke thinner in a pack | |
 | M7.7e | README; version 1.1.0; pull request; sign-off; merge; release | |
@@ -165,7 +165,7 @@ M7.7b's yardstick again (40 races):
 | No racer more than 30 s from catching you to passing you | over 30 s in 19 races, up to 91.6 s | over 30 s in 6 races, up to 45.5 s |
 | No single wait behind you outside the tight drift corners over 3 s | over 3 s in 23 races, up to 6.4 s | over 3 s in 12 races, up to 6.9 s |
 
-Of 67 catches, 65 ended in a pass and 1 with the racer dropping back. What is left is not queueing: a racer no longer brakes for your kart anywhere, so a long catch or wait is a racer barely quicker than your kart there (the yardstick's kart runs at 87% of Hard's pace but slides the corners as fast as they do). Tane to judge on a race by hand.
+Of 67 catches, 65 ended in a pass and 1 with the racer dropping back. What is left is not queueing: a racer no longer brakes for your kart anywhere, so a long catch or wait is a racer barely quicker than your kart there (the yardstick's kart runs at 87% of Hard's pace but slides the corners as fast as they do). **Tane, after a race by hand (2026-12-20): "looks good". M7.7b done; the two Hard karts 1 over the wall bar (seeds 2 and 11) accepted with it.**
 
 ## The plan and the visual bar have their own files
 
@@ -214,6 +214,7 @@ The 170 decisions of Milestones 1 and 2 (2026-11-11 to 2026-11-15) are in `docs/
 | Date | Decision | Why |
 | --- | --- | --- |
 | 2026-12-20 | **Racers never give way to the player's kart while the player races** (Tane): no following, waiting or creeping round it; they go round it if a lane or line is free and bump it if not; single file among themselves as before; a finished player's kart is gone round as before | Tane, stopped before a corner on seed 7: the racers slowed to creep round; "they shouldn't worry about me", and may bump the player out of the way. A finished kart coasts to a stop past the line while the race runs on; ramming it there would only look broken |
+| 2026-12-20 | **M7.7b signed off by Tane on a race by hand**, with Hard's one kart 1 over the wall bar on seeds 2 and 11 | Every racer now passes the yardstick's kart; what is left of the bar's numbers is pace, not queueing |
 | 2026-12-20 | **The one Hard kart on seed 4 over M7.4a's wall bar accepted** (5 touches, the bar 4; Tane) | Near margin 1.0 each seed's touches are down to chance, and margin 1.0 had the fewest; the coded bar stays at Normal |
 | 2026-12-20 | **M7.7b waits for Tane's own race against Hard racers** (Tane) before anything more is built for it | The yardstick's "you" is itself a racer, so it cannot show what Tane saw: racers hanging behind before a corner that was not tight |
 | 2026-12-19 | **Check-in after M7.5b (Tane):** the Single player card must make Race, Time trial and Free drive read as three modes, not one mode and two settings; Hard is not good enough (beaten by 15 s with several wall touches), and racers should choose corner by corner whether to drift or hold full speed on grip; less drift smoke in turn one; everything else good | Tane's answers at the check-in, for M7.7. A drift loses speed in a corner that can be taken flat out; the pack's smoke hid the road only while the karts were together |
