@@ -239,6 +239,38 @@ describe('a racer (M7.4a)', () => {
     field.free();
   });
 
+  it("never slows for your kart (kart 0) while you race: it drives its own line round it, bumping it if need be (M7.7b)", () => {
+    // Tane, racing Hard on seed 7: stopped just before a corner, the racers slowed and crept round the player's kart. They should
+    // take the corner as they would, and may bump the player's kart out of the way. Another kart standing in its way it
+    // still comes up to slowly and creeps round, as on the grid. Three karts stand still abreast, one in each lane (as the
+    // lanes come together for a tight corner, every way past is taken), 30 m ahead of a racer driving flat out in the
+    // middle lane: its speed 6 m short of the middle kart.
+    const levelAt = (player: boolean): number => {
+      // The middle kart is kart 0, the player's, or kart 1 with the racer as kart 0.
+      const [standing, mover] = player ? [0, 1] : [1, 0];
+      const starts: Pose[] = [];
+      starts[standing] = poseAt(-10, 0);
+      starts[mover] = poseAt(20, 0);
+      starts.push(poseAt(-10, -4), poseAt(-10, 4));
+      const racers: Racer[] = starts.map(() => () => ({}));
+      racers[mover] = createRacer(world, config, { lane: 0, skill: 'normal', pace: 1 });
+      const field = createField(rapier, world, config, { starts });
+      let speed = -1;
+      race(field, racers, 15, (states) => {
+        if (aheadOf(states[mover]!, states[standing]!) < 6) {
+          speed = states[mover]!.speed;
+          return true;
+        }
+      });
+      field.free();
+      return speed;
+    };
+    const [past, other] = [levelAt(true), levelAt(false)];
+    expect(other, 'came up to the standing kart').toBeGreaterThan(0);
+    expect(other, `round another kart standing still: ${other.toFixed(1)} m/s`).toBeLessThan(10);
+    expect(past, `round your kart standing still: ${past.toFixed(1)} m/s`).toBeGreaterThan(20);
+  });
+
   it('follows a kart it cannot get past, braking rather than hitting it', () => {
     // Three slow karts abreast fill the only three lanes; a fast one comes up behind the middle one.
     const narrow = { ...config, racers: { ...config.racers, lanes: [-4, 0, 4] } };

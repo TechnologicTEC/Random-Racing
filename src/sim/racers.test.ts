@@ -50,12 +50,13 @@ describe('createRacing (M7.4a)', () => {
   });
 
   it('drives the player kart with the inputs given, the racers on their own, all from "go"', () => {
-    const racing = createRacing(rapier, world, config, { racers: 3, skill: 'normal', yourSlot: 0 });
+    // The player's kart at the back of the grid: since M7.7b the racers no longer give way to it, and one from the row
+    // behind would bump it along.
+    const racing = createRacing(rapier, world, config, { racers: 3, skill: 'normal', yourSlot: 3 });
     for (let step = 0; step < 8 * config.sim.stepsPerSecond; step++) racing.step(NEUTRAL_INPUT);
     const states = racing.field.states();
-    // Nothing pressed: the player's kart has not been driven. The racer from the row behind steers out round it from 6 m
-    // back and brushes its corner at walking pace (a gentle bump), but it is not pushed along.
-    const start = gridPoses(world, config, 4)[0]!.position;
+    // Nothing pressed: the player's kart has not been driven.
+    const start = gridPoses(world, config, 4)[3]!.position;
     const moved = Math.hypot(states[0]!.position.x - start.x, states[0]!.position.z - start.z);
     expect(moved, `moved ${moved.toFixed(2)} m`).toBeLessThan(1);
     expect(Math.abs(states[0]!.speed)).toBeLessThan(0.5);

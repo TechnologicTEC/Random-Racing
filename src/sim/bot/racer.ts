@@ -8,7 +8,8 @@
  * in its lane sends it to the nearest free lane to pass, or with none free to a free line beside that kart (M7.7b: a
  * player drives anywhere, not in a lane); with none of those it follows, braking rather than hitting it; once its own
  * lane is clear again it goes back to it. Through the tight drift corners the lanes come together on the centre
- * line (`laneShares`) and the racers go through in single file, the one behind giving way. Coming out of a slide still
+ * line (`laneShares`) and the racers go through in single file, the one behind giving way. The player's kart it never
+ * gives way to while the player races (M7.7b): it goes round it where it can and bumps it where it cannot. Coming out of a slide still
  * heading out from the road, it keeps the slide past where the bot lets go, until its path is back along the road
  * (M7.7c, `outOfSlide`).
  *
@@ -120,6 +121,8 @@ interface Seen {
   speed: number;
   /** The centre line's sample nearest it. */
   near: number;
+  /** The player's kart (kart 0) still racing: never followed, waited for or crept round (M7.7b). */
+  player: boolean;
 }
 
 /** A racer for a world (see the file's comment). */
@@ -192,7 +195,7 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
       let ahead = (other.progress.along - progress.along) % lapLength;
       if (ahead > lapLength / 2) ahead -= lapLength;
       else if (ahead <= -lapLength / 2) ahead += lapLength;
-      seen.push({ ahead, off: other.progress.off, speed: other.speed, near: other.progress.near });
+      seen.push({ ahead, off: other.progress.off, speed: other.speed, near: other.progress.near, player: k === 0 && other.race?.phase !== 'finished' });
     }
     /** How far ahead it looks at a kart: further the faster it closes on it. */
     const reach = (other: Seen): number => pass.ahead + Math.max(0, speed - other.speed) * pass.time;
@@ -236,11 +239,14 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
     // full lock until it is clear, rather than waiting behind it. Where the lanes come together for a corner in single file,
     // any kart moving ahead of it there is in its path, whatever lane it was in: the one behind gives way. A kart standing
     // still in its path (on the grid, or finished and coasted to a stop past the line, where the lanes may be squeezed
-    // together) it comes up to no slower than creeping and creeps round within the gap, the same way.
+    // together) it comes up to no slower than creeping and creeps round within the gap, the same way. The player's kart,
+    // still racing, it does none of this for (M7.7b, Tane): it drives on as it would, going round it in a free lane or
+    // line if it can and bumping it out of the way if not.
     let follow = Infinity;
     let creepFrom: number | null = null;
     const braking = 2 * BRAKE_SHARE * cfg.car.brake.strength;
     for (const other of seen) {
+      if (other.player) continue;
       const moving = other.speed > pass.creep;
       const merging = moving && share[other.near]! < 1 && other.ahead > 0 && other.ahead <= reach(other);
       if (!merging && !before(other, progress.off)) continue;
