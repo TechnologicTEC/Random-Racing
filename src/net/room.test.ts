@@ -364,6 +364,69 @@ describe('the start', () => {
   });
 });
 
+describe('a friend joining a race full of racers', () => {
+  it("watches in a racer's slot, the racer running on there, and is a player in the next race", () => {
+    const h = racingOf(3, 5);
+    expect(h.view().race?.racers).toEqual([4, 5, 6, 7, 8]);
+    const sent = h.wait(2).join('d', 'Dee');
+    const [welcome] = ofType(sent, 'd', 'welcome');
+    expect(welcome?.slot).toBe(4);
+    expect(h.view().players.find((p) => p.slot === 4)).toEqual({ slot: 4, name: 'Dee', host: false, status: 'watching' });
+    expect(h.view().settings.racers).toBe(4);
+    // The racer in slot 4 still comes from the host and is passed on, the new watcher too; the watcher's own are not.
+    const racers = [4, 5, 6, 7, 8].map((s) => kart(s, { laps: 1, next: 2, along: 100 * s }));
+    expect(relays(h.karts('a', [kart(1), ...racers]))).toEqual([{ kind: 'relay', to: ['b', 'c', 'd'], records: [kart(1), ...racers] }]);
+    expect(relays(h.karts('d', [kart(4)]))).toEqual([]);
+    h.karts('a', [kart(1, { phase: 'finished', total: 3000 }), ...racers]);
+    h.karts('b', [kart(2, { phase: 'finished', total: 3100 })]);
+    const end = h.karts('c', [kart(3, { phase: 'finished', total: 3200 })]);
+    const order = ofType(end, 'd', 'results')[0]!.order;
+    expect(order.map((l) => l.slot)).toEqual([1, 2, 3, 8, 7, 6, 5, 4]);
+    expect(order.every((l) => !l.left)).toBe(true);
+    h.toAlarm();
+    expect(h.room.phase).toBe('lobby');
+    expect(h.view().players.map((p) => p.slot)).toEqual([1, 2, 3, 4]);
+    expect(h.view().settings.racers).toBe(4);
+    for (const n of ['a', 'b', 'c', 'd']) h.loaded(n);
+    const go = ofType(h.say('a', { type: 'start' }), 'd', 'go')[0]!;
+    expect(go.race.players).toEqual([1, 2, 3, 4]);
+    expect(go.race.racers).toEqual([5, 6, 7, 8]);
+  });
+
+  it('takes an empty slot before a racer’s', () => {
+    const h = racingOf(2, 3);
+    expect(ofType(h.join('d'), 'd', 'welcome')[0]?.slot).toBe(6);
+    expect(ofType(h.join('e'), 'e', 'welcome')[0]?.slot).toBe(7);
+    expect(ofType(h.join('f'), 'f', 'welcome')[0]?.slot).toBe(8);
+    expect(ofType(h.join('g'), 'g', 'welcome')[0]?.slot).toBe(3);
+  });
+
+  it('refuses a 9th player mid-race once 8 players are in', () => {
+    const h = racingOf(3, 5);
+    for (const n of ['d', 'e', 'f', 'g', 'h']) h.join(n);
+    expect(h.view().players.map((p) => p.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const sent = h.join('i');
+    expect(ofType(sent, 'i', 'refused')).toEqual([{ type: 'refused', why: 'full' }]);
+  });
+
+  it("lets a joiner take the slot of a player who left mid-race, the results still showing who left", () => {
+    const h = racingOf(8, 0);
+    h.wait(1).karts('c', [kart(3, { laps: 1, along: 400 })]);
+    h.say('c', { type: 'leave' });
+    const sent = h.join('late');
+    expect(ofType(sent, 'late', 'welcome')[0]?.slot).toBe(3);
+    expect(h.status(3)).toBe('watching');
+    let end: Outgoing[] = [];
+    for (const [k, n] of ['a', 'b', 'd', 'e', 'f', 'g', 'h'].entries()) {
+      const slot = n.charCodeAt(0) - 96;
+      end = h.karts(n, [kart(slot, { phase: 'finished', total: 3000 + k })]);
+    }
+    const order = ofType(end, 'late', 'results')[0]!.order;
+    expect(order).toHaveLength(8);
+    expect(order[7]).toEqual({ slot: 3, total: null, left: true });
+  });
+});
+
 describe('kart records', () => {
   it("relays a player's own records to every other connection, watchers too, and keeps them", () => {
     const h = racingOf(2, 0);

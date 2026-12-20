@@ -60,6 +60,8 @@ export interface RoomMember {
   /** When anything was last heard from it, in shared-clock ms. */
   heardAt: number;
   goneAt: number | null;
+  /** A player in the race under way or just shown (set at "go", cleared back in the lobby); a watcher otherwise. */
+  racing: boolean;
   /** The island it last said it had built, and that island's lap length (metres). Reset by each new connection. */
   loaded: { seed: number; version: number; lapLength: number } | null;
   /** The rate limit's window: when it began, and the messages counted in it. */
@@ -91,6 +93,8 @@ export interface RoomState {
   records: KartRecord[];
   /** The karts finished, with their race times in steps. */
   finishes: { slot: number; total: number }[];
+  /** The race's players who left it, by slot: kept apart from the members, as a late joiner may take such a slot. */
+  raceLeft: number[];
   /** When the race ends whatever happens: `online.endAfter` after the first player finished. */
   endsAt: number | null;
   /** While showing the results: when the room goes back to its lobby. */
@@ -115,6 +119,7 @@ export function createRoom(code: string, now: number): RoomState {
     lapLength: 1,
     records: [],
     finishes: [],
+    raceLeft: [],
     endsAt: null,
     resultsUntil: null,
     emptySince: now,
@@ -141,7 +146,7 @@ export function nextAlarm(room: RoomState, now: number, cfg: RoomRules): number 
   if (room.phase === 'loading' && room.loadUntil !== null) times.push(room.loadUntil);
   if (room.phase === 'racing' && room.race) {
     for (const m of room.members) {
-      if (!room.race.players.includes(m.slot) || m.presence !== 'here' || m.conn === null) continue;
+      if (!m.racing || m.presence !== 'here' || m.conn === null) continue;
       times.push(m.heardAt + ms(o.fadeAfter));
       if (m.slot === room.host) times.push(m.heardAt + ms(o.takeOverAfter));
     }
@@ -230,9 +235,8 @@ function tick(step: Step): void {
   const o = step.cfg.online;
   if (r.phase === 'loading' && r.loadUntil !== null && now >= r.loadUntil) go(step);
   if (r.phase === 'racing' && r.race) {
-    const race = r.race;
     for (const m of r.members) {
-      if (race.players.includes(m.slot) && m.presence === 'here' && m.conn !== null && now - m.heardAt >= ms(o.fadeAfter)) {
+      if (m.racing && m.presence === 'here' && m.conn !== null && now - m.heardAt >= ms(o.fadeAfter)) {
         m.presence = 'gone';
         m.goneAt = m.heardAt + ms(o.fadeAfter);
       }
@@ -244,10 +248,7 @@ function tick(step: Step): void {
     }
   }
   for (const m of r.members) {
-    if (m.presence === 'gone' && m.goneAt !== null && now - m.goneAt >= ms(o.rejoinWithin)) {
-      m.presence = 'left';
-      m.conn = null;
-    }
+    if (m.presence === 'gone' && m.goneAt !== null && now - m.goneAt >= ms(o.rejoinWithin)) leaves(r, m);
   }
   if (r.phase === 'racing' && r.endsAt !== null && now >= r.endsAt) endRace(step);
   settle(step);
@@ -260,9 +261,9 @@ function settle(step: Step): void {
   const r = step.room;
   if (r.phase === 'racing' && r.race) {
     const finished = r.finishes.map((f) => f.slot);
-    if (r.race.players.every((slot) => finished.includes(slot) || member(r, slot)?.presence === 'left')) endRace(step);
+    if (r.race.players.every((slot) => finished.includes(slot) || r.raceLeft.includes(slot))) endRace(step);
   }
-  const gone = r.members.filter((m) => m.presence === 'left' && !inRace(r, m.slot)).map((m) => m.slot);
+  const gone = r.members.filter((m) => m.presence === 'left' && !inRace(r, m)).map((m) => m.slot);
   if (gone.length) {
     r.members = r.members.filter((m) => !gone.includes(m.slot));
     r.entrants = r.entrants.filter((slot) => !gone.includes(slot));
@@ -297,8 +298,14 @@ function join(step: Step, conn: ConnId, hello: Extract<ClientMessage, { type: 'h
     return;
   }
 
-  const slot = freeSlots(r, o.maxPlayers)[0];
+  // Full at 8 players not left. Racers only fill places for this race: a late joiner may take a racer's slot (the racer
+  // runs on in it until the race ends), and failing that the slot of a player who left the race.
+  if (r.members.filter((x) => x.presence !== 'left').length >= o.maxPlayers) return refuse(step, conn, 'full');
+  const racerSlots = (r.phase === 'racing' || r.phase === 'results') && r.race ? r.race.racers : [];
+  const free = freeSlots(r, o.maxPlayers);
+  const slot = free.find((s) => !racerSlots.includes(s)) ?? free[0] ?? r.members.find((x) => x.presence === 'left')?.slot;
   if (slot === undefined) return refuse(step, conn, 'full');
+  r.members = r.members.filter((x) => x.slot !== slot);
   const m: RoomMember = {
     slot,
     name: nameFor(r, hello.name, slot, o.nameMax),
@@ -308,6 +315,7 @@ function join(step: Step, conn: ConnId, hello: Extract<ClientMessage, { type: 'h
     presence: 'here',
     heardAt: step.now,
     goneAt: null,
+    racing: false,
     loaded: null,
     rateFrom: step.now,
     rateCount: 1,
@@ -347,9 +355,8 @@ function message(step: Step, m: RoomMember, msg: ClientMessage): void {
       step.send.push({ kind: 'send', to: [m.conn!], message: { type: 'pong', t: msg.t, server: step.now } });
       return;
     case 'leave':
-      m.presence = 'left';
-      m.conn = null;
       m.goneAt = step.now;
+      leaves(r, m);
       return;
     case 'hello':
       return;
@@ -361,7 +368,7 @@ function karts(step: Step, m: RoomMember, records: readonly KartRecord[]): void 
   const r = step.room;
   const race = r.race;
   if (r.phase !== 'racing' || !race) return;
-  const own = race.players.includes(m.slot);
+  const own = m.racing;
   const host = r.host === m.slot;
   const kept = records.filter((rec) => finiteRecord(rec) && ((own && rec.slot === m.slot) || (host && race.racers.includes(rec.slot)))).map((rec) => copy(rec));
   if (!kept.length) return;
@@ -409,8 +416,10 @@ function go(step: Step): void {
   r.phase = 'racing';
   r.records = [];
   r.finishes = [];
+  r.raceLeft = [];
   r.endsAt = null;
   r.resultsUntil = null;
+  for (const m of r.members) m.racing = players.includes(m.slot);
   for (const m of ready) m.heardAt = step.now;
   const everyone = connected(r);
   if (everyone.length) step.send.push({ kind: 'send', to: everyone, message: { type: 'go', race: copy(r.race) } });
@@ -431,7 +440,9 @@ function toLobby(step: Step): void {
   r.endsAt = null;
   r.records = [];
   r.finishes = [];
+  r.raceLeft = [];
   settle(step);
+  for (const m of r.members) m.racing = false;
   holdRacers(r, step.cfg.online.maxPlayers);
 }
 
@@ -450,7 +461,7 @@ function resultsOf(r: RoomState): ResultLine[] {
   return order.map(({ slot }) => ({
     slot,
     total: r.finishes.find((f) => f.slot === slot)?.total ?? null,
-    left: member(r, slot)?.presence === 'left',
+    left: r.raceLeft.includes(slot),
   }));
 }
 
@@ -478,6 +489,13 @@ function placeInput(r: RoomState, slot: number): PlaceInput {
     finishedSteps: 0,
   };
   return { race, progress: { near: 0, along: kr.along, off: 0, next: 0, passed: 0 } };
+}
+
+/** A member gone for good. A player of the race under way or just shown is kept on its results as having left. */
+function leaves(r: RoomState, m: RoomMember): void {
+  m.presence = 'left';
+  m.conn = null;
+  if (inRace(r, m) && !r.raceLeft.includes(m.slot)) r.raceLeft.push(m.slot);
 }
 
 /** A connection's leaving: gone at once, keeping the slot for `online.rejoinWithin`. */
@@ -522,7 +540,7 @@ function statusOf(r: RoomState, m: RoomMember): PlayerView['status'] {
     case 'loading':
       return !r.entrants.includes(m.slot) ? 'watching' : loadedNow(r, m) ? 'ready' : 'loading';
     default:
-      return r.race?.players.includes(m.slot) ? 'racing' : 'watching';
+      return m.racing ? 'racing' : 'watching';
   }
 }
 
@@ -531,31 +549,31 @@ function loadedNow(r: RoomState, m: RoomMember | undefined): boolean {
   return !!m?.loaded && m.loaded.seed === r.settings.seed && m.loaded.version === r.settings.version;
 }
 
-/** Whether a slot is a player in the race under way or just shown. */
-function inRace(r: RoomState, slot: number): boolean {
-  return (r.phase === 'racing' || r.phase === 'results') && !!r.race?.players.includes(slot);
+/** Whether a member is a player in the race under way or just shown. */
+function inRace(r: RoomState, m: RoomMember): boolean {
+  return (r.phase === 'racing' || r.phase === 'results') && m.racing;
 }
 
 /** Who could be host, in order: here and connected, the race's players before its watchers, then by joining order. */
 function candidates(r: RoomState): RoomMember[] {
-  const watching = (m: RoomMember) => (r.phase === 'loading' ? !r.entrants.includes(m.slot) : r.phase === 'lobby' ? false : !inRace(r, m.slot));
+  const watching = (m: RoomMember) => (r.phase === 'loading' ? !r.entrants.includes(m.slot) : r.phase === 'lobby' ? false : !inRace(r, m));
   return r.members
     .filter((m) => m.presence === 'here' && m.conn !== null)
     .sort((a, b) => Number(watching(a)) - Number(watching(b)) || a.joined - b.joined);
 }
 
-/** The slots no one holds (nor, during a race, its racers), lowest first. */
+/** The slots no member holds, lowest first. */
 function freeSlots(r: RoomState, max: number): number[] {
   const held = new Set(r.members.map((m) => m.slot));
-  if ((r.phase === 'racing' || r.phase === 'results') && r.race) for (const slot of r.race.racers) held.add(slot);
   const free: number[] = [];
   for (let slot = 1; slot <= max; slot++) if (!held.has(slot)) free.push(slot);
   return free;
 }
 
-/** Racers held to the places the players leave. */
+/** Racers held to the places the players (not left) leave. */
 function holdRacers(r: RoomState, max: number): void {
-  r.settings.racers = Math.max(0, Math.min(r.settings.racers, max - r.members.length));
+  const players = r.members.filter((m) => m.presence !== 'left').length;
+  r.settings.racers = Math.max(0, Math.min(r.settings.racers, max - players));
 }
 
 /** A typed name as shown: cleaned, "Player N" when nothing is left, and " 2", " 3"... after one already in the room (any case). */
