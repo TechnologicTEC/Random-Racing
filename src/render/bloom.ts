@@ -11,7 +11,7 @@ export interface Bloom {
   /** Whether it added anything on the last frame: only while the car shows a glowing effect. */
   drew(): boolean;
   /** Draws the glow onto the screen, after the scene. Does nothing when off or when no glowing effect is shown. */
-  render(scene: THREE.Scene, camera: THREE.Camera, car: CarView): void;
+  render(scene: THREE.Scene, camera: THREE.Camera, car: Pick<CarView, 'glowing' | 'setForBloom'>): void;
   dispose(): void;
 }
 

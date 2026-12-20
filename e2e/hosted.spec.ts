@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { startTimeTrial } from './menus';
 
 /**
  * The game as it is hosted (M6.9b, Tane 2026-12-02: GitHub Pages, at `/Random-Racing/` under the site). Run with
@@ -39,9 +40,8 @@ test('opens and races from under /Random-Racing/, every file from under it', asy
   // The bot's ghost is worked out in its own worker, which loads the engine too.
   await expect(body(page)).toHaveAttribute('data-bot-ghost', 'ready', { timeout: 120_000 });
 
-  // Race from the title; the key starts the sound, which fetches its files.
-  await page.keyboard.press('Enter');
-  await expect(body(page)).toHaveAttribute('data-screen', 'race');
+  // The time trial from the title's Single player card; the key starts the sound, which fetches its files.
+  await startTimeTrial(page);
   expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race?.phase).toBe('countdown');
   await expect
     .poll(async () => (await page.evaluate(() => window.seedCircuit.sound!.status())).files, { timeout: 30_000 })

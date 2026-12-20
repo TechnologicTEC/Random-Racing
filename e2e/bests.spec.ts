@@ -8,6 +8,7 @@ import { unpackInput } from '../src/sim/input';
 import { hashHandling, packRun, unpackRun, type RunRecord } from '../src/sim/record';
 import { createSim } from '../src/sim/sim';
 import { botRecord } from '../src/testing/botDriver';
+import { startTimeTrial } from './menus';
 
 /**
  * Personal bests (M5.4a): a finished race is saved as the player's ghost when it is faster than their best, never when
@@ -197,8 +198,7 @@ test.describe('the split and the older ghost', () => {
     await expect(page.locator('body')).toHaveAttribute('data-ghost', 'older');
     await expect(page.getByTestId('menu-ghost-note')).toHaveText('Your ghost is from an older version');
     await page.screenshot({ path: `test-results/screens/menu-00007-older-ghost-${browserName}.png` });
-    await page.keyboard.press('Enter');
-    await expect(page.locator('body')).toHaveAttribute('data-screen', 'race');
+    await startTimeTrial(page);
     await expect(page.getByTestId('menu-ghost-note')).toBeHidden();
     await page.evaluate((list) => window.seedCircuit.drive!.replay(list), Array.from(race.inputs.subarray(0, sectorEnds[0])));
     await expect(page.getByTestId('race-ghost')).toHaveText(`Your best ${formatRaceTime(race.total - 600, SPS)} · older version`);

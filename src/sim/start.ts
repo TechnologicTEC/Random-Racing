@@ -9,13 +9,16 @@ export interface Pose {
   rotation: Quat;
 }
 
+/** As much of a world as a pose on the lap reads: the track (its winner's centre line and height profile) and the road's banking. */
+export type LapWorld = Pick<WorldResult, 'track'> & { road: Pick<WorldResult['road'], 'cross'> };
+
 /**
  * Where the car starts: in the middle of the road, `sim.start.back` metres
  * behind the start line, facing along the lap and tipped with the road, so it
  * sits flat on a start that slopes. It stands at its ride height, where its
  * springs carry it, so nothing moves when the simulation starts.
  */
-export function startPose(world: WorldResult, cfg: PhysicsConfig): Pose {
+export function startPose(world: LapWorld, cfg: PhysicsConfig): Pose {
   return poseBehind(world, cfg, 0, cfg.sim.start.back);
 }
 
@@ -37,7 +40,7 @@ export function checkpointPose(world: WorldResult, cfg: PhysicsConfig, k: number
  * parameter, so `startPose` is exactly what it was. The road's height is read between the two samples either side; the
  * climb from them; the bank at `sample`.
  */
-export function poseBehind(world: WorldResult, cfg: PhysicsConfig, sample: number, back: number): Pose {
+export function poseBehind(world: LapWorld, cfg: PhysicsConfig, sample: number, back: number): Pose {
   const { line, profile } = world.track.candidates[world.track.winnerIndex]!;
   const n = line.count;
   // The road behind the sample runs straight back along its direction (the start line is on a straight).

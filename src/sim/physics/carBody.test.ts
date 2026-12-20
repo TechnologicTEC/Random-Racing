@@ -5,7 +5,7 @@ import { wallPieces } from '../../gen/road/barriers';
 import { gateBoxes } from '../../gen/road/startGate';
 import { flatGround, poseOn, wallGround } from '../../testing/testGrounds';
 import { startPose } from '../start';
-import { createCarPhysics, type CarPhysics } from './carBody';
+import { createCarPhysics, createFieldPhysics, type CarPhysics, type FieldPhysics, type KartPhysics } from './carBody';
 import { loadRapier, type Rapier } from './rapier';
 
 /** A hilly seed with banked corners, walls that open, woods and a sloped lap. */
@@ -264,6 +264,80 @@ describe('touching on a test ground', () => {
     expect(touch?.thing).toBe('wall');
     expect(touch!.normal.x).toBeLessThan(-0.99);
     physics.free();
+  });
+});
+
+describe('several karts in one world (M7.1a)', () => {
+  /** Two karts on the flat ground, `gap` metres apart along the way they face, the second ahead, both settled onto the road. */
+  function pair(gap: number): FieldPhysics {
+    const ground = flatGround();
+    const field = createFieldPhysics(rapier, ground.course, config, [ground.start, poseOn(ground, 0, -gap, { x: 0, z: -1 }, config)]);
+    for (let i = 0; i < 60; i++) field.step();
+    return field;
+  }
+
+  it('builds a body for every start, each where its start says', () => {
+    const field = pair(8);
+    expect(field.karts).toHaveLength(2);
+    expect(field.karts[0]!.motion().position.z).toBeCloseTo(0, 1);
+    expect(field.karts[1]!.motion().position.z).toBeCloseTo(-8, 1);
+    field.free();
+  });
+
+  it('a kart driven into a still one pushes it forwards, and each names the other as a kart', () => {
+    const field = pair(6);
+    const [back, front] = field.karts as [KartPhysics, KartPhysics];
+    back.push({ x: 0, y: 0, z: -config.car.mass * 12 });
+    let named = false;
+    for (let i = 0; i < 60; i++) {
+      field.step();
+      if (back.touching()?.thing === 'kart' && front.touching()?.thing === 'kart') named = true;
+    }
+    expect(named).toBe(true);
+    expect(front.motion().position.z).toBeLessThan(-6.5);
+    field.free();
+  });
+
+  it('a wheel cast down onto another kart passes through it to the road', () => {
+    const field = pair(8);
+    const below = field.karts[1]!.motion().position;
+    const hit = field.karts[0]!.castWheel({ x: below.x, y: below.y + 3, z: below.z }, DOWN, 10);
+    expect(hit).not.toBeNull();
+    expect(hit!.collider).toBe(field.colliders.road);
+    expect(hit!.distance).toBeGreaterThan(3);
+    field.free();
+  });
+
+  it('a kart passing through meets no other kart, and meets them again once it stops', () => {
+    const field = pair(6);
+    const [back, front] = field.karts as [KartPhysics, KartPhysics];
+    back.passThrough(true);
+    back.push({ x: 0, y: 0, z: -config.car.mass * 12 });
+    for (let i = 0; i < 40; i++) {
+      field.step();
+      expect(back.touching()).toBeNull();
+    }
+    expect(front.motion().position.z).toBeCloseTo(-6, 1);
+    back.passThrough(false);
+    // Now overlapping: they meet again and push apart.
+    field.step();
+    expect(back.touching()?.thing).toBe('kart');
+    field.free();
+  });
+
+  it('a snapshot brings every kart back, in another field of the same course', () => {
+    const field = pair(6);
+    field.karts[0]!.push({ x: 0, y: 0, z: -config.car.mass * 12 });
+    for (let i = 0; i < 20; i++) field.step();
+    const saved = field.snapshot();
+    const other = pair(10);
+    other.restore(saved);
+    for (let i = 0; i < 2; i++) expect(other.karts[i]!.motion()).toEqual(field.karts[i]!.motion());
+    field.step();
+    other.step();
+    for (let i = 0; i < 2; i++) expect(other.karts[i]!.motion()).toEqual(field.karts[i]!.motion());
+    field.free();
+    other.free();
   });
 });
 

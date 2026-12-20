@@ -1,6 +1,6 @@
 # Random Racing
 
-A kart racer for desktop browsers where every race is on a new island. One number, the seed, builds the whole world: the coast, the hills, the forests, the weather and the track, with its bridges, tunnels and crossings. The same seed always builds the same island, so you can share one with a friend and race the same track.
+A kart racer for desktop browsers where every race is on a new island. One number, the seed, builds the whole world: the coast, the hills, the forests, the weather and the track, with its bridges, tunnels and crossings. The same seed always builds the same island, so you can share one with a friend and race the same track. Race up to seven computer racers on it, or race your own ghost.
 
 **Play it:** https://technologictec.github.io/Random-Racing/
 
@@ -10,17 +10,23 @@ It runs in desktop Chrome, Edge and Firefox, with a keyboard or a controller. It
 
 The game opens on the title card, over an island. Up and down choose, Enter picks (on a controller: the D-pad or stick, A to pick, B to go back).
 
-- **Race:** a 3-second countdown, then three laps. Pass through every lap gate; your lap and sector times are on the card in the top corner. Press the throttle in the last moment of the countdown for a boosted start.
-- **Free drive:** drive the island with no clock.
-- **Favourites:** the islands you have saved, with your best times. Enter races one; X (or Delete, or its ✕) removes it.
-- **Settings:** quality (Low for slower computers), the music and effects volumes, sound on or off, the time of day, the camera's distance, and the controls.
+- **Single player:** choose how to drive.
+  - **Race:** you against the computer racers, three laps. On the Race card, left and right choose how many racers (1 to 7) and their skill (Easy, Normal or Hard), then Start.
+  - **Time trial:** three laps against your ghost.
+  - **Free drive:** drive the island with no clock.
+- **Favourites:** the islands you have saved, with your best times. Enter starts a time trial on one; X (or Delete, or its ✕) removes it.
+- **Settings:** quality (Low for slower computers), the music and effects volumes, sound on or off, the time of day, the camera's distance, the racers and their skill, and the controls.
 - **New island:** a new random seed.
+
+Every race starts with a 3-second countdown. Pass through every lap gate; your lap and sector times are on the card in the top corner. Press the throttle in the last moment of the countdown for a boosted start.
+
+**Racing the computer racers:** your place on the grid is drawn at random for each new race and kept when you restart. Your place in the race ("3rd / 8") is on the card in the top corner. The racers drive their own lines and race hard: they go round you where there is room, and will bump you out of the way where there is not. When you finish, the race runs on behind the results card until the racers are in (a minute at most), and the card fills in their places. Hard racers are quick; start on Easy. A race against the racers sets no best time and saves no ghost.
 
 **Another island:** type a seed (`48213`) or a share code (`v1-48213`) in the box on the title card and press Enter. The share code of each island is on the title and results cards.
 
 **Drifting:** at speed, hold drift while steering and the kart slides. Hold the slide for 0.6, 1.2 or 1.8 seconds to charge a blue, orange or purple boost, which fires when you let go. Drifting through a corner is the fast way round. Grass and sand slow you down; walls, trees and rocks stop you. Fall into the water and you are put back on the road; if you are stuck, R puts you back at the last checkpoint.
 
-**Your ghost:** every race is recorded. Your best race on an island is saved in the browser and races beside you next time as a see-through ghost, with the gap to it at the end of each sector. Until you set a time, the ghost is the game's own driver; beat it. G shows or hides the ghost.
+**Your ghost:** every time trial is recorded. Your best time trial on an island is saved in the browser and races beside you next time as a see-through ghost, with the gap to it at the end of each sector. Until you set a time, the ghost is the game's own driver; beat it. G shows or hides the ghost.
 
 **Favourites:** star an island from the pause card or the results card (☆ Favourite), or add the island shown from the Favourites card.
 
@@ -35,7 +41,7 @@ The game opens on the title card, over an island. Up and down choose, Enter pick
 | Back to the last checkpoint | R | Back / View |
 | Change camera (free drive) | C | Y |
 | Pause | Esc | Start / Menu |
-| Show or hide the ghost | G | X |
+| Show or hide the ghost (time trial) | G | X |
 | Menus | Up, Down, Enter, Esc | D-pad or stick, A, B |
 | Mute | M | |
 | Quality | Q | |

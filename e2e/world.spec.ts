@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { clickSingle } from './menus';
 import { letGo, offRoad, slideAtLeast, slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -166,6 +167,9 @@ test('holds still at a chosen point of the lap when asked', async ({ page }) => 
 });
 
 test('raises a new island from the button, and records its seed', async ({ page }) => {
+  // Two islands built and drawn, the second a random one (a mountain seed can take much longer): 40 to 59 s with three
+  // browsers at once on the laptop, once past 60 s (M7.2), so it has longer than the usual limit.
+  test.setTimeout(120_000);
   await openWorld(page, 'seed=42&cam=fly');
   await page.getByTestId('world-new').click();
   await expect(page.locator('body')).not.toHaveAttribute('data-world-seed', '42');
@@ -540,7 +544,7 @@ test.describe('grass', () => {
     await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true');
     // A new island comes in on the title card, its camera high over it, where no blade is drawn (M4.4): drive it to see the grass.
     await expect(page.locator('body')).toHaveAttribute('data-screen', 'title');
-    await page.getByTestId('menu-choice').filter({ hasText: 'Free drive' }).click();
+    await clickSingle(page, 'Free drive');
     await expect(page.locator('body')).toHaveAttribute('data-world-camera', 'chase');
     const stats = await page.evaluate(() => window.seedCircuit.view!.stats());
     expect(stats.blades).toBeGreaterThan(50_000);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choosePage, nextCamera, openingCamera, openingScreen, switchAddress } from './route';
+import { choosePage, gridSlot, nextCamera, openingCamera, openingScreen, racingAddress, switchAddress } from './route';
 
 const page = (query: string) => choosePage(new URLSearchParams(query));
 /** In developer mode (`dev=1`, Tane after M6.6b), where the lab and the contact sheets open. */
@@ -139,6 +139,52 @@ describe('openingScreen: what the 3D view opens on (M4.4)', () => {
     expect(screen('?seed=7')).toBe('title');
     expect(screen('?seed=7&still=1&time=07:30')).toBe('title');
     expect(screen('?seed=7&mode=nonsense')).toBe('title');
+  });
+
+  it('races against the racers at once for mode=racers (M7.5a), while mode=race stays the time trial', () => {
+    expect(screen('?seed=7&mode=racers')).toBe('racers');
+    expect(screen('?seed=7&still=1&mode=racers&racers=7&skill=hard&grid=4')).toBe('racers');
+    expect(screen('?seed=7&mode=race&racers=3')).toBe('race');
+  });
+});
+
+describe('racingAddress: the race against the racers an address asks for (M7.5a)', () => {
+  const asked = (query: string) => racingAddress(new URLSearchParams(query));
+
+  it('reads the racers, the skill and your place on the grid', () => {
+    expect(asked('?mode=racers&racers=7&skill=hard&grid=4')).toEqual({ racers: 7, skill: 'hard', grid: 4, standIn: null });
+    expect(asked('?racers=1&skill=easy&grid=1')).toEqual({ racers: 1, skill: 'easy', grid: 1, standIn: null });
+    expect(asked('?skill=normal')).toEqual({ racers: null, skill: 'normal', grid: null, standIn: null });
+  });
+
+  it('leaves out anything it cannot read: racers other than 1 to 7, an unknown skill, a place that is not a whole number from 1', () => {
+    expect(asked('')).toEqual({ racers: null, skill: null, grid: null, standIn: null });
+    for (const racers of ['0', '8', '2.5', 'many', '']) expect(asked(`?racers=${racers}`).racers, racers).toBeNull();
+    for (const skill of ['expert', 'Hard', '']) expect(asked(`?skill=${skill}`).skill, skill).toBeNull();
+    for (const grid of ['0', '-1', '1.5', 'front', '']) expect(asked(`?grid=${grid}`).grid, grid).toBeNull();
+    // A place past the last slot is read: it is held to the last slot of the race's field (`gridSlot`).
+    expect(asked('?grid=8').grid).toBe(8);
+    expect(asked('?grid=20').grid).toBe(20);
+  });
+
+  it('reads standin=, a racer of that skill driving your kart (M7.6, for npm run perf), and nothing else for it', () => {
+    expect(asked('?mode=racers&racers=7&skill=easy&grid=1&standin=hard')).toEqual({ racers: 7, skill: 'easy', grid: 1, standIn: 'hard' });
+    for (const skill of ['easy', 'normal', 'hard'] as const) expect(asked(`?standin=${skill}`).standIn, skill).toBe(skill);
+    for (const text of ['1', 'true', 'Hard', 'expert', '']) expect(asked(`?standin=${text}`).standIn, text).toBeNull();
+  });
+});
+
+describe('gridSlot: your place on the grid as a slot (M7.5a)', () => {
+  it('counts 1 as the front, slot 0', () => {
+    expect(gridSlot(1, 8)).toBe(0);
+    expect(gridSlot(4, 8)).toBe(3);
+    expect(gridSlot(8, 8)).toBe(7);
+  });
+
+  it('holds a place beyond the grid to its last slot: grid=8 with 2 racers is the third slot', () => {
+    expect(gridSlot(8, 3)).toBe(2);
+    expect(gridSlot(20, 8)).toBe(7);
+    expect(gridSlot(2, 2)).toBe(1);
   });
 });
 

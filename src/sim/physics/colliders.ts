@@ -55,6 +55,14 @@ const EVERYTHING = 0xffff;
 const STANDING = SOLID * 0x10000 + EVERYTHING;
 /** A wheel's cast: it meets only what is drivable. */
 export const WHEEL_GROUPS = EVERYTHING * 0x10000 + DRIVABLE;
+/**
+ * A kart's body (M7.1a): in a group of its own, so a wheel's cast never lands on a kart, and meeting everything, other
+ * karts included. The ground, road and kerbs meet every group, so a kart meets them exactly as before.
+ */
+const KART = 0x0004;
+export const KART_GROUPS = KART * 0x10000 + EVERYTHING;
+/** A kart passing through the others (M7.1a; just put back, M7.2): it meets everything but karts. */
+export const PASSING_GROUPS = KART * 0x10000 + (EVERYTHING - KART);
 
 /** Each box of a wall runs this far past both ends of its piece, in metres, so no slit opens between boxes where the wall bends. */
 const WALL_OVERLAP = 0.03;

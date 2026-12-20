@@ -7,6 +7,7 @@ import { loadRapier } from '../src/sim/physics/rapier';
 import { scriptedFingerprint } from '../src/sim/script';
 import { botRecord } from '../src/sim/bot/bot';
 import { hashHandling, packRun, recordRun } from '../src/sim/record';
+import { raceToFinish, type RacingSetup } from '../src/sim/racers';
 import { createSim } from '../src/sim/sim';
 import { checkpointCount } from '../src/sim/track/progress';
 import { createBot, lapRun, raceRun } from '../src/testing/botDriver';
@@ -200,6 +201,22 @@ test("the bot's worker gives Node's packed race of seed 7, byte for byte", async
   const { bytes, ms } = await page.evaluate(() => window.seedCircuit.botRaceFor(7));
   console.log(`the bot's race of seed 7 in ${browserName}'s bot worker: ${(ms / 1000).toFixed(1)} s`);
   expect(bytes, `${browserName}'s bot worker`).toEqual(Array.from(packRun(node!)));
+});
+
+/**
+ * M7.4b: a race of 8 against the computer racers on seed 7, a racer standing in for the player, worked out in Node and
+ * in this browser (`seedCircuit.racingFor`). The racers decide what to press inside the step from the karts' states, so
+ * the whole race must come out the same: the fingerprint at the end, every kart's finishing time and the places.
+ */
+test('a race of 8 against the racers on seed 7 gives the same fingerprint, times and places in this browser as in Node', async ({ page, browserName }) => {
+  test.setTimeout(300_000);
+  const setup: RacingSetup = { racers: 7, skill: 'normal', yourSlot: 3, standIn: true };
+  const node = raceToFinish(await loadRapier(), generateWorld(7, config), config, setup);
+  expect(node.totals.every((total) => total !== null), 'every kart finished in Node').toBe(true);
+  await page.goto('/?lab=1&seed=7&dev=1');
+  await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
+  const browser = await page.evaluate(([seed, chosen]) => window.seedCircuit.racingFor(seed, chosen), [7, setup] as const);
+  expect(browser, `seed 7's race of 8 in ${browserName}`).toEqual(node);
 });
 
 test('generation runs in a Web Worker, not on the page', async ({ page }) => {

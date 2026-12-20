@@ -1,11 +1,14 @@
 import type { ChaseConfig, SettingsConfig, SoundConfig, WorldConfig } from '../config';
 import { config } from '../config';
 import type { QualityLevel } from '../render/quality';
+import type { Skill } from '../sim/racers';
 
 /**
  * The player's settings (M6.6a), pure: the record kept in `localStorage`, the settings card's rows and what each
  * change makes, and what the settings do to the sound, the chase camera and the time of day. **Drawing and sound
- * only**: nothing here reaches the simulation or the generator, so ghosts, seeds and the bot never change.
+ * only**, but for the racers and their skill (M7.5a), which the page reads when a race against the racers starts from
+ * the Single player card: nothing here reaches the time trial's simulation or the generator, so ghosts, seeds and the
+ * bot never change.
  */
 
 /** How far behind the car the chase camera stands (Tane, 2026-12-01: three steps, the middle today's camera). */
@@ -41,9 +44,15 @@ export interface Settings {
   /** The time of day on every island, or null for the one each seed chooses. */
   time: TimePeriod | null;
   camera: CameraDistance;
+  /** How many computer racers a race from the Single player card has, 1 to 7 (M7.5a), and how well they drive. */
+  racers: number;
+  skill: Skill;
 }
 
-export const DEFAULT_SETTINGS: Readonly<Settings> = { quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle' };
+/** The most computer racers a race has (Tane, M7.0: 8 karts a race, counting yours). */
+export const MOST_RACERS = 7;
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = { quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: MOST_RACERS, skill: 'normal' };
 
 /** Where the settings are kept, as JSON. */
 export const SETTINGS_KEY = 'seedCircuit.settings';
@@ -51,6 +60,14 @@ export const SETTINGS_KEY = 'seedCircuit.settings';
 export const OLD_QUALITY_KEY = 'seedCircuit.quality';
 
 const CAMERAS: readonly CameraDistance[] = ['near', 'middle', 'far'];
+/** The skills in order, the easiest first. */
+export const SKILLS: readonly Skill[] = ['easy', 'normal', 'hard'];
+const SKILL_NAMES: Record<Skill, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+
+/** What a skill is called on the cards. */
+export function skillName(skill: Skill): string {
+  return SKILL_NAMES[skill];
+}
 
 type Storing = Pick<Storage, 'getItem' | 'setItem'> | null;
 
@@ -86,6 +103,9 @@ export function readSettings(storage: Storing, cfg: { settings: SettingsConfig; 
     muted: typeof r.muted === 'boolean' ? r.muted : DEFAULT_SETTINGS.muted,
     time: readTime(r.time, cfg),
     camera: CAMERAS.includes(r.camera as CameraDistance) ? (r.camera as CameraDistance) : DEFAULT_SETTINGS.camera,
+    // A record kept before M7.5a has neither: 7 racers at Normal.
+    racers: typeof r.racers === 'number' && Number.isInteger(r.racers) && r.racers >= 1 && r.racers <= MOST_RACERS ? r.racers : DEFAULT_SETTINGS.racers,
+    skill: SKILLS.includes(r.skill as Skill) ? (r.skill as Skill) : DEFAULT_SETTINGS.skill,
   };
 }
 
@@ -114,7 +134,7 @@ export function writeSettings(storage: Storing, settings: Settings): boolean {
 }
 
 /** One row of the settings card. */
-export type SettingRow = 'quality' | 'music' | 'effects' | 'sound' | 'time' | 'camera' | 'controls' | 'back';
+export type SettingRow = 'quality' | 'music' | 'effects' | 'sound' | 'time' | 'camera' | 'racers' | 'skill' | 'controls' | 'back';
 
 export interface SettingRowView {
   row: SettingRow;
@@ -127,7 +147,16 @@ export interface SettingRowView {
 
 const CAMERA_NAMES: Record<CameraDistance, string> = { near: 'Near', middle: 'Middle', far: 'Far' };
 
-/** The settings card's rows, in order: each setting with its value, then Controls and Back. */
+/** One setting's row with its value, as the settings card and the Single player card say it. */
+export function settingRow(settings: Settings, row: Exclude<SettingRow, 'controls' | 'back'>): SettingRowView {
+  return settingRows(settings).find((view) => view.row === row)!;
+}
+
+/**
+ * The settings card's rows, in order: each setting with its value, then Controls and Back. The racers and their skill
+ * (M7.5a) are on the Single player card too; changed here, from a race's pause, they are for the next race started from
+ * that card, not the one paused.
+ */
 export function settingRows(settings: Settings): SettingRowView[] {
   const setting = (row: SettingRow, label: string, value: string): SettingRowView => ({ row, label, value, changes: true });
   return [
@@ -137,6 +166,8 @@ export function settingRows(settings: Settings): SettingRowView[] {
     setting('sound', 'Sound', settings.muted ? 'Muted' : 'On'),
     setting('time', 'Time of day', timeName(settings.time)),
     setting('camera', 'Camera', CAMERA_NAMES[settings.camera]),
+    setting('racers', 'Racers', String(settings.racers)),
+    setting('skill', 'Skill', skillName(settings.skill)),
     { row: 'controls', label: 'Controls', value: '', changes: false },
     { row: 'back', label: 'Back', value: '', changes: false },
   ];
@@ -145,7 +176,8 @@ export function settingRows(settings: Settings): SettingRowView[] {
 /**
  * The settings after one step on a row (1 right, -1 left): a volume by `volumeStep`, held to 0 and 100; the quality
  * and the sound flipped; the time of day through the seed's own and the periods, held at the ends; the camera nearer
- * or farther, held at the ends. Controls and Back change nothing. The record given is never changed.
+ * or farther, held at the ends; the racers one more or fewer, from 1 to 7; the skill easier or harder, held at the ends.
+ * Controls and Back change nothing. The record given is never changed.
  */
 export function changeSetting(
   settings: Settings,
@@ -174,6 +206,12 @@ export function changeSetting(
     case 'camera': {
       const k = Math.min(CAMERAS.length - 1, Math.max(0, CAMERAS.indexOf(settings.camera) + step));
       return { ...settings, camera: CAMERAS[k]! };
+    }
+    case 'racers':
+      return { ...settings, racers: Math.min(MOST_RACERS, Math.max(1, settings.racers + step)) };
+    case 'skill': {
+      const k = Math.min(SKILLS.length - 1, Math.max(0, SKILLS.indexOf(settings.skill) + step));
+      return { ...settings, skill: SKILLS[k]! };
     }
     case 'controls':
     case 'back':

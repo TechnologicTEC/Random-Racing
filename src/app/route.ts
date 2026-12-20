@@ -1,4 +1,5 @@
 import { parseSeedInput } from '../core/seedCode';
+import type { Skill } from '../sim/racers';
 
 /** The pages the game can show. */
 export type Page =
@@ -59,21 +60,64 @@ export function openingCamera(params: URLSearchParams): CameraMode {
   return 'chase';
 }
 
-/** What the 3D view opens on (M4.4): the title card, free driving, or a race. */
-export type OpeningScreen = 'title' | 'free' | 'race';
+/** What the 3D view opens on (M4.4): the title card, free driving, a time trial, or a race against the racers (M7.5a). */
+export type OpeningScreen = 'title' | 'free' | 'race' | 'racers';
 
 /** Options that ask for a camera or a place: an address with one of them opens free, so its picture is as it was. */
 const VIEW_OPTIONS = ['cam', 'lap', 'look', 'at'] as const;
 
 /**
  * What the 3D view opens on: `mode=race` races at once, `mode=free` drives freely with no clock, and so does an
- * address that asks for a camera or a place (`cam=`, `lap=`, `look=`, `at=`). Any other address, the plain one
- * among them, opens on the title card over the circling island (Tane, M4.0).
+ * address that asks for a camera or a place (`cam=`, `lap=`, `look=`, `at=`); `mode=racers` races against the
+ * computer racers at once (M7.5a; `mode=race` stays the time trial, so every address from before works as it did). Any
+ * other address, the plain one among them, opens on the title card over the circling island (Tane, M4.0).
  */
 export function openingScreen(params: URLSearchParams): OpeningScreen {
   if (params.get('mode') === 'race') return 'race';
+  if (params.get('mode') === 'racers') return 'racers';
   if (params.get('mode') === 'free' || VIEW_OPTIONS.some((name) => params.has(name))) return 'free';
   return 'title';
+}
+
+/** The race against the racers an address asks for (M7.5a); null for anything left out or not readable. */
+export interface RacingAddress {
+  /** `racers=1` to `racers=7`. */
+  racers: number | null;
+  /** `skill=easy`, `normal` or `hard`. */
+  skill: Skill | null;
+  /** `grid=1` and on: your place on the grid, 1 the front (`gridSlot` holds it to the field's last slot). */
+  grid: number | null;
+  /** `standin=easy`, `normal` or `hard`: your kart driven by a racer of that skill (M7.6, for `npm run perf`). */
+  standIn: Skill | null;
+}
+
+const SKILL_WORDS: readonly Skill[] = ['easy', 'normal', 'hard'];
+
+/**
+ * Reads `racers=`, `skill=`, `grid=` and `standin=`: the race `mode=racers` opens, and `grid=` your place in every race
+ * against the racers (for tests); `standin=` hands your kart in the race `mode=racers` opens to a racer (M7.6, for tests).
+ */
+export function racingAddress(params: URLSearchParams): RacingAddress {
+  const whole = (name: string): number | null => {
+    const text = params.get(name);
+    if (text === null || !/^\d+$/.test(text)) return null;
+    return Number(text);
+  };
+  const racers = whole('racers');
+  const grid = whole('grid');
+  const skill = params.get('skill');
+  const standIn = params.get('standin');
+  return {
+    racers: racers !== null && racers >= 1 && racers <= 7 ? racers : null,
+    skill: SKILL_WORDS.includes(skill as Skill) ? (skill as Skill) : null,
+    grid: grid !== null && grid >= 1 ? grid : null,
+    standIn: SKILL_WORDS.includes(standIn as Skill) ? (standIn as Skill) : null,
+  };
+}
+
+/** Your place on the grid (`grid=`, 1 the front) as a slot from 0, held to the last of `karts` slots when it is beyond them. */
+export function gridSlot(grid: number, karts: number): number {
+  return Math.max(0, Math.min(Math.floor(grid), karts) - 1);
 }
 
 /** The camera C changes to: driving, flying, circling, and back to driving. */

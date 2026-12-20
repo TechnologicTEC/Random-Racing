@@ -395,6 +395,18 @@ body,
   font-weight: 700;
 }
 
+/* Your place in a race against the racers (M7.5b): "3rd / 8", above the lap, as large as the time. */
+.world-race-place {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.world-race-place[hidden] {
+  display: none;
+}
+
 .world-race-time {
   font-size: 30px;
   font-weight: 700;
@@ -491,6 +503,32 @@ body,
   font-size: 30px !important;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+/* The results of a race against the racers (M7.5b): a row a kart, place, name and time; yours in the accent. */
+.world-results {
+  margin: 10px auto 0;
+  max-width: 16rem;
+}
+
+.world-menu-body p.world-results-row {
+  display: grid;
+  grid-template-columns: 2.6rem 1fr 5.6rem;
+  gap: 8px;
+  margin: 1px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.world-results-time {
+  text-align: right;
+}
+
+/* Still racing behind the card, or placed by distance with no time. */
+.world-results-racing {
+  color: #4c665f;
+  font-weight: 500 !important;
 }
 
 .world-menu-lap {
@@ -649,6 +687,42 @@ body,
 
 .world-setting-value {
   font-weight: 500;
+}
+
+/* The Single player card (M7.5a): Race, Time trial and Free drive over the Racers and Skill rows, each saying quietly what it is. */
+.world-settings > button.world-single-choice {
+  margin: 0 calc(2.4rem + 6px);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 7px 14px;
+  text-align: left;
+}
+
+.world-single-note {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+/* Back stands a little apart from the rows above it. */
+.world-single > button.world-single-choice:last-child {
+  margin-top: 6px;
+}
+
+/* The Single player card's three modes (M7.7a; Tane: they must read as three ways to drive): each a larger title with
+   what it is under it, not a row with a note beside it. */
+.world-settings > button.world-single-mode {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 16px;
+}
+
+.world-single-mode .world-setting-label {
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .world-menu-choices button.world-setting-step {

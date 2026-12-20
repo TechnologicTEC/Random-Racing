@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { startTimeTrial } from './menus';
 import { config, GENERATOR_VERSION } from '../src/config';
 import { formatSeedCode } from '../src/core/seedCode';
 import { generateWorld } from '../src/gen';
@@ -58,8 +59,7 @@ test('a race of seed 7 saved as a ghost replays exactly after a reload, and is d
   await page.goto('/?seed=7&still=1&bot=off');
   await waitForTitle(page);
   await expect(body(page)).toHaveAttribute('data-ghost', 'none');
-  await page.keyboard.press('Enter');
-  await expect(body(page)).toHaveAttribute('data-screen', 'race');
+  await startTimeTrial(page);
   expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.step).toBe(0);
 
   // The whole race driven, the car's place noted at steps 0, 600 and 3000.
@@ -97,9 +97,8 @@ test('a race of seed 7 saved as a ghost replays exactly after a reload, and is d
   expect(broken.inputs[1000]).not.toBe(record.inputs[1000]);
   expect(await page.evaluate((list) => window.seedCircuit.replayHashFor(list), Array.from(packRun(broken)))).not.toBe(record.hash);
 
-  // Race again: the ghost is drawn where the car was at steps 0, 600 and 3000.
-  await page.keyboard.press('Enter');
-  await expect(body(page)).toHaveAttribute('data-screen', 'race');
+  // Race again (the time trial from the Single player card): the ghost is drawn where the car was at steps 0, 600 and 3000.
+  await startTimeTrial(page);
   expect(await ghostPlace(page)).toEqual(places[0]);
   await page.evaluate(() => window.seedCircuit.drive!.run(600));
   expect(await ghostPlace(page)).toEqual(places[600]);

@@ -1152,6 +1152,13 @@ export interface RenderConfig {
   grass: GrassConfig;
   shadows: ShadowConfig;
   tunnels: TunnelLightConfig;
+  /**
+   * The computer racers as drawn (M7.5b): a racer's drift effects and the smoke and dust it leaves are drawn whole up to
+   * `effectsFull` metres from the camera, fading to none at `effectsWithin`, beyond which none are worked out at all.
+   * Each kart's tyre smoke, yours too, is thinned in a pack (M7.7d, `packShare`): to `1 / sqrt(n)`, n the karts sliding
+   * within `pack.near` metres of it, eased over `pack.ease` seconds.
+   */
+  racers: { effectsFull: number; effectsWithin: number; pack: { near: number; ease: number } };
 }
 
 /**
@@ -1940,6 +1947,99 @@ export interface BumpConfig {
   lift: number;
 }
 
+/**
+ * Several karts racing together (Milestone 7). Never in `car` or `sim`: those are the handling's fingerprint
+ * (`hashHandling`), and a change there would mark every saved ghost "older version". Nothing here acts in a race of one
+ * kart, the time trial.
+ */
+export interface RacersConfig {
+  /**
+   * Kart against kart (M7.2): karts push each other apart, gently. Straight after a physics step in which a kart's body
+   * touched another kart, and for `hold` seconds after the last such step, its turning (about its up, and its roll and
+   * pitch with it) is held to `spin`, in radians per second: tighter than after a wall (`car.bump.spin`), so a bump nudges a
+   * kart rather than turning it. The rise is held as after any touch (`car.bump.lift`), and a bump never ends a drift.
+   */
+  bump: { spin: number; hold: number };
+  /**
+   * A kart put back (a respawn, R or the water) passes through every other kart for this long, in seconds, and then on
+   * until no other kart is close enough to touch it, so it is never put back inside another kart or left on top of one.
+   */
+  passThrough: number;
+  /**
+   * The grid (M7.3): where the karts stand before a race. Slot 0 is the front row's middle, where the time trial's one
+   * car stands (`sim.start.back` behind the line); then across the row in `lanes` order, then the next row back.
+   */
+  grid: {
+    /** Each slot of a row, in metres right of the centre line (negative to the left), in the order they are filled. */
+    lanes: readonly number[];
+    /** How far each row stands behind the one in front, in metres. */
+    rowGap: number;
+  };
+  /**
+   * The lanes a computer racer may drive (M7.4a), in metres right of the centre line (negative to the left): its own, and
+   * the others it moves to to pass. The bot drives each as an offset of the centre line with its own corners.
+   */
+  lanes: readonly number[];
+  /** How a racer passes a slower kart ahead, or follows one it cannot get past (M7.4a). */
+  pass: {
+    /** It looks this far ahead for a kart in its lane, in metres, and further by `time` seconds of how fast it closes on it. */
+    ahead: number;
+    time: number;
+    /** A kart is in a lane when its middle is within this many metres of the lane's line. */
+    clear: number;
+    /** A lane is free to move into with no kart in it from this many metres behind to as far ahead as it looks. */
+    behind: number;
+    /** It pulls out to pass only a kart it closes on by more than this, in metres per second; one no slower it follows. */
+    closing: number;
+    /** Following a kart in its path, it keeps this many metres behind it, braking as for a corner (the bot's share of the brake). */
+    gap: number;
+    /** Steering out round a kart still in front of it and within `gap`, it goes no faster than that kart and this many metres per second more. */
+    creep: number;
+    /** After moving lane it stays in the new one at least this long, in seconds. */
+    settle: number;
+    /** Drift corners of this radius or tighter, in metres, are driven in single file: every lane comes to the centre line... */
+    single: number;
+    /** ...over this many metres before the slide is pressed, and parts again over as many after the corner (`laneShares`). */
+    merge: number;
+    /**
+     * With no lane free (M7.7b; Tane: racers queued behind his kart, which a player drives anywhere, not in a lane), it
+     * may pass on a line this many metres to either side of the kart it closes on, if that line is free...
+     */
+    beside: number;
+    /** ...and no further from the centre line than this, in metres. */
+    edge: number;
+  };
+  /**
+   * Coming out of a slide (M7.7c). The bot lets go of a slide a little before a corner's end; in a corner tighter than the
+   * slide's own circle the kart has drifted out all through it, and on grip it is then too fast to turn back before the
+   * wall. A racer still sliding there whose path points out from the road keeps the slide, turned into the corner, until
+   * its path points out by no more than `hold` degrees, or it is `after` metres past the corner's end.
+   */
+  exit: { hold: number; after: number };
+  /**
+   * How near the limits each skill drives (M7.4b): whether its racers slide through the generator's drift corners
+   * (`slideCorners`), how close to the steering's grip they corner (the bot's margin, 0.9), and the share of the kart's
+   * own top speed they drive at (their pace).
+   */
+  skill: Record<'easy' | 'normal' | 'hard', { slide: boolean; margin: number; pace: number }>;
+  /** The racers' paces spread over this share of their skill's pace, half either side, each racer its own (`racerSpread`). */
+  spread: number;
+  /**
+   * Catch-up (M7.4b; Tane: gentle, never on the player's kart): a racer `distance` metres or more behind the player
+   * drives at `share` more of its pace, one as far ahead at as much less, in proportion between; never past the kart's
+   * own top speed (a pace of 1).
+   */
+  catchUp: { share: number; distance: number };
+  /**
+   * After you finish a race against the racers (M7.5b), it runs on behind the results card `speed` times as fast as
+   * real time, until every kart has finished or `after` seconds of race time have gone since your finish; anyone not
+   * finished then is placed by how far round they are, with no time. The page's, never the simulation's. Its steps in a
+   * frame stop before they would take more than `budget` seconds (M7.6), so on a slower computer it runs on slower
+   * rather than dropping frames.
+   */
+  results: { speed: number; budget: number; after: number };
+}
+
 /** The engine. */
 export interface EngineConfig {
   /** The speed the car makes for with the throttle right down (brief: 30; Tane, check-in 2: 53). Part way down, it makes for that share of it. */
@@ -2129,6 +2229,7 @@ export interface GameConfig {
   world: WorldConfig;
   sim: SimConfig;
   car: CarConfig;
+  racers: RacersConfig;
   input: InputConfig;
   ghost: GhostConfig;
   render: RenderConfig;
@@ -2150,8 +2251,12 @@ export interface SettingsConfig {
 /** The parts of the config that generation needs. */
 export type GenConfig = Pick<GameConfig, 'track' | 'road' | 'world'>;
 
-/** The parts of the config that the simulation needs: the road's walls and gate, its own settings, and the car. */
-export type PhysicsConfig = Pick<GameConfig, 'road' | 'sim' | 'car'>;
+/**
+ * The parts of the config that the simulation needs: the road's walls and gate, its own settings, the car, and the karts
+ * racing together (M7). Only `car` and `sim` are the handling's fingerprint (`hashHandling`): `racers` never touches a
+ * race of one kart, so the time trial and its saved ghosts are unchanged by it.
+ */
+export type PhysicsConfig = Pick<GameConfig, 'road' | 'sim' | 'car' | 'racers'>;
 
 /** How far a rock is sunk into the ground, as a share of its size: one number for how it is drawn and how it is hit. */
 const ROCK_SINK = 0.4;
@@ -2675,6 +2780,52 @@ export const config: GameConfig = {
     brake: { strength: 20, holdBelow: 0.5 },
     reverse: { topSpeed: 8, accel: 6 },
   },
+  // M7.2, Claude's starting values, on the gentle side, for Tane to judge at the check-in. Karts meet with the body's own
+  // grip (`car.body.grip`, 0.2): Rapier gives no friction for one pair alone without changing how a kart meets walls.
+  racers: {
+    // 1.5 rad/s for a quarter second (a wall's is 3): a rear-end at 20 m/s difference 1.2 m off centre turns the karts 9.5
+    // degrees (17 at 3). Not lower: a slide on its tightest circle turns at about 1.46 rad/s, and a bump should not straighten it.
+    bump: { spin: 1.5, hold: 0.25 },
+    // 1.5 s (the plan): long enough for a kart put back onto a racer to drive clear of it, or the racer to pass.
+    passThrough: 1.5,
+    // The plan's grid (Claude's call, M7.0): three across at 0, -6 and +6 m. Rows 8 m apart (the plan said 6; M7.4a): with
+    // 5.8 m between bodies a racer from rest steers round a kart stalled in front of it (with 3.8 m it cannot, even at full
+    // lock, and pushed the kart along). 8 karts reach 21 m back, inside the level 30 m of every v1 island (`road.start.before`).
+    grid: { lanes: [0, -6, 6], rowGap: 8 },
+    // M7.4a, Claude's starting values, for Tane to judge at the check-in. Three lanes 4 m apart on the 20 m road, each racer
+    // starting in the one nearest its grid slot: 2.6 m between karts side by side, 5.3 m from a kart to the road's edge.
+    // Five lanes 3 m apart (to +-6 m) were tried first: karts pulled out to the outer lanes, were bumped into the walls.
+    lanes: [-4, 0, 4],
+    // A kart within 15 m ahead, or 2 s of closing on it; a lane's own 2 m either side (a kart is 1.4 m wide); a free lane
+    // clear from 8 m behind; following 8 m back; round a kart close in front at 3 m/s more than it (a kart parked on the
+    // grid); a second in a new lane before moving again. Drift corners of 40 m or tighter in single file, the lanes joining
+    // over 40 m: the slide's tightest circle is 28 m, so their inside lanes cannot be held and their outside lanes slide
+    // wide into the wall (seed 8's first races).
+    // M7.7b, Claude's: a passing line 3 m beside the kart in the way (its 1.4 m body and 1.6 m of room), no further out than
+    // 5 m. Out to 6 m (beyond the outer lanes, as M7.4a's first lanes were) racers met the walls: seed 7's worst kart 8
+    // touches over a bar of 7, seed 4's 6 over 4; at 5 m 6 and 3.
+    pass: { ahead: 15, time: 2, clear: 2, behind: 8, closing: 1, gap: 8, creep: 3, settle: 1, single: 40, merge: 40, beside: 3, edge: 5 },
+    // M7.7c, Claude's: on seed 8 the bot let go heading 25 degrees out from the road at 33 to 35 m/s; held until within
+    // 5 degrees, a Hard racer at margin 1.0 alone there touched the wall 0 times in 3 laps (6 before).
+    exit: { hold: 5, after: 30 },
+    // M7.4b, Claude's starting values, tuned at the check-in. Easy on grip a good way inside the limits. M7.7c (Tane: Hard
+    // faster than the bot's ghost; Normal about where Hard was): Normal at Hard's old values, sliding at the bot's own
+    // margin a hair under the kart's top speed; Hard at the kart's top speed and cornering nearer the steering's grip than
+    // the bot (margin 1.0: 4.6 s ahead of the ghost by the median of seeds 1 to 20; 0.95 and 0.975 were 3.3 and 4.0 s).
+    // A spread of 2% (each racer within 1% of its skill's pace, never past the kart's own); catch-up of up to 3% at 300 m.
+    skill: {
+      easy: { slide: false, margin: 0.8, pace: 0.9 },
+      normal: { slide: true, margin: 0.9, pace: 0.98 },
+      hard: { slide: true, margin: 1, pace: 1 },
+    },
+    spread: 0.02,
+    catchUp: { share: 0.03, distance: 300 },
+    // M7.5b, Claude's: six times as fast (about 5 ms a frame for 8 karts on the Arc laptop, M7.1b), so the last kart, up
+    // to a minute behind you, is in within 10 seconds; a minute of race time (the plan).
+    // M7.6: at most 3 ms of steps a frame (about 3 steps of 8 karts on the Arc laptop), the drawing of the island
+    // behind the card about 11 to 14 ms of the frame's 16.7 there (npm run perf, race of 8).
+    results: { speed: 6, budget: 0.003, after: 60 },
+  },
   input: { deadZone: 0.15 },
   // The plan's values (docs/plan/M5-ghosts.md): a place ten times a second, and see-through at about 40%.
   ghost: { every: 6, opacity: 0.4 },
@@ -2841,6 +2992,12 @@ export const config: GameConfig = {
     },
     // M6.2c: starting values, judged from pictures.
     tunnels: { light: 0.45, fade: 25, spread: 4.5 },
+    // M7.5b, Claude's, on the restrained side: the smoke of a pack 20 to 100 m ahead streaked the road in the first
+    // pictures; whole only for a kart beside you, faded to none at 100 m, where a kart's sparks are a few pixels.
+    // M7.7d (Tane: the smoke too thick in a pack): a puff lasts a second, about 30 m of trail at turn one's speed, so
+    // the trails of karts sliding within 20 m of each other mostly lie over each other; Claude's, for Tane to judge on
+    // pictures.
+    racers: { effectsFull: 20, effectsWithin: 100, pack: { near: 20, ease: 0.5 } },
   },
   camera: {
     orbit: {

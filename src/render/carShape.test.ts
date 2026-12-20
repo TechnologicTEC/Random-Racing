@@ -7,8 +7,8 @@ import { rotate } from '../sim/quat';
 import { createSimOn, type CarState } from '../sim/sim';
 import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
-import { ghostPose, kartBody, kartPose, kartWheel } from './carShape';
-import { KART } from './palette';
+import { easeShare, effectShare, fadeSprites, ghostPose, kartBody, kartPose, kartWheel, packShare, slidingNear, thinSmoke } from './carShape';
+import { GHOST, KART, RACER_COLOURS, ROAD, TERRAIN, WATER, type Rgb } from './palette';
 import { dustSprites, smokeSprites } from './trailEffects';
 
 const car = config.car;
@@ -66,6 +66,114 @@ describe('kartBody', () => {
       const found = allowed.some((rgb) => rgb.every((c, k) => Math.abs(c - body.colors[v + k]!) < 1e-6));
       expect(found).toBe(true);
     }
+  });
+});
+
+describe('the racers’ karts (M7.5b)', () => {
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const same = (shape: { colors: Float32Array }, v: number, rgb: Rgb) => rgb.every((c, k) => Math.abs(linear(c) - shape.colors[v + k]!) < 1e-6);
+
+  it('draws the player’s kart exactly as before with the body colour left out', () => {
+    const before = kartBody();
+    const given = kartBody(KART.body);
+    expect(given.positions).toEqual(before.positions);
+    expect(given.colors).toEqual(before.colors);
+    expect(given.indices).toEqual(before.indices);
+  });
+
+  it('paints only the body in a racer’s colour: the same shape, the chassis, driver, helmet and visor unchanged', () => {
+    const player = kartBody();
+    for (const colour of RACER_COLOURS) {
+      const racer = kartBody(colour);
+      expect(racer.positions).toEqual(player.positions);
+      expect(racer.indices).toEqual(player.indices);
+      let painted = 0;
+      for (let v = 0; v < player.colors.length; v += 3) {
+        if (same(player, v, KART.body)) {
+          expect(same(racer, v, colour)).toBe(true);
+          painted++;
+        } else {
+          expect([racer.colors[v], racer.colors[v + 1], racer.colors[v + 2]]).toEqual([player.colors[v], player.colors[v + 1], player.colors[v + 2]]);
+        }
+      }
+      expect(painted).toBeGreaterThan(0);
+    }
+  });
+
+  it('has seven colours that stand apart from each other, the player’s kart, the grass, the road, the sea and the gates’ teal', () => {
+    expect(RACER_COLOURS).toHaveLength(7);
+    const apart = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const others: Array<[string, Rgb]> = [
+      ['the player’s kart', KART.body],
+      ['lush grass', TERRAIN.grassLush],
+      ['dry grass', TERRAIN.grassDry],
+      ['the road', ROAD.asphalt],
+      ['deep sea', WATER.deep],
+      ['shallow sea', WATER.shallow],
+      ['the lap gates’ teal', ROAD.lapGateBeam],
+    ];
+    RACER_COLOURS.forEach((colour, k) => {
+      for (const [name, other] of others) expect(apart(colour, other), `racer ${k + 1} against ${name}`).toBeGreaterThan(0.3);
+      RACER_COLOURS.forEach((other, j) => {
+        if (j !== k) expect(apart(colour, other), `racers ${k + 1} and ${j + 1}`).toBeGreaterThan(0.3);
+      });
+    });
+    // Only the last is white, like the ghost: a race against the racers draws no ghost (M7.5a).
+    expect(RACER_COLOURS.filter((colour) => apart(colour, GHOST) < 0.3)).toHaveLength(1);
+  });
+});
+
+describe('a racer’s effects by its distance from the camera (M7.5b)', () => {
+  it('shows them whole up to the near distance, none from the far one, and fades them between', () => {
+    expect(effectShare(0, 40, 120)).toBe(1);
+    expect(effectShare(40, 40, 120)).toBe(1);
+    expect(effectShare(80, 40, 120)).toBeCloseTo(0.5, 12);
+    expect(effectShare(120, 40, 120)).toBe(0);
+    expect(effectShare(500, 40, 120)).toBe(0);
+  });
+
+  it('fades every sprite of a pose by a share, leaving the kart as it is', () => {
+    const sprite = { kind: 'smoke' as const, at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 1, length: 1, colour: [1, 1, 1] as Rgb, alpha: 0.8 };
+    const pose = { ...ghostPose({ position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }, kartPose(resting, config)), sprites: [sprite, { ...sprite, kind: 'star' as const, alpha: 0.4 }] };
+    expect(fadeSprites(pose, 1)).toBe(pose);
+    const half = fadeSprites(pose, 0.5);
+    expect(half.sprites.map((s) => s.alpha)).toEqual([0.4, 0.2]);
+    expect({ ...half, sprites: [] }).toEqual({ ...pose, sprites: [] });
+    expect(fadeSprites(pose, 0).sprites).toEqual([]);
+  });
+});
+
+describe('smoke thinner in a pack (M7.7d)', () => {
+  it('leaves each kart 1 / sqrt(n) of its smoke, n the karts sliding near it, itself counted', () => {
+    expect(packShare(0)).toBe(1);
+    expect(packShare(1)).toBe(1);
+    expect(packShare(4)).toBeCloseTo(0.5, 12);
+    expect(packShare(8)).toBeCloseTo(1 / Math.sqrt(8), 12);
+  });
+
+  it('counts for each kart the karts sliding within the distance of it, itself when it slides', () => {
+    const at = (x: number, phase: 'none' | 'slide') => ({ position: { x, y: 0, z: 0 }, drift: { phase } });
+    // Three sliding within 20 m of each other; one sliding 50 m off; one beside them not sliding.
+    const karts = [at(0, 'slide'), at(10, 'slide'), at(19, 'slide'), at(69, 'slide'), at(5, 'none')];
+    expect(slidingNear(karts, 20)).toEqual([3, 3, 3, 1, 3]);
+  });
+
+  it('eases the share towards its target, from all to none over the ease time', () => {
+    expect(easeShare(1, 0.5, 0.1, 0.5)).toBeCloseTo(0.8, 12);
+    expect(easeShare(1, 0.5, 1, 0.5)).toBe(0.5);
+    expect(easeShare(0.5, 1, 0.25, 0.5)).toBe(1);
+    expect(easeShare(0.6, 0.6, 0.1, 0.5)).toBe(0.6);
+    // Back in time (a restart): straight to the target.
+    expect(easeShare(1, 0.5, -1, 0.5)).toBe(0.5);
+  });
+
+  it('thins only the smoke of a pose by the share', () => {
+    const sprite = { kind: 'smoke' as const, at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 1, length: 1, colour: [1, 1, 1] as Rgb, alpha: 0.8 };
+    const pose = { ...kartPose(resting, config), sprites: [sprite, { ...sprite, kind: 'star' as const, alpha: 0.4 }] };
+    expect(thinSmoke(pose, 1)).toBe(pose);
+    const thin = thinSmoke(pose, 0.5);
+    expect(thin.sprites.map((s) => s.alpha)).toEqual([0.4, 0.4]);
+    expect({ ...thin, sprites: [] }).toEqual({ ...pose, sprites: [] });
   });
 });
 

@@ -9,6 +9,7 @@ import { formatClock } from '../src/debug/trackLab/format';
 import { generateWorld } from '../src/gen';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { createBot, raceRun, type RaceRun } from '../src/testing/botDriver';
+import { clickSingle, openRaceCard, openSingle, SINGLE_CHOICES, startFreeDrive, startTimeTrial } from './menus';
 
 /**
  * The screens and menus (M4.4): the title card over the circling island at the plain address, Race and Free drive, the
@@ -46,11 +47,12 @@ async function finishRace(page: Page): Promise<RaceRun> {
   return run;
 }
 
-test('opens on the title card over the circling island, with Race, Free drive, Favourites, Settings and New island', async ({ page }) => {
+test('opens on the title card over the circling island, with Single player, Favourites, Settings and New island', async ({ page }) => {
   await openTitle(page);
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByTestId('menu-heading')).toHaveText('Halmore Speedway');
-  await expect(choices(page)).toHaveText(['Race', 'Free drive', 'Favourites', 'Settings', 'New island']);
+  // M7.5a: the time trial and free driving are on the Single player card; Multiplayer joins the title in M8.
+  await expect(choices(page)).toHaveText(['Single player', 'Favourites', 'Settings', 'New island']);
   await expect(choices(page).first()).toBeFocused();
   await expect(screen(page)).toHaveAttribute('data-world-camera', 'orbit');
   await expect(page.getByTestId('race-card')).toBeHidden();
@@ -58,7 +60,7 @@ test('opens on the title card over the circling island, with Race, Free drive, F
   await expect(screen(page)).toHaveAttribute('data-drive-car', 'hidden');
 });
 
-test('takes the whole round with the keyboard: Race, pause, the results and back to the title', async ({ page, browserName }) => {
+test('takes the whole round with the keyboard: the time trial, pause, the results and back to the title', async ({ page, browserName }) => {
   test.setTimeout(240_000);
   const shots = browserName === 'chromium';
   await openTitle(page);
@@ -67,7 +69,19 @@ test('takes the whole round with the keyboard: Race, pause, the results and back
   await expect(choices(page).nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(choices(page).first()).toBeFocused();
-  await page.keyboard.press('Enter');
+  // The Single player card (M7.5a): its three modes, Race, Time trial and Free drive, then Back (M7.7a: no settings on
+  // it, the modes larger). Esc goes back.
+  await openSingle(page);
+  await expect(page.getByTestId('menu-heading')).toHaveText('Single player');
+  await expect(choices(page).locator('.world-setting-label')).toHaveText([...SINGLE_CHOICES]);
+  await expect(page.getByTestId('single-setting')).toHaveCount(0);
+  await expect(page.locator('.world-single-mode .world-setting-label')).toHaveText(['Race', 'Time trial', 'Free drive']);
+  await expect(choices(page).first()).toBeFocused();
+  await expect(screen(page)).toHaveAttribute('data-world-camera', 'orbit');
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'title');
+  await expect(choices(page).first()).toBeFocused();
+  await startTimeTrial(page);
 
   await expect(screen(page)).toHaveAttribute('data-screen', 'race');
   await expect(page.getByTestId('menu')).toBeHidden();
@@ -129,6 +143,11 @@ test('takes the same round with a controller', async ({ page }) => {
   await expect(choices(page).nth(1)).toBeFocused();
   await press(12);
   await expect(choices(page).first()).toBeFocused();
+  // Single player, then its Time trial (M7.5a).
+  await press(A);
+  await expect(screen(page)).toHaveAttribute('data-screen', 'single');
+  await press(DOWN);
+  await expect(choices(page).nth(1)).toBeFocused();
   await press(A);
   await expect(screen(page)).toHaveAttribute('data-screen', 'race');
   await press(START);
@@ -146,10 +165,72 @@ test('takes the same round with a controller', async ({ page }) => {
   await expect(screen(page)).toHaveAttribute('data-screen', 'title');
 });
 
+test('changes the racers and their skill on the Race card, kept as settings; mode=racers races with no ghost (M7.5a, M7.7a)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openTitle(page, 'seed=7&still=1&bot=off');
+  if (test.info().project.name === 'chromium') {
+    await openSingle(page);
+    await page.screenshot({ path: 'test-results/screens/menu-00007-single.png' });
+    await page.keyboard.press('Escape');
+    await expect(screen(page)).toHaveAttribute('data-screen', 'title');
+  }
+  // Race on the Single player card opens the Race card (M7.7a), on its Start.
+  await openRaceCard(page);
+  await expect(page.getByTestId('menu-heading')).toHaveText('Race');
+  await expect(page.locator('.world-single .world-setting-label')).toHaveText(['Racers', 'Skill', 'Start', 'Back']);
+  await expect(choices(page).filter({ hasText: 'Start' })).toBeFocused();
+  const values = page.getByTestId('setting-value');
+  await expect(values).toHaveText(['7', 'Normal']);
+  // Up to Racers: left twice; down to Skill: right once; the skill back with a click on its ◀.
+  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
+  await expect(page.getByTestId('single-setting').first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(values.first()).toHaveText('5');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(values.last()).toHaveText('Hard');
+  await page.getByTestId('setting-less').last().click();
+  await expect(values.last()).toHaveText('Normal');
+  // Enter on a setting steps it on, as on the settings card.
+  await page.getByTestId('single-setting').last().focus();
+  await page.keyboard.press('Enter');
+  await expect(values.last()).toHaveText('Hard');
+  expect(await page.evaluate(() => window.seedCircuit.view!.settings.now())).toMatchObject({ racers: 5, skill: 'hard' });
+  if (test.info().project.name === 'chromium') await page.screenshot({ path: 'test-results/screens/menu-00007-race.png' });
+  // Back to the Single player card, and Esc from there to the title; the settings card has the racers and skill too.
+  await choices(page).filter({ hasText: 'Back' }).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'single');
+  await page.keyboard.press('Enter');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'raceSetup');
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'single');
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'title');
+
+  // A race against the racers at once: no ghost, no best, and G does nothing.
+  await page.goto('/?seed=7&still=1&bot=off&mode=racers');
+  await expect(screen(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+  await expect(screen(page)).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+  await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+  expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race?.phase).toBe('countdown');
+  const shown = await screen(page).getAttribute('data-ghost-visible');
+  await page.keyboard.press('g');
+  await expect(screen(page)).toHaveAttribute('data-ghost-visible', shown!);
+  await page.evaluate(() => window.seedCircuit.drive!.run(400, { throttle: 1 }));
+  await expect(page.getByTestId('race-ghost-row')).toBeHidden();
+  await expect(page.getByTestId('race-your-best')).toBeHidden();
+  // Paused and restarted, it is still a race against the racers.
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
+  await choices(page).filter({ hasText: 'Restart' }).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+  await expect(page.getByTestId('world-hint')).not.toContainText('ghost');
+});
+
 test('pauses a race when the tab is hidden', async ({ page }) => {
   await openTitle(page);
-  await page.keyboard.press('Enter');
-  await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+  await startTimeTrial(page);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -159,9 +240,7 @@ test('pauses a race when the tab is hidden', async ({ page }) => {
 
 test('drives with no clock from Free drive, where C changes the camera, and N brings a new island in on the title', async ({ page }) => {
   await openTitle(page);
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(screen(page)).toHaveAttribute('data-screen', 'free');
+  await startFreeDrive(page);
   await expect(screen(page)).toHaveAttribute('data-world-camera', 'chase');
   expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race).toBeNull();
   await expect(page.getByTestId('race-card')).toBeHidden();
@@ -178,8 +257,7 @@ test('the whole race (M4.6): from the title, 3 laps of seed 7, the results equal
   test.setTimeout(240_000);
   const run = await race7();
   await openTitle(page);
-  await page.keyboard.press('Enter');
-  await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+  await startTimeTrial(page);
   // The bot's race, worked out in Node, fed in 600 steps at a time; after the last the race is Node's to the bit.
   for (let from = 0; from < run.inputs.length; from += 600) {
     await page.evaluate((list) => window.seedCircuit.drive!.replay(list), run.inputs.slice(from, from + 600));
@@ -280,8 +358,7 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
       expect(await builds(page)).toBe(before);
     };
 
-    await page.keyboard.press('Enter');
-    await expect(screen(page)).toHaveAttribute('data-screen', 'race');
+    await startTimeTrial(page);
     // Half the race: lap 1 done and timed.
     await page.evaluate((list) => window.seedCircuit.drive!.replay(list), run.inputs.slice(0, Math.floor(run.inputs.length / 2)));
     expect((await page.evaluate(() => window.seedCircuit.drive!.state()))!.race!.laps.length).toBeGreaterThan(0);
@@ -311,7 +388,7 @@ test.describe('a new island, a typed seed, the time of day and restart (M4.5)', 
     await expect(button).toHaveText('Time: Dawn');
     await expect(screen(page)).toHaveAttribute('data-world-time', '07:00');
     expect(time()).toBe('07:00');
-    await page.getByTestId('menu-choice').first().click();
+    await clickSingle(page, 'Time trial');
     await expect(screen(page)).toHaveAttribute('data-screen', 'race');
     await page.keyboard.press('Escape');
     await page.getByTestId('menu-choice').filter({ hasText: 'Quit to title' }).click();

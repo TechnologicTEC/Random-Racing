@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { BLOOM_LAYER, createCarView, createGhostView } from './carView';
-import { GHOST } from './palette';
+import { GHOST, RACER_COLOURS } from './palette';
 import { CASTER_LAYER } from './decorView';
-import type { KartPose } from './carShape';
+import { kartBody, type KartPose } from './carShape';
 
 /** Every mesh the car view draws. */
 function meshes(object: THREE.Object3D): THREE.Mesh[] {
@@ -33,6 +33,17 @@ describe('the car view', () => {
     expect(lit(car)).toHaveLength(5);
     expect(sprites(car)).toHaveLength(5);
     car.dispose();
+  });
+
+  it('draws a racer’s kart in its own body colour (M7.5b)', () => {
+    const player = createCarView(config.render.car);
+    const racer = createCarView(config.render.car, undefined, RACER_COLOURS[0]);
+    const colours = (car: ReturnType<typeof createCarView>) => Array.from((lit(car)[0]!.geometry.getAttribute('color') as THREE.BufferAttribute).array);
+    expect(colours(racer)).toEqual(Array.from(kartBody(RACER_COLOURS[0]).colors));
+    expect(colours(player)).toEqual(Array.from(kartBody().colors));
+    expect(colours(racer)).not.toEqual(colours(player));
+    player.dispose();
+    racer.dispose();
   });
 
   it('adds the sparks, burst, glows and flame as light, and hides every effect with no drift', () => {
@@ -72,6 +83,39 @@ describe('the car view', () => {
     expect(body!.rotation.z).toBeCloseTo(0.07, 9);
     // The wheels stay upright, on the road.
     for (const wheel of wheels) expect(new THREE.Vector3(0, 1, 0).applyQuaternion(wheel.quaternion).y).toBeCloseTo(1, 9);
+    car.dispose();
+  });
+
+  it('shows one clear sprite of every kind while warming, then just what its pose shows again (M7.6)', () => {
+    const car = createCarView(config.render.car);
+    const streak: KartPose = {
+      ...STILL,
+      sprites: [{ kind: 'streak', at: { x: 0.6, y: -0.4, z: 0.9 }, axis: { x: 1, y: 0, z: 0 }, width: 0.02, length: 0.1, colour: [3, 2, 1], alpha: 1 }],
+    };
+    car.set(streak);
+    car.warm(true);
+    expect(car.object.visible).toBe(true);
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(5);
+    expect(car.glowing()).toBe(true);
+    // Drawn wherever the camera looks, so the body's shaders are built too (for the bloom's picture as for the screen).
+    for (const mesh of meshes(car.object)) expect(mesh.frustumCulled).toBe(false);
+    // Each a sprite that shows nothing: no colour added, and none blended in.
+    for (const mesh of sprites(car)) {
+      const tint = mesh.geometry.getAttribute('tint') as THREE.BufferAttribute;
+      expect(mesh.geometry.drawRange.count).toBe(6);
+      expect(tint.getW(0)).toBe(0);
+    }
+    car.warm(false);
+    for (const mesh of lit(car)) expect(mesh.frustumCulled).toBe(true);
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(1);
+    expect((sprites(car).find((mesh) => mesh.visible)!.geometry.getAttribute('tint') as THREE.BufferAttribute).getW(0)).toBe(1);
+    // Hidden before, hidden after.
+    car.set(null);
+    car.warm(true);
+    expect(car.object.visible).toBe(true);
+    car.warm(false);
+    expect(car.object.visible).toBe(false);
+    expect(car.glowing()).toBe(false);
     car.dispose();
   });
 

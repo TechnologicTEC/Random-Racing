@@ -44,6 +44,9 @@ const effectRequests = (page: Page): Promise<number[]> =>
 
 test.describe('the loading order (M6.7c)', () => {
   test("the bot's worker starts only once the car is drivable, and its ghost still comes", async ({ page }) => {
+    // The bot's whole race in its worker, behind a held-back engine: 33 to 46 s alone, past 60 s with three browsers at
+    // once on the laptop (M7.1b, M7.2), so it has longer than the usual limit.
+    test.setTimeout(120_000);
     await openNoting(page, '/?seed=7');
     await expect(page.locator('body')).toHaveAttribute('data-bot-ghost', 'ready', { timeout: 90_000 });
     const marks = await marksOf(page);

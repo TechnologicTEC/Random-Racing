@@ -170,6 +170,43 @@ Written 2026-11-16 by the model that built Milestones 1 and 2 and Milestone 3 up
   - [x] **M6.9d** README for players; `docs/DEVELOPING.md`; version 1.0.0 (2026-12-02)
   - [x] **M6.9e** The pull request with Tane's checklist; **sign-off**; merge; the live site checked; `v1.0.0` released (signed off 2026-12-02, PR #13; released 2026-12-02)
 
+### Version 2
+
+Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milestone at a time, each planned in plan mode before its code; each goes live when merged (the site publishes `main`), numbered 1.1.0, 1.2.0 and so on, and 2.0.0 when the list is complete.
+
+**Milestone 7: computer racers** (branch `milestone-7-racers`, issue #15; the parts: [`docs/plan/M7-racers.md`](plan/M7-racers.md))
+
+- [x] **M7.0** Plan approved; the brief's "Version 2", this build order, the milestone's file, STATE.md; issues #15 to #22 (2026-12-18)
+- **M7.1** Several karts in one race:
+  - [x] **M7.1a** Several kart bodies in one physics world; the time trial unchanged (2026-12-18)
+  - [x] **M7.1b** The race of several karts (`src/sim/field.ts`); the step's cost measured (2026-12-18; 8 karts under 0.9 ms a step)
+- [x] **M7.2** Gentle bumps; passing through after a respawn (2026-12-18; 1.5 rad/s for 0.25 s, 1.5 s and until clear)
+- [x] **M7.3** The grid and places, pure (2026-12-18; seeds 1 to 200, the least room to the edge 3.3 m)
+- **M7.4** The racers:
+  - [x] **M7.4a** Lanes and passing (2026-12-18; seeds 1 to 20: walls within the bot +4, contacts up to 35 a race)
+  - [x] **M7.4b** Skill, spread and catch-up; one fingerprint in Node, Chromium and Firefox (2026-12-18; medians Hard < Normal < Easy on seeds 1 to 20; seed 7's race of 8 `85ea1419` everywhere)
+- **M7.5** On the page:
+  - [x] **M7.5a** The screens, pure: Single player, its card, the Racers and Skill rows, the address options (2026-12-19; the page shows the cards, a race against the racers is one kart until M7.5b)
+  - [x] **M7.5b** The race on the page: racers drawn, the place, the results (2026-12-19; seed 7's race of 8 at Hard replayed on the page as Node's)
+- [x] **M7.6** Speed: a race of 8 in `npm run perf` (2026-12-19; at 1080p on the Arc the 95th 9.6 to 15.0 ms at High and Low, turn one and the run-on included, after the drift shaders were built before the race and the run-on paced by time)
+- [x] **Check-in with Tane**: races on seeds 7, 1, 42, 2024 and 5 at each skill (2026-12-19, raced before M7.6; answers in STATE.md: the three modes made obvious on the card, racers choosing per corner whether to drift and Hard quicker, less smoke in turn one; the rest good)
+- **M7.7** Tuning from the check-in (planned with Tane in plan mode, 2026-12-19; the parts in `docs/plan/M7-racers.md`):
+  - [x] **M7.7a** The Single player card's three modes; Race opens its own Race card (2026-12-19)
+  - [x] **M7.7b** Racers go round your kart instead of queueing behind it (Tane signed it off on a race by hand, 2026-12-20; the bar from the first measurement, written in STATE.md before tuning; first step, the passing line out to 5 m, committed 2026-12-20; measured again after M7.7c on 2026-12-20, the bar still not met; Tane raced Hard by hand; second step 2026-12-20: racers never give way to your kart, and every racer now passes; Tane to judge it by hand)
+  - [x] **M7.7c** Racers choose per corner whether to slide; Hard faster than the bot's ghost (2026-12-20: no drift corner is quicker on grip, so no per-corner choice; Tane chose racers that come out of a slide without running wide; Hard 4.6 s ahead of the ghost by the median of seeds 1 to 20)
+  - [x] **M7.7d** Smoke thinner in a pack (2026-12-20; Tane signed off the pictures)
+  - [x] **M7.7e** README; version 1.1.0; pull request; **sign-off**; merge; the live site checked; release (signed off 2026-12-20, PR #23)
+
+**Milestones 8 to 14** (plan each in plan mode first, on its own branch):
+
+- [ ] **Milestone 8: online with friends** (issue #16)
+- [ ] **Milestone 9: power-ups** (issue #17)
+- [ ] **Milestone 10: kart choice and paint** (issue #18)
+- [ ] **Milestone 11: a cup of four islands** (issue #19)
+- [ ] **Milestone 12: night on every island** (issue #20)
+- [ ] **Milestone 13: new places, generator v2** (issue #21)
+- [ ] **Milestone 14: replays** (issue #22)
+
 ## The routine for one part
 
 The same every time. A part is one ticked line above.
@@ -238,6 +275,10 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | How should a bridge look on top (wooden planks and timber railings, another colour, or by its size)? Which crossings (a river to the sea, an inlet, a dry ravine), on how many seeds? (Tane, 2026-11-26: by size, wooden for short and low, concrete otherwise; no paint on planks; railings to match; a rumble, grip unchanged. All four kinds (inlet, river to the sea, ravine, river in the hills), about half the seeds, one a lap, up to 250 m) | M6.1c, M6.1d |
 | When the generator changes after `v1`: keep every released version runnable, or store each favourite's centre line? (The brief allows either) (Tane, 2026-12-01: keep every released version; v0 favourites keep the note) | M6.8 |
 | Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? (Tane, 2026-12-02: GitHub Pages; Random Racing) | M6.9 |
+| What is version 2, and in what order? (Tane, 2026-12-18: online with friends, power-ups, easy overtaking without slipstream, kart choice and paint, computer racers, a cup, night on every island, new places and weather, replays; racers first, then online, then power-ups; not a daily island or ghost sharing) | M7.0 |
+| How many karts, how good are the racers, where do you start? (Tane, 2026-12-18: 8; Easy, Normal, Hard with gentle catch-up; lanes, not a racing line; 1 to 7 racers chosen; a random grid place kept on restart) | M7.0 |
+| Which game server for online play, and who sets it up? | M8.0 |
+| Does the seed or the player pick the new places (city, desert, snow)? Does a seed ever pick night or weather itself? | M13.0 |
 
 ## Where each known issue is dealt with
 

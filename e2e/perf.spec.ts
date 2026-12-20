@@ -1,4 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { config } from '../src/config';
+import { generateWorld } from '../src/gen';
+import { createFrameMeter } from '../src/render/frameMeter';
+import { NEUTRAL_INPUT } from '../src/sim/input';
+import { loadRapier } from '../src/sim/physics/rapier';
+import { createRacing, type RacingSetup } from '../src/sim/racers';
 import { slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -9,7 +15,8 @@ declare const process: { env: Record<string, string | undefined> };
  * Leave the window in front while it runs, with the laptop plugged in and little else open.
  *
  * Options: `$env:SEEDS = "7,8"` for other seeds; `$env:PARTS = "0"` to skip the runs with parts switched off;
- * `$env:EXTRA = "shadows=off"` to add an address option to every run.
+ * `$env:EXTRA = "shadows=off"` to add an address option to every run. The race of 8 alone (M7.6, about 8 minutes):
+ * `npm run perf -- -g "race of 8"`.
  */
 const seeds = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [1, 7, 8, 20, 2024];
 const withParts = process.env.PARTS !== '0';
@@ -76,6 +83,145 @@ async function holdThrottle(page: Page): Promise<void> {
   expect(speed, 'the car drives off with W held').toBeGreaterThan(3);
 }
 
+/** A frame of a race as the page drew it (M7.6): how long it took, the step after it, the screen, and what was drawn. */
+interface RaceFrame {
+  ms: number;
+  step: number;
+  screen: string;
+  /** Karts sliding, read every sixth frame (reading every kart's state costs a little). */
+  sliding: number;
+  triangles: number;
+  calls: number;
+}
+
+const SPS = config.sim.stepsPerSecond;
+const COUNTDOWN = config.sim.race.countdown * SPS;
+/** How long the race of 8 is timed after "go", in seconds: past the pack's first slides on seeds 1, 7 and 8 (13.5, 5 and 10 s). */
+const RACE_TIMED = 25;
+const QUALITIES = { High: 'high', Low: 'low' } as const;
+
+/**
+ * Times every frame the page draws until `stop` says so, from the page's own frames (`requestAnimationFrame`): with
+ * `sync=1` the time between two is what a frame cost, the steps taken in it included. Gives up after 90 s.
+ */
+async function timeFrames(page: Page, until: { step: number } | 'run-on over'): Promise<RaceFrame[]> {
+  return page.evaluate(
+    (until) =>
+      new Promise<RaceFrame[]>((done) => {
+        const frames: RaceFrame[] = [];
+        const from = performance.now();
+        let before = -1;
+        let n = 0;
+        let sliding = 0;
+        let triangles = 0;
+        let calls = 0;
+        let over = false;
+        const tick = (now: number): void => {
+          const drive = window.seedCircuit.drive!;
+          const screen = document.body.dataset.screen ?? '';
+          const step = drive.state()?.step ?? 0;
+          if (n % 6 === 0) {
+            const racing = drive.racing();
+            sliding = racing ? racing.states.filter((state) => state.drift.phase === 'slide').length : 0;
+            over = screen === 'results' && !!racing?.over;
+            ({ triangles, calls } = window.seedCircuit.view!.stats());
+          }
+          n++;
+          if (before >= 0) frames.push({ ms: now - before, step, screen, sliding, triangles, calls });
+          before = now;
+          const stop = until === 'run-on over' ? over : step >= until.step;
+          if (stop || now - from > 90_000) done(frames);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    until,
+  );
+}
+
+/** Opens a race against the racers and checks it is drawn on a graphics card. */
+async function openRace(page: Page, seed: number, query: string): Promise<string> {
+  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&mode=racers&racers=7&${query}${extra}`);
+  await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+  await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+  card = await page.evaluate(() => window.seedCircuit.view!.graphics());
+  expect(card, 'this browser is drawing in software, not on a graphics card').not.toMatch(/swiftshader|llvmpipe|software|basic render/i);
+  return page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    return `${canvas.width} by ${canvas.height}`;
+  });
+}
+
+/** A row from some of a race's frames, summed up as the page's frame meter sums them. */
+function raceRow(screen: string, seed: number, view: string, options: string, frames: readonly RaceFrame[]): Row {
+  expect(frames.length, `${view}: frames timed`).toBeGreaterThan(30);
+  const meter = createFrameMeter(frames.length, config.render.frames.target);
+  for (const frame of frames) meter.add(frame.ms);
+  const stats = meter.stats();
+  return {
+    screen,
+    seed,
+    view,
+    options: `${options}, ${stats.count} frames`,
+    median: stats.median,
+    p95: stats.p95,
+    worst: stats.worst,
+    slow: stats.slow,
+    triangles: Math.max(...frames.map((frame) => frame.triangles)),
+    calls: Math.max(...frames.map((frame) => frame.calls)),
+  };
+}
+
+/**
+ * A race of 8 (M7.6): 7 racers at Hard, your kart driven by a Hard racer (`standin=hard`) from the back of the grid, so
+ * the chase camera follows it in the pack. Every frame timed from "go" for `RACE_TIMED` seconds; and on its own the
+ * turn-one crowd, from a second before the first kart slides to 4 s after, when the pack slides through together and
+ * the smoke is thickest.
+ */
+async function raceOf8(page: Page, seed: number, quality: string, level: string): Promise<void> {
+  const screen = await openRace(page, seed, `skill=hard&grid=8&standin=hard&quality=${level}`);
+  const frames = (await timeFrames(page, { step: COUNTDOWN + RACE_TIMED * SPS })).filter((frame) => frame.step > COUNTDOWN);
+  rows.push(raceRow(screen, seed, 'race of 8', `${quality}, ${RACE_TIMED} s from go`, frames));
+  const first = frames.find((frame) => frame.sliding > 0);
+  expect(first, `a kart slides in the first ${RACE_TIMED} s`).toBeDefined();
+  const turn = frames.filter((frame) => frame.step >= first!.step - SPS && frame.step <= first!.step + 4 * SPS);
+  const most = Math.max(...turn.map((frame) => frame.sliding));
+  rows.push(raceRow(screen, seed, 'turn one', `${quality}, up to ${most} sliding, ${((first!.step - COUNTDOWN) / SPS).toFixed(1)} s from go`, turn));
+}
+
+/** Where your kart finishes in the run-on's race, a step from the start: worked out in Node once a seed. */
+const finishes = new Map<number, number>();
+const RUN_ON: RacingSetup = { racers: 7, skill: 'easy', yourSlot: 0, standIn: 'hard' };
+
+/**
+ * The race running on behind the results card (M7.5b, at up to `racers.results.speed` times real time, its steps in a
+ * frame held to `racers.results.budget` since M7.6): 7 Easy racers and your kart driven by a Hard racer from the front
+ * (`standin=hard`), so the racers finish 37 to 39 s of race after you (seeds 1, 7, 8; about 6 s at six times). Jumped
+ * to a second before your finish, then every frame timed from the results card until the race stops running on, and
+ * how long that took. The camera circles the track behind the card.
+ */
+async function runOn(page: Page, seed: number, quality: string, level: string): Promise<void> {
+  if (!finishes.has(seed)) {
+    const racing = createRacing(await loadRapier(), generateWorld(seed, config), config, RUN_ON);
+    let step = 0;
+    while (racing.field.states()[0]!.race!.phase !== 'finished' && step < 600 * SPS) {
+      racing.step(NEUTRAL_INPUT);
+      step++;
+    }
+    racing.free();
+    finishes.set(seed, step);
+  }
+  const screen = await openRace(page, seed, `skill=easy&grid=1&standin=hard&quality=${level}`);
+  await page.evaluate((target) => {
+    const drive = window.seedCircuit.drive!;
+    drive.run(Math.max(0, target - drive.state()!.step));
+  }, finishes.get(seed)! - SPS);
+  const frames = (await timeFrames(page, 'run-on over')).filter((frame) => frame.screen === 'results');
+  const steps = frames.length > 0 ? frames.at(-1)!.step - frames[0]!.step : 0;
+  const took = frames.reduce((sum, frame) => sum + frame.ms, 0) / 1000;
+  rows.push(raceRow(screen, seed, 'run-on', `${quality}, ${(steps / SPS).toFixed(1)} s of race in ${took.toFixed(1)} s`, frames));
+}
+
 /** Opens a view, lets it settle, then times three spells of three seconds and keeps the middle one. */
 async function measure(page: Page, seed: number, view: string, options: string, query: string, prepare?: (page: Page) => Promise<void>): Promise<void> {
   // sync=1: the page waits for the graphics card to finish each frame, so the time between frames is what a frame costs.
@@ -133,6 +279,19 @@ test.describe('at 1080p', () => {
     for (const [name, query] of Object.entries(drift)) {
       test(`seed ${seed}, a tier 3 slide, ${name}`, async ({ page }) => {
         await measure(page, seed, 'slide', name, query, holdSlide);
+      });
+    }
+  }
+  // A race of 8 (M7.6), at High and Low: the pack and turn one, then the run-on behind the results card.
+  for (const seed of seeds.slice(0, 3)) {
+    for (const [quality, level] of Object.entries(QUALITIES)) {
+      test(`seed ${seed}, race of 8, ${quality}`, async ({ page }) => {
+        test.setTimeout(180_000);
+        await raceOf8(page, seed, quality, level);
+      });
+      test(`seed ${seed}, race of 8, run-on, ${quality}`, async ({ page }) => {
+        test.setTimeout(240_000);
+        await runOn(page, seed, quality, level);
       });
     }
   }
