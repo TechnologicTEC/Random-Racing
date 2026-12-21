@@ -38,15 +38,47 @@ npm run build        # type checks, then a build in dist/
 npm run e2e          # browser tests and screenshots (saved in test-results/screens), about 47 minutes
 npm run perf         # frame times on the real graphics card (about 11 minutes, opens a browser window)
 npm run load         # how soon the built game can be raced on slow connections (about 3 minutes)
-npm run hosted       # the game built for GitHub Pages, opened and raced under /Random-Racing/
+npm run hosted       # the game built for GitHub Pages, opened and raced under /Random-Racing/, with a local game server
 npm run version1     # the version 1 table, a test a line, in the installed Chrome and Edge and in Firefox
+npm run server:test  # the game server's own tests (no browser, about a minute)
 ```
 
 Screenshots can be chosen with environment variables, for example `$env:SEEDS = "5,6,7"; $env:SHEETS = "1,21"; npm run e2e`. `LOOKS`, `LAPS` and `TIMES` choose the close views, the points of the lap and the times of day of the 3D pictures (see `e2e/world.spec.ts`).
 
+## The game server
+
+Multiplayer goes through a small game server in `server/`: a Cloudflare Worker (`server/index.ts`) with one Durable Object a room (`server/roomObject.ts`), running the room's rules in `src/net/room.ts`. `POST /rooms` makes a room and answers its code; `GET /rooms/CODE` is the room's WebSocket. It lets in only the game's own addresses (`ALLOWED_ORIGINS` in `server/wrangler.jsonc`: the live site, and the laptop's 127.0.0.1 ports).
+
+```powershell
+npm run server       # the server on this laptop, http://127.0.0.1:8787 (wrangler dev; no Cloudflare login needed)
+npm run server:test  # its tests, against its own copy on port 8788
+```
+
+The game finds its server by the address it was built with, `VITE_ROOM_SERVER` (`import.meta.env.VITE_ROOM_SERVER`); with `dev=1`, `server=` in the page's address points it elsewhere. Each port has its own rooms: 8787 `npm run server`, 8788 `npm run server:test`, 8789 the local preview, 8790 `npm run hosted`'s.
+
+After changing `server/wrangler.jsonc`, make the server's types again: `npx wrangler types server/worker-configuration.d.ts --config server/wrangler.jsonc --strict-vars false`.
+
+## The preview
+
+Before a milestone with online play is merged, it is raced on a preview: the branch's game and a game server of its own, in one Worker called `random-racing-preview` on the account's workers.dev subdomain (`env.preview` in `server/wrangler.jsonc`). The Worker serves the game's files from `dist/` (Workers static assets) and sends `/rooms` to its own rooms. The live site and the live server are not touched.
+
+```powershell
+npx wrangler login                        # once on the laptop, with the Cloudflare account
+npm run preview -- <subdomain>            # builds and publishes https://random-racing-preview.<subdomain>.workers.dev
+npm run preview -- <subdomain> --dry-run  # everything but the upload (no login needed)
+npm run preview -- --local                # the same Worker on this laptop, http://127.0.0.1:8789 (Ctrl+C stops it)
+```
+
+`npm run preview` (`tools/preview.mjs`) builds the game for the site's root with the preview's address as its server (`npm run build` with `VITE_ROOM_SERVER` set), then runs `wrangler deploy --env preview` with that address added to the preview's `ALLOWED_ORIGINS`. The whole address works in place of the subdomain, and so does `$env:PREVIEW_SERVER`. The subdomain is on the Cloudflare dashboard (Workers & Pages, Account details). If Cloudflare puts the Worker at another address than the one given, the script says so: run it again with that address. Run it again to publish a newer build. Since it fills `dist/` for the site's root, run `npm run build:pages` again before anything that needs the Pages build.
+
 ## Publishing
 
-`main` is published to GitHub Pages, https://technologictec.github.io/Random-Racing/, by `.github/workflows/pages.yml` on every push: `npm ci`, then `npm run build:pages`, which builds for that address. It can also be run by hand from the repository's Actions tab.
+Two GitHub workflows publish `main`; neither publishes a branch.
+
+- **The game:** `.github/workflows/pages.yml` publishes it to GitHub Pages, https://technologictec.github.io/Random-Racing/, on every push: `npm ci`, then `npm run build:pages`, which builds for that address. The game server's address comes from the repository variable `ROOM_SERVER` (Settings, Secrets and variables, Actions, Variables; for example `https://random-racing-server.<subdomain>.workers.dev`, with no slash at the end), passed to the build as `VITE_ROOM_SERVER`. Without it the game is built with no server (the run shows a warning) and Multiplayer can't reach one. Changing the variable publishes nothing by itself: run the workflow again by hand.
+- **The game server:** `.github/workflows/server.yml` deploys it as `random-racing-server` (`npx wrangler deploy --config server/wrangler.jsonc`, after the server's type check) on a push to `main` that changes what it is built from (`server/`, `src/net/`, `src/config.ts`, `src/sim/places.ts`, `src/gen/version.ts` or the workflow). It needs the repository secrets `CLOUDFLARE_API_TOKEN` (a token from Cloudflare's "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`; while either is missing it deploys nothing and says why. Its Durable Object's storage (the rooms) is kept across deploys.
+
+Both can also be run by hand from the repository's Actions tab. The game server runs on Cloudflare's free plan: 100,000 requests a day, starting again at 00:00 UTC (1 pm in New Zealand summer); when they run out, rooms fail to open until then and the game says so.
 
 ## How a world is generated
 

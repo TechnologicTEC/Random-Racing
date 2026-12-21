@@ -28,6 +28,22 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # The game server's address (M8.8), from the repository variable ROOM_SERVER (Settings, Secrets and variables,
+      # Actions, Variables), such as https://random-racing-server.<subdomain>.workers.dev. Without it the game is built
+      # with no server, and Multiplayer can't reach one. Changing it publishes nothing: run this workflow by hand.
+      - name: The game server's address
+        env:
+          ROOM_SERVER: ${{ vars.ROOM_SERVER }}
+        run: |
+          if [ -z "$ROOM_SERVER" ]; then
+            echo "::warning title=No game server::The repository variable ROOM_SERVER is not set, so the game is built without a game server and Multiplayer can't reach one."
+          elif [[ "$ROOM_SERVER" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+            echo "VITE_ROOM_SERVER=$ROOM_SERVER" >> "$GITHUB_ENV"
+            echo "The game will use the game server at $ROOM_SERVER"
+          else
+            echo "::error title=ROOM_SERVER::The repository variable ROOM_SERVER must be an https:// address with nothing after the name, such as https://random-racing-server.<subdomain>.workers.dev"
+            exit 1
+          fi
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
