@@ -47,6 +47,8 @@ export type Screen =
   | { name: 'yourName'; code: string }
   /** In a room between races (M8.7a): its lobby. Also while the link to the room opens, before the room is known. */
   | { name: 'lobby' }
+  /** "Leave room?" (M8.7a): Esc in the lobby asks first, so a stray Esc never leaves the room. Stay, or Leave room. */
+  | { name: 'leaveRoom' }
   /** Racing online (M8.7a). */
   | { name: 'online' }
   /** Watching a race joined too late for, or still loading when it went (M8.7a); in the next one. */
@@ -70,7 +72,8 @@ export type SettingsFrom = { name: 'title' } | { name: 'paused'; from: DriveKind
  *
  * Online (M8.7a): `multiplayer` opens the Multiplayer card; `host` and `join` go into a room's lobby; `startOnline` is
  * the host's Start race (`start` is the time trial's), which asks the server and stays in the lobby; `leave` leaves the
- * room. The server's news: `go` (into the race) or `watch` (`raceMove`), `raceEnded` (its results), `backToLobby`, and
+ * room; `askLeave` is Esc in the lobby, which asks first (the "Leave room?" card, whose Stay is `back`). The server's
+ * news: `go` (into the race) or `watch` (`raceMove`), `raceEnded` (its results), `backToLobby`, and
  * `lost` (the room refused you, closed, or could not be reached: back on the Multiplayer card, with the page's message).
  * `finished` is your own kart's finish, online as in single player.
  */
@@ -99,6 +102,7 @@ export type Move =
   | 'join'
   | 'startOnline'
   | 'leave'
+  | 'askLeave'
   | 'go'
   | 'watch'
   | 'raceEnded'
@@ -131,6 +135,7 @@ export const MOVES: readonly Move[] = [
   'join',
   'startOnline',
   'leave',
+  'askLeave',
   'go',
   'watch',
   'raceEnded',
@@ -245,6 +250,15 @@ export function move(screen: Screen, m: Move): Screen | null {
       if (m === 'go') return ONLINE;
       if (m === 'watch') return WATCHING;
       if (m === 'leave' || m === 'lost') return MULTIPLAYER;
+      // Esc asks first; the card's own Leave room row was chosen on purpose and leaves at once.
+      if (m === 'askLeave') return { name: 'leaveRoom' };
+      return null;
+    case 'leaveRoom':
+      if (m === 'back') return LOBBY;
+      if (m === 'leave' || m === 'lost') return MULTIPLAYER;
+      // The race starting while the card is open takes the player in, as from the lobby.
+      if (m === 'go') return ONLINE;
+      if (m === 'watch') return WATCHING;
       return null;
     case 'online':
       // Esc does not pause an online race: it opens the online card over it.
@@ -290,7 +304,7 @@ export function raceGoesOn(screen: Screen): boolean {
  * no island best and saves no ghost; G and T do nothing in it.
  */
 export function inRoom(screen: Screen): boolean {
-  return screen.name === 'lobby' || raceGoesOn(screen);
+  return screen.name === 'lobby' || screen.name === 'leaveRoom' || raceGoesOn(screen);
 }
 
 /** Whether C (and the controller's Y) may change the camera: only in free driving. In a race the race is driven, not watched. */
@@ -301,21 +315,24 @@ export function cameraFree(screen: Screen): boolean {
 /**
  * What Esc and the controller's B do on a screen: pause the driving, resume from the pause, leave the results or the
  * favourites, or race no favourite once its island is in. Online (M8.7a): the online card over a race or watching and
- * back from it, back from the Multiplayer and name cards, and out of the room from its lobby and the results.
+ * back from it, back from the Multiplayer and name cards. Esc never leaves a room at once: in the lobby it asks first
+ * ("Leave room?", where Esc again stays), and on the online results it does nothing (they go back to the lobby by
+ * themselves after `online.resultsFor`).
  */
 export function backMove(screen: Screen): Move | null {
   if (screen.name === 'race' || screen.name === 'free' || screen.name === 'online' || screen.name === 'watching') return 'pause';
   if (screen.name === 'paused' || screen.name === 'onlineMenu') return 'resume';
   if (screen.name === 'results' || screen.name === 'favourites') return 'quit';
   if (screen.name === 'loading' && screen.then === 'race') return 'quit';
-  if (screen.name === 'lobby' || screen.name === 'onlineResults') return 'leave';
+  if (screen.name === 'lobby') return 'askLeave';
   if (
     screen.name === 'settings' ||
     screen.name === 'controls' ||
     screen.name === 'single' ||
     screen.name === 'raceSetup' ||
     screen.name === 'multiplayer' ||
-    screen.name === 'yourName'
+    screen.name === 'yourName' ||
+    screen.name === 'leaveRoom'
   ) {
     return 'back';
   }
@@ -371,6 +388,9 @@ export function menuFor(screen: Screen, starred = false, options: MenuOptions = 
       return [{ label: 'Resume', move: 'resume' }, { label: 'Settings', move: 'settings' }, leave];
     case 'onlineResults':
       return [star, leave];
+    case 'leaveRoom':
+      // Stay first, and chosen: a second stray Enter keeps the player in the room.
+      return [{ label: 'Stay', move: 'back' }, leave];
     case 'paused':
       return [
         { label: 'Resume', move: 'resume' },
