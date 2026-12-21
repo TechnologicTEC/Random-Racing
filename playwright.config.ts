@@ -5,7 +5,7 @@ export default defineConfig({
   // Frame times on a real graphics card have their own run (`npm run perf`, playwright.perf.config.ts), and so
   // has the built game's load time (`npm run load`, playwright.load.config.ts), and the game as hosted
   // (`npm run hosted`, playwright.hosted.config.ts) and the version 1 table (`npm run version1`, playwright.version1.config.ts).
-  testIgnore: /(perf|load|hosted|version1)\.spec\.ts/,
+  testIgnore: /(perf|load|hosted|version1|server)\.spec\.ts/,
   outputDir: 'test-results',
   fullyParallel: true,
   // Each page generates whole islands and draws in software (a flying page takes about a second a frame since the grass, 14d).

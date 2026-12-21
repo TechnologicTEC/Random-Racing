@@ -1,0 +1,35 @@
+// The game server (M8.3): a Cloudflare Worker with one Durable Object a room. Run it locally with `npm run server`
+// (port 8787) and test it with `npm run server:test` (port 8788). After changing this file, make the types again:
+//   npx wrangler types server/worker-configuration.d.ts --config server/wrangler.jsonc --strict-vars false
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "random-racing-server",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
+  "vars": {
+    // The game's addresses allowed to make rooms and join them, by the browser's Origin header, comma-separated:
+    // the live site, then the development server, `npm run load` and `npm run hosted` on the laptop.
+    "ALLOWED_ORIGINS": "https://technologictec.github.io,http://127.0.0.1:5173,http://127.0.0.1:4173,http://127.0.0.1:4174",
+    // "on" only for the server's tests (`--var ROOM_TEST:on`): a new room may then ask for its timers sped up.
+    "ROOM_TEST": "off"
+  },
+  "env": {
+    // The preview (M8.8): the branch's game and its own server on Tane's workers.dev, with its own rooms.
+    "preview": {
+      "name": "random-racing-preview",
+      "durable_objects": {
+        "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }]
+      },
+      "vars": {
+        // M8.8 adds the preview's own address.
+        "ALLOWED_ORIGINS": "https://technologictec.github.io,http://127.0.0.1:5173,http://127.0.0.1:4173,http://127.0.0.1:4174",
+        "ROOM_TEST": "off"
+      }
+    }
+  }
+}

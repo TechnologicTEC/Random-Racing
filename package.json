@@ -9,14 +9,16 @@
     "build": "npm run typecheck && vite build",
     "build:pages": "npm run typecheck && vite build --base=/Random-Racing/",
     "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pure.json && tsc -p tsconfig.worker.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pure.json && tsc -p tsconfig.worker.json && tsc -p server/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "perf": "playwright test -c playwright.perf.config.ts",
     "load": "playwright test -c playwright.load.config.ts",
     "hosted": "playwright test -c playwright.hosted.config.ts",
-    "version1": "playwright test -c playwright.version1.config.ts"
+    "version1": "playwright test -c playwright.version1.config.ts",
+    "server": "wrangler dev --config server/wrangler.jsonc --local --ip 127.0.0.1 --port 8787 --persist-to server/.wrangler/state",
+    "server:test": "playwright test -c playwright.server.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

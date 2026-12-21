@@ -1,0 +1,2 @@
+# wrangler dev's local rooms and build files (`npm run server`, `npm run server:test`).
+.wrangler/
