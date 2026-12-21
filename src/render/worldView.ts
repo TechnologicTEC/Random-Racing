@@ -19,7 +19,10 @@ import { pixelRatioFor } from './quality';
 import { grassEye } from './grass';
 import { grassGrid } from './grassMaps';
 import { createGrassView } from './grassView';
+import { createNameTagsView } from './nameTagsView';
+import type { NameTag } from './nameTags';
 import { RACER_COLOURS, TERRAIN, toLinear, type Rgb } from './palette';
+import type { ShownKart } from './remoteKarts';
 import { createRoadMaterial, createRoadMesh } from './road';
 import { shadowReach } from './nearShadows';
 import { createShadeView } from './shadeView';
@@ -113,6 +116,17 @@ export interface WorldView {
   setGhost(pose: KartPose | null, opacity: number): void;
   /** Draws the computer racers (M7.5b), racer 1's pose first, each in its colour (`RACER_COLOURS`); a racer left out or null is hidden. */
   setRacers(poses: readonly (KartPose | null)[]): void;
+  /**
+   * Draws the karts from the network (M8.7b; `shownKart` of each `DrawnKart`), each in its colour (`slotColour`) and as
+   * solid as given, with its drift's effects; one left out or null is hidden. Apart from the racers: a race online has
+   * no racers of its own, only those that come over the network.
+   */
+  setKarts(karts: readonly (ShownKart | null)[]): void;
+  /**
+   * Name tags over karts (M8.7b), one a kart or null, in the kart's colour, shrinking with the distance from the camera,
+   * hidden from `range` metres (`online.tagRange`) and where the ground hides the kart (`nameTags.ts`).
+   */
+  setNames(tags: readonly (NameTag | null)[], range: number): void;
   /** The pictures the drift's effects are drawn with, once loaded (`loadEffectTextures`). */
   setEffectTextures(textures: EffectTextures): void;
   /** The speed lines over the picture while a boost runs (`speedLines`); none for an empty list. */
@@ -227,13 +241,20 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   // The computer racers (M7.5b), each made the first time it is drawn, in its own colour.
   const racers: CarView[] = [];
   let racerTextures: EffectTextures | null = null;
+  // The karts from the network (M8.7b), each made the first time it is drawn, and made again if its colour changes.
+  const remotes: { view: CarView; colour: Rgb }[] = [];
+  /** Every kart view besides your own, for what is done to all of them. */
+  const others = (): CarView[] => [...racers, ...remotes.map((remote) => remote.view)];
+  // The name tags over the karts (M8.7b), HTML over the picture; nothing is added to the page until a tag is given.
+  const names = createNameTagsView(canvas);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5); every kart's effects glow.
   const bloom = createBloom(renderer, cfg.bloom);
   const karts = {
-    glowing: (): boolean => car.glowing() || racers.some((racer) => racer.glowing()),
+    glowing: (): boolean => car.glowing() || racers.some((racer) => racer.glowing()) || remotes.some((remote) => remote.view.glowing()),
     setForBloom: (on: boolean): void => {
       car.setForBloom(on);
       for (const racer of racers) racer.setForBloom(on);
+      for (const remote of remotes) remote.view.setForBloom(on);
     },
   };
   const speedLinesView = createSpeedLinesView(cfg.car);
@@ -271,6 +292,8 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   let levels: [number, number, number] = [0, 0, 0];
   /** The ground of the world shown, to tell how high the camera is above it. */
   let land: HeightField | null = null;
+  /** The ground's height at a point of the world shown, for whether it hides a name tag (M8.7b); nothing off the island's tile. */
+  const groundHeight = (x: number, z: number): number => (land ? sampleField(land, x, z, -Infinity) : -Infinity);
   /** The share of the light at a point of the world shown, less inside its tunnels (M6.2c); null with no tunnel. */
   let lightAt: ((x: number, y: number, z: number) => number) | null = null;
   /** The point the camera was last aimed at. */
@@ -302,7 +325,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       // The light left at a point, inside a tunnel less (M6.2c).
       lightAt = rooms ? (x, y, z) => tunnelLightAt(rooms(x, z), y, cfg.tunnels) : null;
       car.setShare(1);
-      for (const racer of racers) racer.setShare(1);
+      for (const other of others()) other.setShare(1);
       const winner = world.track.candidates[world.track.winnerIndex]!;
       // Ground far from the road is only ever seen from a distance, so it is drawn with fewer triangles; so is deep sea bed.
       const options = detailOptions(cfg, winner.line);
@@ -407,7 +430,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       smokeLight.copy(skyLight.color).multiplyScalar(light.skyStrength).add(new THREE.Color().copy(sun.color).multiplyScalar(light.sunStrength * 0.5));
       smokeLight.setRGB(Math.min(1, smokeLight.r), Math.min(1, smokeLight.g), Math.min(1, smokeLight.b));
       car.setLight(smokeLight);
-      for (const racer of racers) racer.setLight(smokeLight);
+      for (const other of others()) other.setLight(smokeLight);
       sun.position.set(light.sun.x, light.sun.y, light.sun.z).multiplyScalar(1000);
       sky.update(light);
       shade.setSun(light.sun);
@@ -494,11 +517,41 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       for (let k = poses.length; k < racers.length; k++) racers[k]!.set(null);
     },
 
+    setKarts(shown) {
+      shown.forEach((kart, k) => {
+        let remote: { view: CarView; colour: Rgb } | undefined = remotes[k];
+        if (!kart && !remote) return;
+        if (kart && remote && remote.colour.join() !== kart.colour.join()) {
+          scene.remove(remote.view.object);
+          remote.view.dispose();
+          remote = undefined;
+        }
+        if (!remote) {
+          if (!kart) return;
+          const view = createCarView(cfg.car, (material) => shade.patch(material), kart.colour);
+          if (racerTextures) view.setTextures(racerTextures);
+          view.setLight(smokeLight);
+          scene.add(view.object);
+          remote = remotes[k] = { view, colour: kart.colour };
+        }
+        remote.view.set(kart?.pose ?? null);
+        if (!kart) return;
+        remote.view.setOpacity(kart.opacity);
+        const { position } = kart.pose;
+        remote.view.setShare(lightAt ? lightAt(position.x, position.y, position.z) : 1);
+      });
+      for (let k = shown.length; k < remotes.length; k++) remotes[k]!.view.set(null);
+    },
+
+    setNames(tags, range) {
+      names.set(tags, range);
+    },
+
     setEffectTextures(textures) {
       car.setTextures(textures);
       racerTextures = textures;
       cold = true;
-      for (const racer of racers) racer.setTextures(textures);
+      for (const other of others()) other.setTextures(textures);
     },
 
     setSpeedLines(next) {
@@ -527,6 +580,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       renderer.render(scene, camera);
       bloom.render(scene, camera, karts);
       speedLinesView.render(renderer);
+      names.place(camera, land ? groundHeight : null, canvas.clientWidth, canvas.clientHeight);
     },
 
     finish() {
@@ -644,7 +698,8 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       sky.dispose();
       decor.dispose();
       car.dispose();
-      for (const racer of racers) racer.dispose();
+      for (const other of others()) other.dispose();
+      names.dispose();
       ghost.dispose();
       bloom.dispose();
       speedLinesView.dispose();
