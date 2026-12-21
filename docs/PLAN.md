@@ -223,7 +223,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
   - [x] **M8.7d** The race on the page: the session, the karts and tags, the 60 s, the results
   - [x] **M8.9** Speed: an online race in `npm run perf`
 - [x] **Check-in with Tane** and friends on the preview address (2026-12-22: all good, no tuning asked for)
-- [ ] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release
+- [x] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release (2026-12-22: no tuning asked for; PR #25 signed off and merged, the live site raced on, `v1.2.0` released)
 
 **Milestones 9 to 14** (plan each in plan mode first, on its own branch):
 
