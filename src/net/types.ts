@@ -147,6 +147,11 @@ export interface RoomView {
 /** One line of the results, first place first. */
 export interface ResultLine {
   slot: number;
+  /**
+   * The player's name as it was in the race (a late joiner may have taken the slot since); '' for a computer racer, whose
+   * name the game gives from its own list by slot.
+   */
+  name: string;
   /** The race's time in steps (with fractions); null for a kart placed by distance. */
   total: number | null;
   /** The player left during the race. */

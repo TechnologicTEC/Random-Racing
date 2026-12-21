@@ -330,9 +330,9 @@ function readRoom(value: unknown): RoomView | null {
 
 function readResult(value: unknown): ResultLine | null {
   if (!isObject(value)) return null;
-  const { slot, total, left } = value;
-  if (!isNumber(slot) || !(total === null || isNumber(total)) || typeof left !== 'boolean') return null;
-  return { slot, total, left };
+  const { slot, name, total, left } = value;
+  if (!isNumber(slot) || typeof name !== 'string' || !(total === null || isNumber(total)) || typeof left !== 'boolean') return null;
+  return { slot, name, total, left };
 }
 
 function readVec(value: unknown): { x: number; y: number; z: number } | null {

@@ -168,7 +168,7 @@ describe('room messages', () => {
     { type: 'welcome', slot: 2, token: 'abc123', room: { ...view, phase: 'racing', race }, rejoin: record(2) },
     { type: 'room', room: view },
     { type: 'go', race },
-    { type: 'results', order: [{ slot: 2, total: 9876.25, left: false }, { slot: 1, total: null, left: true }] },
+    { type: 'results', order: [{ slot: 2, name: 'Sam', total: 9876.25, left: false }, { slot: 1, name: 'Tane', total: null, left: true }] },
     { type: 'host', slot: 2 },
     { type: 'pong', t: 1234.5, server: 1_797_797_358_319 },
     { type: 'refused', why: 'full' },
@@ -187,6 +187,11 @@ describe('room messages', () => {
       expect(decodeClient(text)).toBeNull();
       expect(decodeServer(text)).toBeNull();
     }
+  });
+
+  it('reads a results line without its name as nothing', () => {
+    expect(decodeServer('{"type":"results","order":[{"slot":1,"total":null,"left":false}]}')).toBeNull();
+    expect(decodeServer('{"type":"results","order":[{"slot":1,"name":7,"total":null,"left":false}]}')).toBeNull();
   });
 
   it('refuses a game with another message version by name', () => {
