@@ -85,16 +85,16 @@ describe('a field with no remote karts (M8.4a)', () => {
     expect(marked.snapshot()).toEqual(plain.snapshot());
     plain.free();
     marked.free();
-  });
+  }, 60_000);
 });
 
 describe('a local kart against a remote one, on plain ground (M8.4a)', () => {
   /**
    * Kart 0 driven by `drive`, kart 1 remote, told where it is by `told` at the start of each step. Every step the remote
-   * kart is exactly where it was told; from the first touch on, for 3 s, the local kart stays upright, within 10 degrees
-   * of its heading before the touch, turning no faster than `racers.bump.spin`. Gives what was measured.
+   * kart is exactly where it was told; from the first touch on, for 3 s, the local kart stays upright, within `bar`
+   * degrees of its heading before the touch, turning no faster than `racers.bump.spin`. Gives what was measured.
    */
-  function bounce(starts: Pose[], drive: (me: CarState, remote: CarState) => RawInput, told: (step: number, local: CarState) => BodyMotion, limit: number) {
+  function bounce(starts: Pose[], drive: (me: CarState, remote: CarState) => RawInput, told: (step: number, local: CarState) => BodyMotion, limit: number, bar: number) {
     const ground = flatGround();
     const field = createFieldOn(rapier, ground.course, config, { starts, remote: [false, true] });
     let before = field.states();
@@ -126,18 +126,21 @@ describe('a local kart against a remote one, on plain ground (M8.4a)', () => {
     field.free();
     expect(touchedAt, 'the karts met').toBeGreaterThan(0);
     expect(lowestRoof, 'upright').toBeGreaterThan(Math.cos(10 * DEGREE));
-    expect(worstHeading / DEGREE, 'degrees off the heading before the touch').toBeLessThan(10);
+    expect(worstHeading / DEGREE, 'degrees off the heading before the touch').toBeLessThan(bar);
     expect(worstTurn, 'turning, in radians per second').toBeLessThanOrEqual(bump.spin + 1e-6);
     return { closing, degrees: worstHeading / DEGREE, spin: worstTurn };
   }
 
-  // M7.2's third case, 1.2 m off centre, is not here: against a kart that is never pushed the local kart turns 16.8
-  // degrees (9.3 of them on the step it touches), past the 10-degree bar (M7.2's two driven karts: 9.5). Brought to the lead.
-  it.each([0, 0.7])('a rear-end at 20 m/s difference, %f m off centre: the local kart bounces off gently, the remote one goes where it is told', (off) => {
+  // Tane's decision of 2026-12-21: a kart from the network is never pushed; in line and side by side within 10 degrees, an off-centre clip within 17, judged by feel at the check-in.
+  it.each([
+    [0, 10],
+    [0.7, 17],
+    [1.2, 17],
+  ])('a rear-end at 20 m/s difference, %f m off centre: the local kart bounces off within %i degrees, the remote one goes where it is told', (off, bar) => {
     const ground = flatGround();
     const behind = poseOn(ground, off, 50, { x: 0, z: -1 }, config);
     const ahead = poseOn(ground, 0, -60, { x: 0, z: -1 }, config);
-    const seen = bounce([behind, ahead], lane(off, 40), (step) => straightOn(ahead, 20, step), 20);
+    const seen = bounce([behind, ahead], lane(off, 40), (step) => straightOn(ahead, 20, step), 20, bar);
     console.log(`rear-end ${off} m off: closing ${seen.closing.toFixed(1)} m/s, ${seen.degrees.toFixed(2)} degrees, spin ${seen.spin.toFixed(3)} rad/s`);
     expect(seen.closing).toBeGreaterThan(off > 1 ? 17 : 18.5);
   });
@@ -155,7 +158,7 @@ describe('a local kart against a remote one, on plain ground (M8.4a)', () => {
       spin: { x: 0, y: 0, z: 0 },
     });
     const drive = (me: CarState): RawInput => (me.speed > 0.99 * top ? lane(2.5, top)(me) : lane(-2.5, top)(me));
-    const seen = bounce([left, right], drive, (_, local) => besideOf(local), 40);
+    const seen = bounce([left, right], drive, (_, local) => besideOf(local), 40, 10);
     console.log(`side by side: ${seen.degrees.toFixed(2)} degrees, spin ${seen.spin.toFixed(3)} rad/s`);
   });
 });

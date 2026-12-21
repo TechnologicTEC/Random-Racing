@@ -240,7 +240,8 @@ export function createFieldPhysics(rapier: Rapier, course: Course, cfg: PhysicsC
     },
     // Rapier makes no contacts between a body moved from outside and another, or a fixed collider, by default: kept so.
     setKinematic(on) {
-      bodies[k]!.setBodyType(on ? rapier.RigidBodyType.KinematicPositionBased : rapier.RigidBodyType.Dynamic, true);    },
+      bodies[k]!.setBodyType(on ? rapier.RigidBodyType.KinematicPositionBased : rapier.RigidBodyType.Dynamic, true);
+    },
     setNext(motion) {
       bodies[k]!.setNextKinematicTranslation(motion.position);
       bodies[k]!.setNextKinematicRotation(motion.rotation);
