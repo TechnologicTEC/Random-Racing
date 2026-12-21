@@ -213,7 +213,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
   - [x] **M8.7a** The screens, pure: Multiplayer, the lobby, watching, the address options (2026-12-21; Multiplayer hidden until M8.7c)
 - **Wave 2** (four sub-agents at once):
   - [x] **M8.3** The server (a Durable Object a room), tested through `wrangler dev` (2026-12-21; 8 connections, a race's messages at 10 times real speed, none dropped)
-  - [ ] **M8.6a** The online race without the page, through a fake relay
+  - [x] **M8.6a** The online race without the page, through a fake relay (2026-12-21; 8.3 KB/s a guest; a new host 2.2 s after the old stopped)
   - [x] **M8.6b** The link to the server (2026-12-21; checked against the local server)
   - [x] **M8.7b** The view: karts from the network and name tags (2026-12-21; tags HTML over the canvas)
 - **Wave 3** (two sub-agents at once):
