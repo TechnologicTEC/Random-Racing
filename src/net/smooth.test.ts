@@ -9,8 +9,8 @@ import { loadRapier } from '../sim/physics/rapier';
 import type { Quat, Vec3 } from '../sim/quat';
 import { createSim } from '../sim/sim';
 import { packKarts, unpackBinary } from './protocol';
-import { createSmoother, DRAW_AHEAD_S, FADE_OUT_MS } from './smooth';
-import type { DrawnKart, KartRecord } from './types';
+import { BEHIND_RATE, createSmoother, DRAW_AHEAD_S, FADE_OUT_MS } from './smooth';
+import type { DrawnKart, KartRecord, Smoother } from './types';
 
 const cfg = config.online;
 const BEHIND = cfg.drawBehind * 1000;
@@ -23,6 +23,7 @@ const IDENTITY: Quat = { x: 0, y: 0, z: 0, w: 1 };
 const sub = (a: Vec3, b: Vec3): Vec3 => vec(a.x - b.x, a.y - b.y, a.z - b.z);
 const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 const len = (a: Vec3): number => Math.sqrt(dot(a, a));
+const scaled = (a: Vec3, k: number): Vec3 => vec(a.x * k, a.y * k, a.z * k);
 const dist = (a: Vec3, b: Vec3): number => len(sub(a, b));
 const lerp = (a: Vec3, b: Vec3, t: number): Vec3 => vec(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
 /** A turn about the vertical by `angle` radians (test files may use Math.sin). */
@@ -45,6 +46,19 @@ function record(time: number, position: Vec3, velocity: Vec3 = vec(0, 0, 0), ext
     item: 0,
     effect: 0,
     ...extra,
+  };
+}
+
+/**
+ * Records along x at `speed` m/s, one every 50 ms from 0 to `until` (but not those `skip` says), each arriving `age` ms
+ * after it was taken: the function given back adds to the smoother those arrived by `now`.
+ */
+function stream(smoother: Smoother, speed: number, age: number, until: number, skip: (t: number) => boolean = () => false): (now: number) => void {
+  let next = 0;
+  return (now) => {
+    for (; next <= until && next + age <= now; next += 50) {
+      if (!skip(next)) smoother.add(record(next, vec((speed * next) / 1000, 0, 0), vec(speed, 0, 0)), next + age);
+    }
   };
 }
 
@@ -216,6 +230,98 @@ describe('createSmoother', () => {
     expect(xs[xs.length - 1]).toBe(-30);
   });
 
+  it('stops the guess past the newest record where a kart braking hard comes to rest, never drawing it going back', () => {
+    const smoother = createSmoother(cfg);
+    // 20 m/s down to 2 m/s in 50 ms: the guess slows at the most ACCEL_MAX allows and stops.
+    smoother.add(record(1000, vec(0, 0, 0), vec(20, 0, 0)), 1010);
+    smoother.add(record(1050, vec(0.55, 0, 0), vec(2, 0, 0)), 1060);
+    const xs: number[] = [];
+    for (let now = 1060; now < 2500; now += STEP_MS) xs.push(smoother.drawn(now)!.position.x);
+    for (let k = 1; k < xs.length; k++) expect(xs[k]!).toBeGreaterThanOrEqual(xs[k - 1]! - 1e-9);
+    // It comes to rest a little past the newest record: 2 m/s at the hardest braking allowed.
+    expect(xs[xs.length - 1]!).toBeGreaterThan(0.55);
+    expect(xs[xs.length - 1]!).toBeLessThan(0.55 + 0.1);
+  });
+
+  it('never draws a kart that hit a wall (its speed dropping and turning) going back along its new way', () => {
+    const smoother = createSmoother(cfg);
+    smoother.add(record(1000, vec(0, 0, 0), vec(20, 0, 0)), 1010);
+    smoother.add(record(1050, vec(0.6, 0, 0.1), vec(2, 0, 5)), 1060);
+    const way = vec(2 / Math.sqrt(29), 0, 5 / Math.sqrt(29));
+    let last = smoother.drawn(1060)!.position;
+    for (let now = 1060 + STEP_MS; now < 2500; now += STEP_MS) {
+      const at = smoother.drawn(now)!.position;
+      expect(dot(sub(at, last), way)).toBeGreaterThanOrEqual(-1e-9);
+      last = at;
+    }
+  });
+
+  it('eases into the next record after a 0.6 s gap in sending, with no jump over 0.5 m beyond the true movement', () => {
+    const smoother = createSmoother(cfg);
+    // Records every 50 ms along x at 30 m/s, 50 ms on the way, none from 1 s to 1.6 s.
+    const feed = stream(smoother, 30, 50, 3000, (t) => t > 1000 && t < 1600);
+    let worstJump = 0;
+    let last: { x: number; truth: number } | null = null;
+    for (let now = 0; now < 3000; now += STEP_MS) {
+      feed(now);
+      const drawn = smoother.drawn(now);
+      // From the first record's time on (before it, the kart waits where it first shows).
+      if (!drawn || now - smoother.behind() * 1000 < 0) continue;
+      const truth = 0.03 * (now - smoother.behind() * 1000);
+      if (last) worstJump = Math.max(worstJump, Math.abs(drawn.position.x - last.x - (truth - last.truth)));
+      last = { x: drawn.position.x, truth };
+    }
+    expect(worstJump).toBeLessThan(0.5);
+  });
+
+  it('eases into the next record after a 0.6 s gap in sending in a bend, with no jump over 0.5 m beyond the true movement', () => {
+    // Round a 40 m circle at 30 m/s; records every 50 ms, 50 ms on the way, none from 1 s to 1.6 s.
+    const radius = 40;
+    const rate = 30 / radius;
+    const at = (t: number): Vec3 => vec(radius * Math.sin((rate * t) / 1000), 0, radius * (1 - Math.cos((rate * t) / 1000)));
+    const smoother = createSmoother(cfg);
+    let next = 0;
+    let worstJump = 0;
+    let last: { drawn: Vec3; truth: Vec3 } | null = null;
+    for (let now = 0; now < 3000; now += STEP_MS) {
+      for (; next + 50 <= now; next += 50) {
+        const angle = (rate * next) / 1000;
+        if (next <= 1000 || next >= 1600) smoother.add(record(next, at(next), vec(30 * Math.cos(angle), 0, 30 * Math.sin(angle))), next + 50);
+      }
+      const drawn = smoother.drawn(now);
+      const target = now - smoother.behind() * 1000;
+      if (!drawn || target < 0) continue;
+      const truth = at(target);
+      if (last) worstJump = Math.max(worstJump, dist(sub(drawn.position, last.drawn), sub(truth, last.truth)));
+      last = { drawn: drawn.position, truth };
+    }
+    expect(worstJump).toBeLessThan(0.5);
+  });
+
+  it('draws the kart 0.1 s behind on a quick link, further behind on a slow one up to drawBehindMax, changing slowly', () => {
+    const behindAt = (age: number): number[] => {
+      const smoother = createSmoother(cfg);
+      const feed = stream(smoother, 30, age, 4000);
+      const behinds: number[] = [];
+      let lastX = -Infinity;
+      for (let now = 0; now < 4000; now += STEP_MS) {
+        feed(now);
+        const drawn = smoother.drawn(now);
+        if (!drawn) continue;
+        expect(drawn.position.x).toBeGreaterThanOrEqual(lastX);
+        lastX = drawn.position.x;
+        behinds.push(smoother.behind());
+      }
+      for (let k = 1; k < behinds.length; k++) expect(Math.abs(behinds[k]! - behinds[k - 1]!)).toBeLessThanOrEqual(BEHIND_RATE * STEP_MS / 1000 + 1e-12);
+      return behinds;
+    };
+    expect(behindAt(30).at(-1)).toBe(cfg.drawBehind);
+    const slow = behindAt(160).at(-1)!;
+    expect(slow).toBeGreaterThan(cfg.drawBehind + 0.02);
+    expect(slow).toBeLessThan(cfg.drawBehindMax);
+    expect(behindAt(400).at(-1)).toBe(cfg.drawBehindMax);
+  });
+
   it('never draws the kart going back in time when the clock is put back a little', () => {
     const smoother = createSmoother(cfg);
     smoother.add(record(1000, vec(0, 0, 0), vec(10, 0, 0)), 1050);
@@ -310,6 +416,8 @@ interface LinkRun {
   lost: number;
   late: number;
   frames: number;
+  /** How far behind the kart was drawn at each frame (s). */
+  behind: number[];
 }
 
 /** Below this turning rate (rad/s, the true yaw rate at the moment drawn) the kart is on a straight; above it, in a corner. */
@@ -318,12 +426,12 @@ const STRAIGHT_YAW_RATE = 0.15;
 /**
  * Sends the recorded lap through a fake link: a record every `sendEvery` steps, packed and unpacked as on the network,
  * each held up by `delay` ms plus up to `jitter` either way, one in 20 lost; frames drawn 60 times a second, half a step
- * out of line with the records. Each frame's drawn kart is compared with the true kart `drawBehind` before it.
+ * out of line with the records. Each frame's drawn kart is compared with the true kart as far before it as the smoother
+ * draws (`behind()`).
  */
-function runLink(delay: number, jitter: number, seed: number, drawBehind = cfg.drawBehind): LinkRun {
+function runLink(delay: number, jitter: number, seed: number): LinkRun {
   const rng = createRng(seed, 'world').fork(`link-${delay}`);
-  const behind = drawBehind * 1000;
-  const smoother = createSmoother({ ...cfg, drawBehind });
+  const smoother = createSmoother(cfg);
   const arrivals: { at: number; bytes: Uint8Array }[] = [];
   let lost = 0;
   truth.states.forEach((state, k) => {
@@ -338,8 +446,10 @@ function runLink(delay: number, jitter: number, seed: number, drawBehind = cfg.d
   arrivals.sort((a, b) => a.at - b.at);
   let newest = -Infinity;
   let next = 0;
-  const run: LinkRun = { straight: 0, corner: 0, jump: 0, turnJump: 0, back: 0, lost, late: 0, frames: 0 };
+  const run: LinkRun = { straight: 0, corner: 0, jump: 0, turnJump: 0, back: 0, lost, late: 0, frames: 0, behind: [] };
   let last: { drawn: DrawnKart; truth: ReturnType<typeof trueAt> } | null = null;
+  // The way the kart is going: its true velocity's, or, while it is (nearly) still, the last way it was going.
+  let way: Vec3 | null = null;
   const end = truth.times[truth.times.length - 1]!;
   for (let now = truth.times[0]! + STEP_MS / 2; now < end; now += STEP_MS) {
     while (next < arrivals.length && arrivals[next]!.at <= now) {
@@ -352,8 +462,9 @@ function runLink(delay: number, jitter: number, seed: number, drawBehind = cfg.d
       next++;
     }
     const drawn = smoother.drawn(now);
-    const target = now - behind;
+    const target = now - smoother.behind() * 1000;
     if (drawn === null || target < truth.times[0]!) continue;
+    run.behind.push(smoother.behind());
     const real = trueAt(target);
     const off = dist(drawn.position, real.position);
     if (Math.abs(real.yawRate) < STRAIGHT_YAW_RATE) run.straight = Math.max(run.straight, off);
@@ -363,7 +474,8 @@ function runLink(delay: number, jitter: number, seed: number, drawBehind = cfg.d
       run.jump = Math.max(run.jump, dist(moved, sub(real.position, last.truth.position)));
       run.turnJump = Math.max(run.turnJump, Math.abs(turnAngle(drawn.rotation, last.drawn.rotation) - turnAngle(real.rotation, last.truth.rotation)));
       const speed = len(real.velocity);
-      if (speed > 1) run.back = Math.max(run.back, -dot(moved, real.velocity) / speed);
+      if (speed > 1) way = scaled(real.velocity, 1 / speed);
+      if (way) run.back = Math.max(run.back, -dot(moved, way));
     }
     last = { drawn, truth: real };
     run.frames++;
@@ -383,7 +495,14 @@ function worst(runs: LinkRun[]): LinkRun {
     lost: most((run) => run.lost),
     late: most((run) => run.late),
     frames: most((run) => run.frames),
+    behind: runs.flatMap((run) => run.behind),
   };
+}
+
+/** The draw-behind a run settles on: its middle value over the lap's second half. */
+function settledBehind(run: LinkRun): number {
+  const half = [...run.behind.slice(run.behind.length / 2)].sort((a, b) => a - b);
+  return half[Math.floor(half.length / 2)]!;
 }
 
 const LINK_SEEDS = [1, 2, 3, 4, 5];
@@ -399,36 +518,21 @@ describe('a recorded seed 7 lap through a fake link (30 to 200 ms, ±40 ms jitte
     expect(run.late).toBeGreaterThan(20);
   });
 
-  for (const delay of [30, 60, 100]) {
+  for (const delay of [30, 60, 100, 150, 200]) {
     it(`at ${delay} ms, draws the kart within 0.3 m of its true path on straights and 1 m in corners, with no jump over 0.5 m and never backwards`, () => {
-      const run = worst(LINK_SEEDS.map((seed) => runLink(delay, 40, seed)));
+      const runs = LINK_SEEDS.map((seed) => runLink(delay, 40, seed));
+      const run = worst(runs);
       expect(run.straight).toBeLessThan(0.3);
       expect(run.corner).toBeLessThan(1);
       expect(run.jump).toBeLessThan(0.5);
       expect(run.back).toBe(0);
       expect(run.turnJump).toBeLessThan(0.15);
-    });
-  }
-
-  for (const delay of [150, 200]) {
-    it(`at ${delay} ms drawn 0.1 s behind, never jumps over 0.5 m or goes backwards, but can be further off its true path than 0.3 m and 1 m`, () => {
-      const run = worst(LINK_SEEDS.map((seed) => runLink(delay, 40, seed)));
-      expect(run.jump).toBeLessThan(0.5);
-      expect(run.back).toBe(0);
-      expect(run.turnJump).toBeLessThan(0.15);
-      // The newest record is up to 0.3 s old here, so the kart drawn 0.1 s behind is moved on for 0.2 s past it and
-      // more: a knock from a wall or a change of slide in that time cannot be foreseen.
-      expect(run.straight).toBeLessThan(1);
-      expect(run.corner).toBeLessThan(2);
-    });
-
-    it(`at ${delay} ms, meets every bar when drawn 0.2 s behind`, () => {
-      const run = worst(LINK_SEEDS.map((seed) => runLink(delay, 40, seed, 0.2)));
-      expect(run.straight).toBeLessThan(0.3);
-      expect(run.corner).toBeLessThan(1);
-      expect(run.jump).toBeLessThan(0.5);
-      expect(run.back).toBe(0);
-      expect(run.turnJump).toBeLessThan(0.15);
+      for (const behind of run.behind) {
+        expect(behind).toBeGreaterThanOrEqual(cfg.drawBehind);
+        expect(behind).toBeLessThanOrEqual(cfg.drawBehindMax);
+      }
+      // On a quick link it stays near the plan's 0.1 s.
+      if (delay <= 60) for (const one of runs) expect(settledBehind(one)).toBeLessThan(cfg.drawBehind + 0.015);
     });
   }
 });
