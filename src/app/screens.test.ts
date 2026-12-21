@@ -65,6 +65,8 @@ const WATCHING: Screen = { name: 'watching' };
 const ONLINE_MENU: Screen = { name: 'onlineMenu' };
 const WATCHING_MENU: Screen = { name: 'onlineMenu', watching: true };
 const ONLINE_RESULTS: Screen = { name: 'onlineResults' };
+/** Esc in the lobby asks first (M8.7a): Stay, or Leave room. */
+const LEAVE_ROOM: Screen = { name: 'leaveRoom' };
 const SETTINGS_ONLINE: Screen = { name: 'settings', from: { name: 'onlineMenu' } };
 const CONTROLS_ONLINE: Screen = { name: 'controls', from: { name: 'onlineMenu' } };
 const SETTINGS_WATCHING: Screen = { name: 'settings', from: { name: 'onlineMenu', watching: true } };
@@ -111,7 +113,10 @@ const TABLE: Array<[string, Screen, Partial<Record<Move, Screen>>]> = [
   ['the Multiplayer card', MULTIPLAYER, { host: LOBBY, join: LOBBY, back: TITLE }],
   ['the name card of a room’s link', YOUR_NAME, { join: LOBBY, back: TITLE }],
   // The host's Start asks the server; the server, not the player, moves the lobby on: into the race, or watching it.
-  ['the lobby', LOBBY, { startOnline: LOBBY, go: ONLINE, watch: WATCHING, leave: MULTIPLAYER, lost: MULTIPLAYER }],
+  // Its Leave room row leaves at once (chosen on purpose); Esc asks first.
+  ['the lobby', LOBBY, { startOnline: LOBBY, go: ONLINE, watch: WATCHING, leave: MULTIPLAYER, askLeave: LEAVE_ROOM, lost: MULTIPLAYER }],
+  // Stay goes back to the lobby; the race starting while it is open takes the player in as from the lobby.
+  ['the Leave room? card', LEAVE_ROOM, { back: LOBBY, leave: MULTIPLAYER, go: ONLINE, watch: WATCHING, lost: MULTIPLAYER }],
   // Esc opens the online card over the race, which goes on; finishing, or the server's end, brings the results.
   ['an online race', ONLINE, { pause: ONLINE_MENU, finished: ONLINE_RESULTS, ...ROOM_RACE_END }],
   ['watching a race', WATCHING, { pause: WATCHING_MENU, ...ROOM_RACE_END }],
@@ -140,13 +145,13 @@ describe('move: the screens and the moves between them', () => {
       [
         'back', 'controls', 'enterSeed', 'favourites', 'finished', 'freeDrive', 'loaded', 'newTrack', 'pause', 'quit', 'raceSeed', 'raceSetup', 'racers', 'restart', 'resume', 'settings', 'single', 'star', 'start',
         // M8.7a: online. The host's Start is `startOnline`, since `start` is the time trial's.
-        'multiplayer', 'host', 'join', 'startOnline', 'leave', 'go', 'watch', 'raceEnded', 'backToLobby', 'lost',
+        'multiplayer', 'host', 'join', 'startOnline', 'leave', 'askLeave', 'go', 'watch', 'raceEnded', 'backToLobby', 'lost',
       ].sort(),
     );
   });
 
   it('leaves every single player screen’s moves as they were: no online move from any of them but the title’s Multiplayer (M8.7a)', () => {
-    const online: Move[] = ['multiplayer', 'host', 'join', 'startOnline', 'leave', 'go', 'watch', 'raceEnded', 'backToLobby', 'lost'];
+    const online: Move[] = ['multiplayer', 'host', 'join', 'startOnline', 'leave', 'askLeave', 'go', 'watch', 'raceEnded', 'backToLobby', 'lost'];
     const single = [SINGLE, RACE_SETUP, LOADING, LOADING_TO_RACE, FAVOURITES, RACE, FREE, pausedFrom('race'), pausedFrom('free'), RESULTS, RACERS, PAUSED_RACERS, RESULTS_RACERS];
     for (const screen of [...single, settingsFrom('title'), settingsFrom('race'), controlsFrom('free'), SETTINGS_RACERS, CONTROLS_RACERS]) {
       for (const m of online) expect(move(screen, m), `${screen.name} ${m}`).toBeNull();
@@ -208,7 +213,8 @@ describe('what each screen does', () => {
   it('online (M8.7a): drives only in the race, with the race going on under every card of it and while watching', () => {
     expect(steps(ONLINE)).toBe(true);
     // Esc does not pause an online race: the kart coasts with nothing pressed, so nothing is read from the keys.
-    for (const screen of [MULTIPLAYER, YOUR_NAME, LOBBY, WATCHING, ONLINE_MENU, WATCHING_MENU, SETTINGS_ONLINE, CONTROLS_ONLINE, ONLINE_RESULTS]) expect(steps(screen), screen.name).toBe(false);
+    for (const screen of [MULTIPLAYER, YOUR_NAME, LOBBY, LEAVE_ROOM, WATCHING, ONLINE_MENU, WATCHING_MENU, SETTINGS_ONLINE, CONTROLS_ONLINE, ONLINE_RESULTS]) expect(steps(screen), screen.name).toBe(false);
+    expect(raceGoesOn(LEAVE_ROOM)).toBe(false);
     for (const screen of [ONLINE, WATCHING, ONLINE_MENU, WATCHING_MENU, SETTINGS_ONLINE, CONTROLS_ONLINE, SETTINGS_WATCHING, CONTROLS_WATCHING, ONLINE_RESULTS]) {
       expect(raceGoesOn(screen), screen.name).toBe(true);
     }
@@ -218,7 +224,7 @@ describe('what each screen does', () => {
   });
 
   it('knows the screens of a room, where no ghost, best or tuning panel belongs (M8.7a)', () => {
-    for (const screen of [LOBBY, ONLINE, WATCHING, ONLINE_MENU, WATCHING_MENU, SETTINGS_ONLINE, CONTROLS_ONLINE, SETTINGS_WATCHING, CONTROLS_WATCHING, ONLINE_RESULTS]) {
+    for (const screen of [LOBBY, LEAVE_ROOM, ONLINE, WATCHING, ONLINE_MENU, WATCHING_MENU, SETTINGS_ONLINE, CONTROLS_ONLINE, SETTINGS_WATCHING, CONTROLS_WATCHING, ONLINE_RESULTS]) {
       expect(inRoom(screen), screen.name).toBe(true);
       expect(againstRacers(screen), screen.name).toBe(false);
       expect(cameraFree(screen), screen.name).toBe(false);
@@ -228,20 +234,27 @@ describe('what each screen does', () => {
     }
   });
 
-  it('gives Esc a move on every online screen (M8.7a): back from the cards, the online card over a race, leaving the lobby and the results', () => {
+  it('gives Esc a move on the online screens (M8.7a): back from the cards, the online card over a race, and never out of the room at once', () => {
     expect(backMove(MULTIPLAYER)).toBe('back');
     expect(backMove(YOUR_NAME)).toBe('back');
-    expect(backMove(LOBBY)).toBe('leave');
+    // The lobby asks first, and Esc again on that card stays.
+    expect(backMove(LOBBY)).toBe('askLeave');
+    expect(move(LOBBY, 'askLeave')).toEqual(LEAVE_ROOM);
+    expect(backMove(LEAVE_ROOM)).toBe('back');
+    expect(move(LEAVE_ROOM, 'back')).toEqual(LOBBY);
     expect(backMove(ONLINE)).toBe('pause');
     expect(backMove(WATCHING)).toBe('pause');
     expect(backMove(ONLINE_MENU)).toBe('resume');
     expect(backMove(WATCHING_MENU)).toBe('resume');
     expect(backMove(SETTINGS_ONLINE)).toBe('back');
     expect(backMove(CONTROLS_WATCHING)).toBe('back');
-    expect(backMove(ONLINE_RESULTS)).toBe('leave');
+    // The results go back to the lobby by themselves (`online.resultsFor`): Esc does nothing there.
+    expect(backMove(ONLINE_RESULTS)).toBeNull();
     for (const [, screen] of TABLE) {
       const m = backMove(screen);
       if (m) expect(move(screen, m), `${screen.name} ${m}`).not.toBeNull();
+      // No screen of a room is left by Esc.
+      if (inRoom(screen)) expect(m, screen.name).not.toBe('leave');
     }
   });
 
@@ -285,6 +298,15 @@ describe('the menus', () => {
         { label: 'Leave room', move: 'leave' },
       ]);
     }
+  });
+
+  it('asks before Esc leaves the lobby: Stay, chosen, then Leave room (M8.7a)', () => {
+    expect(menuFor(LEAVE_ROOM)).toEqual([
+      { label: 'Stay', move: 'back' },
+      { label: 'Leave room', move: 'leave' },
+    ]);
+    expect(menuFor(LEAVE_ROOM)[firstChoice(LEAVE_ROOM)]!.label).toBe('Stay');
+    expect(cardRows(LEAVE_ROOM, DEFAULT_SETTINGS)).toBeNull();
   });
 
   it('offers to star the island or leave the room on the online results; the server takes everyone back to the lobby (M8.7a)', () => {
