@@ -22,7 +22,7 @@ import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
 import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
-import { remoteCar, shownKart } from '../render/remoteKarts';
+import { remoteCar, shownKart, slotColour, type ShownKart } from '../render/remoteKarts';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
 import { createDevices } from '../input/devices';
@@ -351,6 +351,8 @@ const GUEST_KEYS = 'C copies the link; Esc to leave.';
 const ONLINE_KEYS = `${DRIVING_HINT} Esc opens the room’s card (the race goes on), M mutes.`;
 /** `drive.run` and `drive.replay` in an online race (M8.7d): it is stepped by the shared clock, never at once. */
 const ONLINE_NOT_RUN = 'An online race is stepped by the shared clock, not at once: drive it with standin= (with dev=1)';
+/** The corner card on the online results (M8.7d): Esc does nothing there, and everyone goes back to the room by themselves. */
+const ONLINE_RESULTS_KEYS = 'Up and down choose, Enter picks. Everyone goes back to the room by themselves.';
 /** The corner card while watching an online race (M8.7d). */
 const WATCH_KEYS = 'You are in the next race. Left and right watch another kart; Esc opens the room’s card, M mutes.';
 /** On the Favourites card (M5.5b). */
@@ -833,9 +835,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /**
    * The karts from the network in an online race (M8.7d; the last `Session.kartsToDraw`, `drawnNow`), as M8.7b draws them:
    * in their slots' colours with their effects and trails, the smoke of a pack thinned; name tags over the players'
-   * karts. Gives your kart's share of its smoke.
+   * karts. Gives them, for the view's `setKarts` after your own, and your kart's share of its smoke.
    */
-  const drawOnlineKarts = (run: Session, you: CarState | null): number => {
+  const onlineKarts = (run: Session, you: CarState | null): { others: (ShownKart | null)[]; yourSmoke: number } => {
     const local = performance.now();
     const seconds = onlineDrawnAt === null ? 0 : Math.max(0, (local - onlineDrawnAt) / 1000);
     onlineDrawnAt = local;
@@ -854,19 +856,17 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       if (!car) trailCars.set(then, (car = remoteCar(then, step, resting!, tuned)));
       return car;
     };
-    view.setKarts(
-      resting
-        ? karts.map((kart) => {
-            const trail = shownParts.effects ? onlineDrawing.trail(kart, at).map(({ step, kart: then }) => drawable(step, then)) : [];
-            const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at);
-            return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
-          })
-        : [],
-    );
+    const others = resting
+      ? karts.map((kart) => {
+          const trail = shownParts.effects ? onlineDrawing.trail(kart, at).map(({ step, kart: then }) => drawable(step, then)) : [];
+          const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at);
+          return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
+        })
+      : [];
     const tags = nameTags(karts, new Set(run.race.players), raceNamesNow);
     view.setNames(tags, config.online.tagRange);
     tagsNow = tags.flatMap((tag) => (tag ? [tag.name] : []));
-    return onlineSmoke.get(yourKey) ?? 1;
+    return { others, yourSmoke: onlineSmoke.get(yourKey) ?? 1 };
   };
   /**
    * The card a watcher sees in the top right corner (M8.7d): whose kart the camera is on and its lap, the clock to the
@@ -920,11 +920,24 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const state = online ? onlineDrawing.shown() : sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
     const others = state && field && !online ? driving.others() : [];
     const smoke = state && !online ? packShares([state, ...others]) : [];
-    const yourSmoke = online ? drawOnlineKarts(online, state) : (smoke[0] ?? 1);
+    const net = online ? onlineKarts(online, state) : null;
+    const yourSmoke = net ? net.yourSmoke : (smoke[0] ?? 1);
     const trail = online ? onlineDrawing.recent() : driving.recent();
     const drawnAt = online ? onlineDrawing.moment() : driving.moment();
     const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step), yourSmoke) : null;
-    view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
+    const yourPose = pose && !shownParts.effects ? { ...pose, sprites: [] } : pose;
+    if (online && net) {
+      // Online your kart is in your room slot's colour, as the others see it (slot 1 the kart's own): drawn first among the
+      // karts from the network, the view's own kart (always the kart's own colour) hidden.
+      const you = online.yours >= 0 && !online.left ? online.slots[online.yours]! : 1;
+      view.setCar(null);
+      // No nulls: `WorldView.setKarts` leaves a hole in its list of kart views for a null before a kart it has not made
+      // yet, and then reads the hole (M8.7d found it: a watcher's page stopped drawing). A kart faded out is left out.
+      const karts = [yourPose ? { pose: yourPose, colour: slotColour(you), opacity: 1 } : null, ...net.others];
+      view.setKarts(karts.filter((kart): kart is ShownKart => kart !== null));
+    } else {
+      view.setCar(yourPose);
+    }
     drawRacers(others, smoke);
     drawPack();
     if (online) drawWatchCard(online);
@@ -1080,7 +1093,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     ref('hint').textContent =
       screen.name === 'favourites'
         ? FAVOURITES_HINT
-        : menuFor(screen).length > 0
+        : screen.name === 'onlineResults'
+          ? ONLINE_RESULTS_KEYS
+          : menuFor(screen).length > 0
           ? menuHint
           : screen.name === 'race'
             ? `${DRIVING_HINT}${screen.racers ? '' : ' G shows or hides the ghost.'} Esc pauses, M mutes.`

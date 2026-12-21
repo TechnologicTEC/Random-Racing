@@ -1,7 +1,8 @@
-import { expect, firefox, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, firefox, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { slotCss } from '../src/app/lobby';
 import { RACER_NAMES } from '../src/app/racersCard';
 import { decodeServer, encodeMessage, PROTOCOL } from '../src/net/protocol';
+import type { RoomSettings } from '../src/net/types';
 import { openMultiplayer } from './menus';
 
 /**
@@ -346,23 +347,52 @@ test('pictures of the Multiplayer card, the name card and the lobby, the host’
  * so two or three of them race at once in software.
  */
 const RACE = 'quality=low&still=1&dev=1';
-const SMALL = { width: 960, height: 540 };
+/**
+ * A racing page with nothing but the island, the road and the karts drawn: Chromium draws in software at about 1.5
+ * frames a second with the trees, grass, sea and shadows (667 ms a frame, measured), and an online race is stepped by
+ * the shared clock at most `maxStepsPerFrame` steps a frame, never caught up, so its kart would crawl.
+ */
+const LIGHT_RACE = `${RACE}&decor=off&grass=off&water=off&shadows=off`;
+const SMALL = { width: 640, height: 360 };
 const SKILLS = ['Easy', 'Normal', 'Hard'] as const;
 const raceState = (page: Page) => page.evaluate(() => window.seedCircuit.view!.online.race());
 const pad = (seed: number) => String(seed).padStart(5, '0');
 
+/**
+ * Chromium drawing on the graphics card, as `npm run load` launches it (`playwright.load.config.ts`): in software it
+ * draws a racing page at about 4.6 frames a second even light (217 ms a frame, measured), and an online race is stepped
+ * by the shared clock at most `maxStepsPerFrame` steps a frame, never caught up, so its karts would go at 40% speed.
+ * Firefox draws them at 60 frames a second as it is.
+ */
+async function racingBrowser(browser: Browser, browserName: string): Promise<{ racing: Browser; done: () => Promise<void> }> {
+  if (browserName !== 'chromium') return { racing: browser, done: async () => {} };
+  const racing = await chromium.launch({ args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+  return { racing, done: () => racing.close() };
+}
+
 /** A player's page in its own context of `browser`, small unless told. */
 async function racePage(browser: Browser, viewport = SMALL): Promise<Page> {
   const context: BrowserContext = await browser.newContext({ viewport, baseURL: ORIGIN });
-  return context.newPage();
+  const page = await context.newPage();
+  page.on('pageerror', (error) => pageErrors.push(`${error.message}\n${error.stack ?? ''}`));
+  return page;
 }
+
+/** Errors thrown on the racing pages (one thrown in the frame loop stops the page drawing): none, at each test's end. */
+const pageErrors: string[] = [];
+test.beforeEach(() => {
+  pageErrors.length = 0;
+});
+test.afterEach(() => {
+  expect(pageErrors, 'errors thrown on the pages').toEqual([]);
+});
 
 /**
  * The host: opens seed `seed` named `name` (`extra`: `&standin=normal`, say), Host a room from the Multiplayer card, and
  * in the lobby sets the racers and their skill. Gives the room's code and link.
  */
-async function hostRace(page: Page, seed: number, name: string, extra: string, racers: number, skill: (typeof SKILLS)[number]): Promise<{ code: string; link: string }> {
-  await page.goto(`/?seed=${seed}&${RACE}&name=${name}${extra}`);
+async function hostRace(page: Page, seed: number, name: string, extra: string, racers: number, skill: (typeof SKILLS)[number], drawn = LIGHT_RACE): Promise<{ code: string; link: string }> {
+  await page.goto(`/?seed=${seed}&${drawn}&name=${name}${extra}`);
   await expect(body(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
   await expect(body(page)).toHaveAttribute('data-screen', 'title');
   await openMultiplayer(page);
@@ -372,19 +402,33 @@ async function hostRace(page: Page, seed: number, name: string, extra: string, r
   await expect.poll(async () => (await state(page)).status, { timeout: 15_000 }).toBe('open');
   // From Start race up to Racers, then Skill, then back down to Start race.
   await expect(choices(page).filter({ hasText: 'Start race' })).toBeFocused();
-  const value = (k: number) => page.getByTestId('room-row-value').nth(k);
+  // Each step waits for the room's own word on it (the card shows a step at once, and an older room message may show
+  // the step before for a moment).
+  const settings = async () => (await state(page)).room!.settings;
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  for (let k = 0; k < 8 && (await value(1).textContent()) !== String(racers); k++) {
-    const was = (await value(1).textContent())!;
-    await page.keyboard.press(Number(was) > racers ? 'ArrowLeft' : 'ArrowRight');
-    await expect(value(1)).not.toHaveText(was);
+  /** The room's settings once they have stayed the same for half a second. */
+  const settled = async () => {
+    let last = JSON.stringify(await settings());
+    for (;;) {
+      await page.waitForTimeout(500);
+      const now = JSON.stringify(await settings());
+      if (now === last) return JSON.parse(now) as RoomSettings;
+      last = now;
+    }
+  };
+  for (let k = 0; k < 8; k++) {
+    const was = (await settled()).racers;
+    if (was === racers) break;
+    await page.keyboard.press(was > racers ? 'ArrowLeft' : 'ArrowRight');
   }
   await page.keyboard.press('ArrowDown');
-  for (let k = 0; k < 3 && (await value(2).textContent()) !== skill; k++) {
-    const was = (await value(2).textContent())!;
-    await page.keyboard.press(SKILLS.indexOf(was as (typeof SKILLS)[number]) > SKILLS.indexOf(skill) ? 'ArrowLeft' : 'ArrowRight');
-    await expect(value(2)).not.toHaveText(was);
+  const want = skill.toLowerCase();
+  const order = SKILLS.map((s) => s.toLowerCase());
+  for (let k = 0; k < 4; k++) {
+    const was = (await settled()).skill;
+    if (was === want) break;
+    await page.keyboard.press(order.indexOf(was) > order.indexOf(want) ? 'ArrowLeft' : 'ArrowRight');
   }
   await page.keyboard.press('ArrowDown');
   await expect(choices(page).filter({ hasText: 'Start race' })).toBeFocused();
@@ -395,8 +439,8 @@ async function hostRace(page: Page, seed: number, name: string, extra: string, r
 }
 
 /** A guest: the room's link with a name given (`name=`), straight into the lobby; welcomed in `slot`. */
-async function joinRace(page: Page, link: string, name: string, extra: string, slot: number): Promise<void> {
-  await page.goto(`${link}&${RACE}&name=${name}${extra}`);
+async function joinRace(page: Page, link: string, name: string, extra: string, slot: number, drawn = LIGHT_RACE): Promise<void> {
+  await page.goto(`${link}&${drawn}&name=${name}${extra}`);
   await expect(body(page)).toHaveAttribute('data-screen', 'lobby');
   await expect.poll(async () => (await state(page)).slot, { timeout: 15_000 }).toBe(slot);
 }
@@ -454,14 +498,18 @@ test.describe('the race on the page (M8.7d)', () => {
   }) => {
     test.skip(browserName !== 'chromium', 'Chromium beside Firefox, in the Chromium run');
     test.setTimeout(900_000);
+    const started = Date.now();
+    const say = (what: string) => console.log(`${((Date.now() - started) / 1000).toFixed(0)} s: ${what}`);
     const foxes = await firefox.launch({ firefoxUserPrefs: { 'media.volume_scale': '0.0' } });
+    const { racing, done } = await racingBrowser(browser, browserName);
     try {
-      const host = await racePage(browser);
+      const host = await racePage(racing);
       const guest = await racePage(foxes);
       const { link } = await hostRace(host, 7, 'Tane', '&standin=normal', 2, 'Normal');
       await joinRace(guest, link, 'Sam', '&standin=normal', 2);
       await expectPlayers(host, ['Tane (you)', 'Sam'], [1, 2]);
       await startRace(host, [host, guest], 2);
+      say('racing');
 
       // Four karts: two players, two racers, every page the same field in slot order; yours is your slot's.
       const hostRace0 = (await raceState(host))!;
@@ -490,8 +538,10 @@ test.describe('the race on the page (M8.7d)', () => {
       // A third page joins by the link mid-race (lap 2): it watches, the camera on the leading player, left and right
       // switching karts.
       await expect.poll(async () => (await yourKart(host)).laps, { timeout: 180_000 }).toBeGreaterThanOrEqual(1);
-      const watcher = await racePage(browser);
-      await watcher.goto(`${link}&${RACE}&name=Kiri`);
+      say('the host on lap 2');
+      const watcher = await racePage(racing, { width: 1280, height: 720 });
+      // Light: drawn whole beside two racing pages it took 1.8 s a frame here.
+      await watcher.goto(`${link}&${LIGHT_RACE}&name=Kiri`);
       await expect(body(watcher)).toHaveAttribute('data-screen', 'watching', { timeout: 30_000 });
       await expect(body(watcher)).toHaveAttribute('data-online-race', 'watching', { timeout: 60_000 });
       await expect(watcher.getByTestId('watch-card')).toBeVisible();
@@ -506,6 +556,7 @@ test.describe('the race on the page (M8.7d)', () => {
       await expect.poll(async () => (await raceState(watcher))!.watched).not.toBe(watched.watched);
       // The watcher tags both players.
       await expect.poll(async () => [...(await raceState(watcher))!.tags].sort()).toEqual(['Sam', 'Tane']);
+      await watcher.screenshot({ path: 'test-results/screens/race-00007-watching.png' });
       // Seen from the host's lobby list: three in the room.
       expect((await state(host)).room?.players.map((p) => p.name)).toEqual(['Tane', 'Sam', 'Kiri']);
 
@@ -514,32 +565,46 @@ test.describe('the race on the page (M8.7d)', () => {
         .poll(async () => (await raceState(host))?.endsAt ?? (await raceState(guest))?.endsAt ?? null, { timeout: 300_000 })
         .not.toBeNull();
       // The results: the same 4 karts in the same order on both players' pages and the watcher's, with the times.
+      say('the race ends in 60 s');
       for (const page of [host, guest, watcher]) await serverResults(page, 120_000);
+      say('the results');
+      // Your row in the accent (checked before the room goes back to its lobby, `online.resultsFor` later).
+      await expect(guest.getByTestId('results-row').filter({ hasText: 'Sam (you)' })).toHaveClass(/world-race-accent/);
       const rows = await resultRows(host);
       expect(rows).toHaveLength(4);
       expect(await resultRows(guest)).toEqual(rows);
       expect(await resultRows(watcher)).toEqual(rows);
       expect(rows.map((r) => r.name).sort()).toEqual([...hostRace0.names].sort());
-      for (const row of rows.filter((r) => r.name === 'Tane' || r.name === 'Sam')) expect(row.time).toMatch(/^\d:\d\d\.\d\d\d$/);
-      await expect(host.getByTestId('results-row').filter({ hasText: 'Tane (you)' })).toHaveClass(/world-race-accent/);
+      // The first player in has a time; a player more than 60 s behind (a page drawing slowly in software) is placed by
+      // distance with none.
+      const playerRows = rows.filter((r) => r.name === 'Tane' || r.name === 'Sam');
+      expect(playerRows[0]!.time).toMatch(/^\d:\d\d\.\d\d\d$/);
+      for (const row of rows) expect(row.time).toMatch(/^(\d:\d\d\.\d\d\d|No time)$/);
+      const frames = async (page: Page) => (await page.evaluate(() => window.seedCircuit.view!.frames())).median.toFixed(1);
+      console.log(`results ${JSON.stringify(rows)}; median frame ms: Chromium host ${await frames(host)}, Firefox guest ${await frames(guest)}, watcher ${await frames(watcher)}`);
 
       // Then everyone is back in the lobby: the watcher too, now a player for the next race.
       for (const page of [host, guest, watcher]) await expect(body(page)).toHaveAttribute('data-screen', 'lobby', { timeout: 30_000 });
       await expect(host.getByTestId('room-players')).toHaveText('Players 3/8');
       await expect(status(host, 2)).toHaveText('ready', { timeout: 30_000 });
       expect(await raceState(watcher)).toBeNull();
+      say('back in the lobby');
       await host.context().close();
-      await guest.context().close();
       await watcher.context().close();
+      say('closed the Chromium pages');
     } finally {
-      await foxes.close();
+      // Firefox closed with a bound: a closing that hangs must not take the test's time.
+      await Promise.race([foxes.close(), new Promise((resolve) => setTimeout(resolve, 30_000))]);
+      await done();
+      say('closed Firefox');
     }
   });
 
-  test('the host’s page closed on lap 2: the guest takes over the racers, which carry on and finish', async ({ browser }) => {
+  test('the host’s page closed on lap 2: the guest takes over the racers, which carry on and finish', async ({ browser, browserName }) => {
     test.setTimeout(900_000);
-    const host = await racePage(browser);
-    const guest = await racePage(browser);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    const guest = await racePage(racing);
     // Hard racers and an Easy stand-in for the guest, so the racers are in before the guest ends the race.
     const { link } = await hostRace(host, 7, 'Tane', '&standin=normal', 2, 'Hard');
     await joinRace(guest, link, 'Sam', '&standin=easy', 2);
@@ -574,12 +639,14 @@ test.describe('the race on the page (M8.7d)', () => {
     for (const k of racers) expect(rows.find((r) => r.name === names[k])!.time).toMatch(/^\d:\d\d\.\d\d\d$/);
     expect(rows.find((r) => r.name === 'Tane')!.time).toMatch(/^(Left|No time)$/);
     await guest.context().close();
+    await done();
   });
 
-  test('the guest’s page reloaded on lap 2 is back in the race where it was, and finishes', async ({ browser }) => {
+  test('the guest’s page reloaded on lap 2 is back in the race where it was, and finishes', async ({ browser, browserName }) => {
     test.setTimeout(900_000);
-    const host = await racePage(browser);
-    const guest = await racePage(browser);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    const guest = await racePage(racing);
     const { link } = await hostRace(host, 7, 'Tane', '&standin=normal', 2, 'Normal');
     await joinRace(guest, link, 'Sam', '&standin=normal', 2);
     await startRace(host, [host, guest], 2);
@@ -605,12 +672,14 @@ test.describe('the race on the page (M8.7d)', () => {
     expect(await resultRows(host)).toEqual(rows);
     await host.context().close();
     await guest.context().close();
+    await done();
   });
 
-  test('Esc’s card open when "go" comes holds your kart with nothing pressed while the race clock runs; the host’s tab hidden for 3 s hands the racers on for good', async ({ browser }) => {
+  test('Esc’s card open when "go" comes holds your kart with nothing pressed while the race clock runs; the host’s tab hidden for 3 s hands the racers on for good', async ({ browser, browserName }) => {
     test.setTimeout(300_000);
-    const host = await racePage(browser);
-    const guest = await racePage(browser);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    const guest = await racePage(racing);
     const { link } = await hostRace(host, 7, 'Tane', '&standin=normal', 2, 'Normal');
     // The guest drives by its keys (no stand-in), and presses none.
     await joinRace(guest, link, 'Sam', '', 2);
@@ -620,13 +689,14 @@ test.describe('the race on the page (M8.7d)', () => {
     await guest.keyboard.press('Escape');
     await expect(body(guest)).toHaveAttribute('data-screen', 'onlineMenu');
     await expect(choices(guest)).toHaveText(['Resume', 'Settings', 'Leave room']);
-    const grid = await yourKart(guest);
     await expect.poll(async () => (await yourKart(guest)).phase, { timeout: 30_000 }).toBe('racing');
-    // Held where it stood, nothing pressed; the race clock running on the shared clock (the host's kart away).
+    // Nothing pressed, W held or not (the kart may still be shoved by a racer leaving the grid: on this computer the
+    // others are solid); the race clock running on the shared clock.
+    await guest.keyboard.down('w');
     await guest.waitForTimeout(2000);
-    const held = await yourKart(guest);
-    // (Within 3 m: the host's kart may brush it pulling away.)
-    expect(Math.hypot(held.position.x - grid.position.x, held.position.z - grid.position.z)).toBeLessThan(3);
+    expect(await guest.evaluate(() => window.seedCircuit.drive!.state()!.input)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0 });
+    await guest.keyboard.up('w');
+    await expect(body(guest)).toHaveAttribute('data-screen', 'onlineMenu');
     const clock = await guest.evaluate(() => window.seedCircuit.drive!.state()!.race!.clock);
     expect(clock).toBeGreaterThan(60);
     await expect(guest.getByTestId('race-time')).not.toHaveText('0:00.000');
@@ -653,45 +723,47 @@ test.describe('the race on the page (M8.7d)', () => {
     }
     await host.context().close();
     await guest.context().close();
+    await done();
   });
 
   test('pictures of a pack with name tags, the 60 s clock and the results on seeds 1, 7 and 42', async ({ browser, browserName }) => {
     test.skip(browserName !== 'chromium', 'pictures in Chromium only');
-    test.setTimeout(1_500_000);
+    test.setTimeout(1_800_000);
     const FULL = { width: 1280, height: 720 };
+    const { racing, done } = await racingBrowser(browser, browserName);
     for (const seed of [1, 7, 42]) {
-      // The host's stand-in races; the guest's kart is parked (no stand-in, nothing pressed), so the host's finish
-      // starts the 60 s clock while the guest still races.
-      const host = await racePage(browser, FULL);
-      const guest = await racePage(browser, FULL);
+      // The host's stand-in races on a light page; the guest's page is drawn whole and takes the pictures, its kart
+      // parked (no stand-in, nothing pressed): it sees the pack leave it, then the host's finish starts the 60 s clock on
+      // its race card, and when the clock runs out its results come, its own kart placed by distance.
+      // Both drawn on the graphics card: a page drawing a frame a second takes 5 steps a frame and holds its kart, so
+      // its own countdown would lag the others'.
+      const host = await racePage(racing);
+      const guest = await racePage(racing, FULL);
       const { link } = await hostRace(host, seed, 'Tane', '&standin=normal', 2, 'Normal');
-      await joinRace(guest, link, 'Sam', '', 2);
+      await joinRace(guest, link, 'Sam', '', 2, RACE);
       await startRace(host, [host, guest], 2);
       // On the grid in the countdown, the pack with the other player's tag.
-      await expect(host.getByTestId('race-lights')).toBeVisible();
-      await host.screenshot({ path: `test-results/screens/race-${pad(seed)}-pack-host.png` });
-      await guest.screenshot({ path: `test-results/screens/race-${pad(seed)}-pack-guest.png` });
-      const tags = [...(await host.locator('[data-testid="name-tag"]:visible').allTextContents()), ...(await guest.locator('[data-testid="name-tag"]:visible').allTextContents())];
-      console.log(`seed ${seed}: tags seen on the grid ${JSON.stringify(tags)}`);
+      await expect(guest.getByTestId('race-lights')).toBeVisible();
+      await guest.screenshot({ path: `test-results/screens/race-${pad(seed)}-grid.png` });
+      console.log(`seed ${seed}: tags seen on the grid ${JSON.stringify(await guest.locator('[data-testid="name-tag"]:visible').allTextContents())}`);
       // A few seconds after "go", the pack away from the guest's parked kart.
       await expect.poll(async () => (await yourKart(host)).phase, { timeout: 30_000 }).toBe('racing');
-      await host.waitForTimeout(4000);
-      await host.screenshot({ path: `test-results/screens/race-${pad(seed)}-pack-moving.png` });
-      // The host in: its results fill in; the guest, still racing, sees the race's end counting down.
-      await expect(body(host)).toHaveAttribute('data-screen', 'onlineResults', { timeout: 420_000 });
+      await guest.waitForTimeout(3000);
+      await guest.screenshot({ path: `test-results/screens/race-${pad(seed)}-pack.png` });
+      console.log(`seed ${seed}: tags seen leaving ${JSON.stringify(await guest.locator('[data-testid="name-tag"]:visible').allTextContents())}`);
+      // The host in: the guest, still racing, sees the race's end counting down.
+      await expect(body(host)).toHaveAttribute('data-screen', 'onlineResults', { timeout: 600_000 });
       await expect(guest.getByTestId('race-ends')).toHaveText(/^Race ends in 0:[0-5]\d$/, { timeout: 30_000 });
       await guest.waitForTimeout(1500);
       await guest.screenshot({ path: `test-results/screens/race-${pad(seed)}-clock.png` });
-      await host.screenshot({ path: `test-results/screens/race-${pad(seed)}-results-filling.png` });
-      // The guest leaves from the room's card: every player is in or gone, so the race ends; the host's results are the server's.
-      await guest.keyboard.press('Escape');
-      await choices(guest).filter({ hasText: 'Leave room' }).click();
-      await serverResults(host, 60_000);
-      await expect(host.getByTestId('results-row')).toHaveCount(4);
-      await expect(host.getByTestId('results-row').filter({ hasText: 'Sam' }).locator('.world-results-time')).toHaveText('Left');
-      await host.screenshot({ path: `test-results/screens/race-${pad(seed)}-results.png` });
+      // The clock run out: the server's results on both, the parked kart with no time.
+      await serverResults(guest, 90_000);
+      await expect(guest.getByTestId('results-row')).toHaveCount(4);
+      await expect(guest.getByTestId('results-row').filter({ hasText: 'Sam (you)' }).locator('.world-results-time')).toHaveText('No time');
+      await guest.screenshot({ path: `test-results/screens/race-${pad(seed)}-results.png` });
       await host.context().close();
       await guest.context().close();
     }
+    await done();
   });
 });
