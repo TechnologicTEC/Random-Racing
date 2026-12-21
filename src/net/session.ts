@@ -17,7 +17,8 @@
  * clock"). A session started late (a reloaded page, or one made after the countdown began) takes its kart over from the
  * server's last record of it (`rejoin`), or from its grid place with nothing recorded yet, its race's clock the shared
  * one. The race times it sends and shows are on the shared clock: each kart driven here keeps how far its race's own
- * clock is behind the shared one (`shift`).
+ * clock is behind the shared one (`shift`), and the steps skipped in its lap and sector so far and in each lap and
+ * sector it has finished, so lap and sector times count the skipped time as the total does.
  *
  * **The referee.** Places during the race come from every kart's latest record, your own the last one sent, so every
  * computer works them out from the same numbers. The final results are the server's (`results`), read from the records.
@@ -155,6 +156,11 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   const driven = remote.map((r) => !r);
   /** For each kart driven here, the shared race clock less its own race's clock (steps). */
   const shift = slots.map(() => 0);
+  /**
+   * For each kart driven here, the steps skipped (`skip`) in its lap and its sector so far, and in each lap and sector
+   * it has finished (in `laps` and `splits` order; none for those finished before it was taken over here).
+   */
+  const skipped = slots.map(() => ({ lap: 0, sector: 0, laps: [] as number[], splits: [] as number[] }));
   /** For each kart taken over here: passing through the others until this field step (its put-back is not its own). */
   const passUntil = slots.map(() => -1);
   /** The race each remote kart was last told. */
@@ -233,6 +239,9 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     racing.takeOver(k, { motion, race: kartRace, clock: clockNow });
     const state = field.states()[k]!.race!;
     shift[k] = state.phase === 'finished' ? 0 : state.phase === 'countdown' ? clockNow + state.countdownLeft : clockNow - state.clock;
+    // Taken over in the countdown after the shared "go", its own "go" comes that much late: as if skipped in lap 1.
+    const late = state.phase === 'countdown' ? shift[k]! : 0;
+    skipped[k] = { lap: late, sector: late, laps: state.laps.map(() => 0), splits: state.splits.map(() => 0) };
     driven[k] = true;
     told[k] = null;
   }
@@ -282,7 +291,27 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   function skip(steps: number): void {
     offset += steps;
     slots.forEach((_, k) => {
-      if (driven[k] && after[k]!.race?.phase !== 'finished') shift[k]! += steps;
+      if (!driven[k] || after[k]!.race?.phase === 'finished') return;
+      shift[k]! += steps;
+      skipped[k]!.lap += steps;
+      skipped[k]!.sector += steps;
+    });
+  }
+
+  /** The laps and sectors each kart driven here finished on the last step, with the steps skipped in them. */
+  function noteFinished(): void {
+    slots.forEach((_, k) => {
+      const r = after[k]!.race;
+      if (!driven[k] || !r) return;
+      const s = skipped[k]!;
+      while (s.splits.length < r.splits.length) {
+        s.splits.push(s.sector);
+        s.sector = 0;
+      }
+      while (s.laps.length < r.laps.length) {
+        s.laps.push(s.lap);
+        s.lap = 0;
+      }
     });
   }
 
@@ -301,6 +330,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     fieldStep++;
     before = after;
     after = field.states();
+    noteFinished();
     if ((fieldStep + offset) % cfg.online.sendEvery === 0) send();
   }
 
@@ -385,12 +415,29 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     return Math.min(1, Math.max(0, at));
   }
 
-  /** A state's race times moved onto the shared clock. */
+  /**
+   * A state's race times moved onto the shared clock: its clock and total by all the steps skipped; the start of its lap
+   * and sector by those skipped before they began, and each finished lap and sector lengthened by those skipped in it.
+   */
   function shared(k: number, state: CarState): CarState {
     const r = state.race;
     if (!r) return state;
     const s = shift[k]!;
-    return { ...state, race: { ...r, clock: r.clock + s, lapStart: r.lapStart + s, sectorStart: r.sectorStart + s, total: r.phase === 'finished' ? r.total + s : r.total } };
+    const skips = driven[k] ? skipped[k]! : null;
+    const within = (list: readonly number[], skippedIn: readonly number[] | undefined): readonly number[] =>
+      skippedIn?.length ? list.map((time, i) => time + (skippedIn[i] ?? 0)) : list;
+    return {
+      ...state,
+      race: {
+        ...r,
+        clock: r.clock + s,
+        lapStart: r.lapStart + s - (skips?.lap ?? 0),
+        sectorStart: r.sectorStart + s - (skips?.sector ?? 0),
+        laps: within(r.laps, skips?.laps),
+        splits: within(r.splits, skips?.splits),
+        total: r.phase === 'finished' ? r.total + s : r.total,
+      },
+    };
   }
 
   return {
