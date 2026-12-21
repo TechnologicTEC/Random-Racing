@@ -221,7 +221,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
   - [ ] **M8.8** Publishing: the server's workflow, `npm run preview`, README and DEVELOPING
 - **Wave 4** (the lead, and one sub-agent):
   - [x] **M8.7d** The race on the page: the session, the karts and tags, the 60 s, the results
-  - [ ] **M8.9** Speed: an online race in `npm run perf`
+  - [x] **M8.9** Speed: an online race in `npm run perf`
 - [ ] **Check-in with Tane** and friends on the preview address
 - [ ] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release
 
