@@ -2790,9 +2790,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const rejoin = rejoinRecord;
     rejoinRecord = null;
     session = createSession(rapier, shown, config, roomWire, {
-      // A late joiner given a racer's slot (the room had no other free) watches: the racer running on in that slot is
-      // not their kart, so the session is told no slot of the race (it finds "yours" among all the race's karts).
-      slot: race.racers.includes(slot) ? 0 : slot,
+      // A late joiner given a racer's slot (the room had no other free) watches: the session gives a kart only to a
+      // player of the race, so the racer running on in that slot is not theirs.
+      slot,
       host: room.host(),
       race,
       clock: roomClock,
@@ -2834,7 +2834,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (!list) return;
     const run = session;
     const results = run?.results ?? raceResults;
-    // Your row: your kart's, none while watching (a watcher's slot may be a racer's, M8.7d's guard in `startSession`).
+    // Your row: your kart's, none while watching (a watcher's slot may be a racer's: the session gives it no kart).
     const slot = room?.slot() ?? -1;
     const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : room?.race()?.players.includes(slot) ? slot : -1;
     const sps = config.sim.stepsPerSecond;

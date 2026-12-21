@@ -419,6 +419,97 @@ describe('a page reloaded, a player parked and one cut off for 40 s (M8.6a)', ()
   }, 500_000);
 });
 
+describe('M8.7d fixes', () => {
+  it("a late joiner given a racer's slot watches: it drives no kart and sends nothing, and the racer in its slot runs on as the host sends it", () => {
+    // One player and 7 racers: every other slot is a racer's, so the room gives a late joiner one of them.
+    const h = new Harness([{ name: 'Ana', conditions: { delay: 40, jitter: 10, offset: 800 } }], 7);
+    const [ana] = h.players as [Player];
+    const race = ana.race!;
+    h.until(() => h.now() > race.startAt + 3000, 10_000);
+    const wat = h.join({ name: 'Wat', conditions: { delay: 60, jitter: 10, offset: -2000 }, standIn: false });
+    h.players.push(wat);
+    h.until(() => wat.session !== null, 3000);
+    expect(race.racers).toContain(wat.slot);
+    const session = wat.session!;
+    const k = session.slots.indexOf(wat.slot);
+    expect(k).toBeGreaterThanOrEqual(0);
+    const joinedAt = h.now();
+    h.wait(4000);
+    // Watching: no kart of its own, none driven here, nothing sent.
+    expect(session.yours).toBe(-1);
+    expect(session.you()).toBeNull();
+    expect(session.driven().every((d) => !d)).toBe(true);
+    expect(h.relay.relayed.filter((r) => r.from === 'Wat')).toEqual([]);
+    expect(wat.link.received.kartBytes).toBeGreaterThan(0);
+    // The racer in its slot is drawn where the host has it, not held on this computer.
+    const drawn = session.kartsToDraw(wat.link.localNow()).find((kart) => kart.slot === wat.slot)!;
+    expect(drawn).toBeDefined();
+    const there = ana.session!.states()[ana.session!.slots.indexOf(wat.slot)]!.position;
+    expect(length({ x: drawn.position.x - there.x, y: drawn.position.y - there.y, z: drawn.position.z - there.z })).toBeLessThan(8);
+    const record = recordsOf(h.relay, wat.slot).at(-1)!;
+    expect(record.from).toBe('Ana');
+    expect(record.at).toBeGreaterThan(joinedAt + 3000);
+    h.free();
+  }, 120_000);
+
+  it('after skips (a hidden tab) in the countdown and on lap 1, the lap and sector times count the skipped time, as the race total does', () => {
+    // Ben, parked, is there for the server to pass Ana's records on to.
+    const h = new Harness(
+      [
+        { name: 'Ana', conditions: { delay: 40, jitter: 10, offset: 600 } },
+        { name: 'Ben', conditions: { delay: 50, jitter: 10, offset: -300 }, standIn: false },
+      ],
+      0,
+    );
+    const [ana] = h.players as [Player, Player];
+    const race = ana.race!;
+    const hide = (ms: number) => {
+      ana.running = false;
+      h.wait(ms);
+      ana.running = true;
+      h.frame();
+    };
+    // Hidden for 1 s in the countdown, and for 3 s on lap 1.
+    h.until(() => h.now() > race.startAt - config.sim.race.countdown * 1000 + 500, 10_000);
+    hide(1000);
+    h.until(() => h.now() > race.startAt + 8000, 20_000);
+    hide(3000);
+    h.until(() => h.laps(ana) >= 1, 120_000);
+    // The first record of lap 2 on its way to the server.
+    h.wait(200);
+    const session = ana.session!;
+    const lap = session.you()!.race!;
+    expect(lap.laps).toHaveLength(1);
+    // Lap 1 on the shared clock, from "go": it ended within the 3 steps before the first record of lap 2.
+    const first = recordsOf(h.relay, 1).find((r) => r.record.race.laps === 1)!.record;
+    const crossed = race.startAt + lap.laps[0]! * STEP_MS;
+    expect(crossed).toBeLessThanOrEqual(first.time + 0.5);
+    expect(crossed).toBeGreaterThan(first.time - config.online.sendEvery * STEP_MS - 0.5);
+    // Lap 2 began where lap 1 ended; its sectors add up to it, the last ending where lap 2 began.
+    expect(lap.lapStart).toBeCloseTo(lap.laps[0]!, 6);
+    expect(lap.splits.reduce((a, b) => a + b, 0)).toBeCloseTo(lap.laps[0]!, 6);
+    expect(lap.sectorStart).toBeCloseTo(lap.laps[0]!, 6);
+    // Hidden again for 2 s on lap 2: the lap's start stays put, and its time so far counts the 2 s.
+    h.wait(1000);
+    const timing = session.you()!.race!;
+    const shown = timing.clock - timing.lapStart;
+    const sectorShown = timing.clock - timing.sectorStart;
+    hide(2000);
+    const later = session.you()!.race!;
+    expect(later.laps).toHaveLength(1);
+    expect(later.lapStart).toBeCloseTo(lap.laps[0]!, 6);
+    // The race card's lap timer (clock less lapStart) and the sector's ran on through the 2 s hidden.
+    const hiddenSteps = 2000 / STEP_MS;
+    expect(Math.abs(later.clock - later.lapStart - shown - hiddenSteps)).toBeLessThan(6);
+    if (later.splits.length === timing.splits.length) expect(Math.abs(later.clock - later.sectorStart - sectorShown - hiddenSteps)).toBeLessThan(6);
+    // Laps and sectors already finished stay as they were.
+    expect(later.laps[0]).toBe(lap.laps[0]);
+    expect(later.splits.slice(0, lap.splits.length)).toEqual(lap.splits);
+    expect(Math.abs(later.clock - (session.now(ana.link.localNow()) - race.startAt) / STEP_MS)).toBeLessThan(2);
+    h.free();
+  }, 300_000);
+});
+
 describe('review cases (M8.6a)', () => {
   it("the host's tab hidden for 3 s and back: the racers stay with the new host and the old host's computer stops driving them; its kart was held and its race time ran on", () => {
     const h = new Harness(
