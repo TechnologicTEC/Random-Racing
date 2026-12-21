@@ -151,7 +151,7 @@ test.describe('the settings card (M6.6b)', () => {
     await page.getByTestId('setting-more').nth(7).click();
     await expect(value(7)).toHaveText('Hard');
 
-    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far', racers: 5, skill: 'hard' };
+    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far', racers: 5, skill: 'hard', name: '' };
     expect(await settingsNow(page)).toEqual(wanted);
     const levels = { effects: (config.sound.effects * 50) / 100, music: (config.sound.music * 70) / 100 };
     expect((await status(page)).levels).toEqual(levels);
@@ -233,8 +233,8 @@ test.describe('the settings card (M6.6b)', () => {
     };
     const [A, B, DOWN, LEFT, RIGHT] = [0, 1, 13, 14, 15];
     await open(page, 'seed=7&still=1', 'title');
-    // Settings is the title's third choice since M7.5a (Single player, Favourites, Settings, New island).
-    for (let k = 0; k < 2; k++) await tap(DOWN);
+    // Settings is the title's fourth choice since M8.7c (Single player, Multiplayer, Favourites, Settings, New island).
+    for (let k = 0; k < 3; k++) await tap(DOWN);
     await tap(A);
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
     for (let k = 0; k < 5; k++) await tap(DOWN);
@@ -261,7 +261,7 @@ test('the simulation’s fingerprint is the same with every setting changed (M6.
     return (await p.evaluate(() => window.seedCircuit.drive!.hash()))!;
   };
   const plain = await drive(page);
-  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near', racers: 2, skill: 'easy' };
+  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near', racers: 2, skill: 'easy', name: '' };
   await page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify(changed)] as const);
   const second = await page.context().newPage();
   const withSettings = await drive(second);
