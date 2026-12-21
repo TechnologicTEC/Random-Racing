@@ -5,7 +5,9 @@
  */
 import { expect, test } from '@playwright/test';
 import { PROTOCOL, ROOM_LETTERS, decodeServer, encodeMessage, packKarts, unpackBinary } from '../src/net/protocol';
-import type { ClientMessage, KartRecord, RoomView, ServerMessage } from '../src/net/types';
+import type { ClientMessage, KartRecord, LinkStatus, RoomView, ServerMessage } from '../src/net/types';
+import { createRoom as createRoomOverLink, createServerLink, type RoomDeps } from '../src/app/online';
+import { config } from '../src/config';
 
 const HTTP = 'http://127.0.0.1:8788';
 const WS = 'ws://127.0.0.1:8788';
@@ -279,6 +281,77 @@ test('an unknown code, a 9th player, another message version and a foreign addre
   });
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+});
+
+test('the game\'s own link (M8.6b) makes a room, two join, karts go both ways, pings are answered, and leaving shows', async () => {
+  // As a page on the development server: every request with its address.
+  const fetchAsGame: RoomDeps['fetch'] = (url, init) => fetch(url, { ...init, headers: { Origin: ORIGIN } });
+  class GameSocket extends WebSocket {
+    constructor(url: string) {
+      super(url, { headers: { Origin: ORIGIN } } as unknown as string[]);
+    }
+  }
+  const made = await createRoomOverLink(HTTP, { fetch: fetchAsGame });
+  expect('code' in made).toBe(true);
+  const code = (made as { code: string }).code;
+
+  /** One game's link and everything it was told. */
+  const player = (name: string) => {
+    const link = createServerLink(HTTP, code, name, config.online, { WebSocket: GameSocket, storage: null });
+    const seen = { statuses: [] as LinkStatus[], messages: [] as ServerMessage[], karts: [] as KartRecord[] };
+    link.onStatus((s) => seen.statuses.push(s));
+    link.onMessage((m) => seen.messages.push(m));
+    link.onKarts((records) => seen.karts.push(...records));
+    const latest = <K extends ServerMessage['type']>(type: K) => seen.messages.filter((m): m is Message<K> => m.type === type).at(-1);
+    const view = () => {
+      const last = seen.messages.filter((m) => m.type === 'welcome' || m.type === 'room').at(-1);
+      return last && (last.type === 'welcome' || last.type === 'room') ? last.room : undefined;
+    };
+    return { link, seen, latest, view };
+  };
+
+  const a = player('Ana');
+  const aWelcome = await waitFor('Ana welcomed', () => a.latest('welcome'));
+  const b = player('Ben');
+  const bWelcome = await waitFor('Ben welcomed', () => b.latest('welcome'));
+  expect([aWelcome.slot, bWelcome.slot]).toEqual([1, 2]);
+  expect(a.seen.statuses).toEqual([{ state: 'connecting' }, { state: 'open' }]);
+  expect(b.seen.statuses).toEqual([{ state: 'connecting' }, { state: 'open' }]);
+  const names = await waitFor('both in the room at Ana', () => {
+    const players = a.view()?.players;
+    return players?.length === 2 ? players.map((p) => [p.slot, p.name]) : null;
+  });
+  expect(names).toEqual([
+    [1, 'Ana'],
+    [2, 'Ben'],
+  ]);
+
+  // The link pinged as soon as it was in, and the server answered.
+  const pong = await waitFor('a pong', () => a.latest('pong'));
+  expect(Math.abs(pong.server - Date.now())).toBeLessThan(5000);
+
+  // A race, so the room passes karts on.
+  a.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  a.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
+  b.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
+  await waitFor('both ready', () => a.view()?.settings.seed === 7 && a.view()!.players.every((p) => p.status === 'ready'));
+  a.link.send({ type: 'start' });
+  await waitFor('go at both', () => a.latest('go') && b.latest('go'));
+
+  b.link.sendKarts([kart(2, 11)]);
+  a.link.sendKarts([kart(1, 22)]);
+  await waitFor('each kart at the other', () => a.seen.karts.length === 1 && b.seen.karts.length === 1);
+  expect([a.seen.karts[0]!.slot, a.seen.karts[0]!.time]).toEqual([2, 11]);
+  expect([b.seen.karts[0]!.slot, b.seen.karts[0]!.time]).toEqual([1, 22]);
+
+  // Ben leaves: the link says so, and Ana's room shows him gone.
+  b.link.close();
+  expect(b.seen.statuses.at(-1)).toEqual({ state: 'closed', why: 'left' });
+  await waitFor('Ben gone at Ana', () => {
+    const ben = a.view()?.players.find((p) => p.slot === 2);
+    return ben === undefined || ben.status === 'gone' || ben.status === 'left';
+  });
+  a.link.close();
 });
 
 test('an empty room closes once its idle time has passed', async () => {
