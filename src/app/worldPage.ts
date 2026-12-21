@@ -77,6 +77,7 @@ import { createClock } from '../net/clock';
 import { normaliseCode } from '../net/protocol';
 import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
 import { createSession, type Session } from '../net/session';
+import type { PerfRoom } from '../testing/perfRoom';
 import { createOnlineDrawing, easeSmoke, endsLine, leadingPlayer, nameTags, onlinePlace, onlineStandings, raceNames, watchedSlot, type WatchChoice } from './onlineRace';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
@@ -98,7 +99,7 @@ import {
   type SettingRow,
   type Settings,
 } from './settings';
-import { devMode, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress, type CameraMode } from './route';
+import { devMode, fakeRoomAsked, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -464,6 +465,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let room: RoomFollow | null = null;
   let roomCode: string | null = null;
   let roomClock: Clock | null = null;
+  /** The room played in the page for `npm run perf` (M8.9, `fakeroom=1` with `dev=1`): its link in place of the server's. */
+  let perfRoom: PerfRoom | null = null;
   /** This page made the room: it sends its settings once welcomed. */
   let hosting = false;
   /** Counts each room asked for and left, so an answer for one given up is dropped. */
@@ -2573,7 +2576,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     document.body.dataset.room = code;
     const clock = createClock();
     roomClock = clock;
-    const wire = createServerLink(server, code, playerName(), config.online, { fastPings: () => !clock.settled });
+    const wire = perfRoom ? perfRoom.connect(playerName()) : createServerLink(server, code, playerName(), config.online, { fastPings: () => !clock.settled });
     roomWire = wire;
     // The link says how it stands at once, before `room` is set: `roomChanged` waits for it.
     room = null;
@@ -3012,9 +3015,28 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   renderControls();
   renderScreen();
   const fromUrl = parseSeedInput(params.get('seed') ?? '');
+  const firstSeed = Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed()));
   // A room's link (M8.7c) opens on its card at once, the island built behind it.
-  void show(Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed())), true, onlineCard(screen));
-  if (screen.name === 'lobby' && onlineAsked.room) connectRoom(onlineAsked.room);
+  void show(firstSeed, true, onlineCard(screen));
+  if (screen.name === 'lobby' && onlineAsked.room) {
+    if (fakeRoomAsked(params)) void openPerfRoom(onlineAsked.room, firstSeed);
+    else connectRoom(onlineAsked.room);
+  }
+  /**
+   * M8.9's online race for `npm run perf` (`fakeroom=1`, developer mode only): the room played in the page with seven
+   * friends' karts from a race recorded here (`src/testing/perfRoom.ts`, loaded only when asked for), pumped between
+   * frames as a WebSocket's messages come; the race recorded once the island is in. Everything else as online.
+   */
+  async function openPerfRoom(code: string, seed: number): Promise<void> {
+    const { createPerfRoom } = await import('../testing/perfRoom');
+    const made = createPerfRoom(config, { seed, version: GENERATOR_VERSION, code, localNow: performance.now() });
+    perfRoom = made;
+    window.setInterval(() => {
+      if (rapier && shown && !building) made.prepare(rapier, shown);
+      made.pump(performance.now());
+    }, 4);
+    connectRoom(code);
+  }
 
   return {
     stats: () => view.stats(),

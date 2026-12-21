@@ -145,6 +145,14 @@ export function onlineAddress(params: URLSearchParams, cfg: { online: Pick<Onlin
   return { room, roomProblem: typed !== null && room === null, server: dev ? serverAddress(params.get('server')) : null, name: name === '' ? null : name };
 }
 
+/**
+ * `fakeroom=1`, with `dev=1` only (M8.9, for `npm run perf`): the room a `room=` link names is played in the page, with
+ * seven friends' karts from a recorded race (`src/testing/perfRoom.ts`), and no game server.
+ */
+export function fakeRoomAsked(params: URLSearchParams): boolean {
+  return devMode(params) && params.get('fakeroom') === '1';
+}
+
 /** A game server's address as given, if it reads as one; null otherwise. */
 function serverAddress(text: string | null): string | null {
   if (text === null) return null;

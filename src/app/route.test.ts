@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choosePage, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress } from './route';
+import { choosePage, fakeRoomAsked, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress } from './route';
 
 const page = (query: string) => choosePage(new URLSearchParams(query));
 /** In developer mode (`dev=1`, Tane after M6.6b), where the lab and the contact sheets open. */
@@ -207,6 +207,16 @@ describe('onlineAddress: the room a link names, and the test options (M8.7a)', (
     for (const query of ['?room=KWPT', '?room=kwpt&seed=7', '?room=KW1T']) expect(openingScreen(new URLSearchParams(query)), query).toBe('title');
     expect(page('?room=KWPT')).toEqual({ kind: 'world' });
     expect(page('?room=KWPT&dev=1&lab=1')).toEqual({ kind: 'lab' });
+  });
+});
+
+describe('fakeRoomAsked: the room played in the page, for npm run perf (M8.9)', () => {
+  const asked = (query: string) => fakeRoomAsked(new URLSearchParams(query));
+
+  it('is asked for with fakeroom=1 in developer mode only', () => {
+    expect(asked('?room=PERF&fakeroom=1&dev=1')).toBe(true);
+    expect(asked('?room=PERF&fakeroom=1')).toBe(false);
+    for (const query of ['?dev=1', '?room=PERF&dev=1', '?fakeroom=0&dev=1', '?fakeroom=yes&dev=1']) expect(asked(query), query).toBe(false);
   });
 });
 
