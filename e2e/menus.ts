@@ -46,6 +46,17 @@ export async function startRacers(page: Page): Promise<void> {
   await expect(page.locator('body')).toHaveAttribute('data-screen', 'race');
 }
 
+/**
+ * From the title, by the keys: Multiplayer (M8.7c, after Single player), its card open on the name box until a name is
+ * kept, then on Host a room.
+ */
+export async function openMultiplayer(page: Page): Promise<void> {
+  await expect(page.getByTestId('menu-choice').nth(1)).toHaveText('Multiplayer');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'multiplayer');
+}
+
 /** From the title, by clicks: Single player, then a choice of its card by its name. */
 export async function clickSingle(page: Page, label: (typeof SINGLE_CHOICES)[number]): Promise<void> {
   await page.getByTestId('menu-choice').filter({ hasText: 'Single player' }).click();

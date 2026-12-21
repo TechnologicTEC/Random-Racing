@@ -4,6 +4,7 @@ import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues'
 import { musicChoice } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
+import { switchWatched, watchFrame, type Watching } from '../camera/watch';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
 import { clearOrbit, titleOrbit } from '../camera/orbitFit';
@@ -20,6 +21,8 @@ import { easeShare, effectShare, fadeSprites, ghostPose, kartPose, packShare, sl
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
+import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
+import { remoteCar, shownKart, slotColour, type ShownKart } from '../render/remoteKarts';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
 import { createDevices } from '../input/devices';
@@ -28,7 +31,7 @@ import { makeInput, NEUTRAL_INPUT, unpackInput, type RawInput } from '../sim/inp
 import { createRacing } from '../sim/racers';
 import type { Rapier } from '../sim/physics/rapier';
 import { hashHandling, packRun, recordRun, unpackRun, type RecordingSim, type RunRecord } from '../sim/record';
-import { raceSteps } from '../sim/race';
+import { raceSteps, type RacePhase } from '../sim/race';
 import { createSim, type CarState, type Sim } from '../sim/sim';
 import { startPose } from '../sim/start';
 import { checkpointCount } from '../sim/track/progress';
@@ -46,17 +49,36 @@ import {
   backMove,
   cameraFree,
   cardRows,
+  changeRoomSetting,
   choiceAfter,
+  codeProblem,
   firstChoice,
+  inRoom,
+  linkScreen,
+  raceGoesOn,
+  lobbyPlayers,
   menuFor,
   move,
+  playersLine,
+  roomSettingLines,
   setupAfter,
   steps,
+  waitingFor,
+  type LobbyRoom,
   type Move,
   type RaceSetup,
+  type RoomRow,
   type Screen,
   type SingleRow,
 } from './screens';
+import { createRoom, createServerLink } from './online';
+import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
+import { createClock } from '../net/clock';
+import { normaliseCode } from '../net/protocol';
+import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
+import { createSession, type Session } from '../net/session';
+import type { PerfRoom } from '../testing/perfRoom';
+import { createOnlineDrawing, easeSmoke, endsLine, leadingPlayer, nameTags, onlinePlace, onlineStandings, raceNames, watchedSlot, type WatchChoice } from './onlineRace';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -68,6 +90,7 @@ import {
   nextPeriod,
   periodHour,
   readSettings,
+  setName,
   settingRows,
   soundLevels,
   timeFor,
@@ -76,7 +99,7 @@ import {
   type SettingRow,
   type Settings,
 } from './settings';
-import { devMode, gridSlot, nextCamera, openingCamera, openingScreen, racingAddress, switchAddress, type CameraMode } from './route';
+import { devMode, fakeRoomAsked, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -162,6 +185,69 @@ export interface ViewHandle {
   sound: SoundHandle;
   /** The player's settings (M6.6b). */
   settings: { now(): Settings };
+  /** The room the page is in (M8.7c). */
+  online: OnlineHandle;
+}
+
+/** The room the page is in (M8.7c), for browser tests and the console. */
+export interface OnlineHandle {
+  /**
+   * The game server's address (null: no Multiplayer); the room's code and link; your slot and whether you host it; the
+   * link's state; the room as last heard; and the line the Multiplayer card shows, if any.
+   */
+  state(): {
+    server: string | null;
+    code: string | null;
+    link: string | null;
+    slot: number | null;
+    host: boolean;
+    status: LinkStatus['state'] | null;
+    room: RoomView | null;
+    problem: string;
+    /** Whether the shared clock (kept for the race, M8.7d) has settled. */
+    clockSettled: boolean;
+  };
+  /** Every island a room asked this page to build, by seed, in order. */
+  islandsAsked(): number[];
+  /** Every `loaded` the page sent its room, as `seed:version`, in order. */
+  loadedSent(): string[];
+  /** The online race being run on the page (M8.7d), or null. */
+  race(): OnlineRaceState | null;
+  /**
+   * Takes no step of the online race and sends nothing for `ms` milliseconds, as a hidden tab draws no frames (developer
+   * mode only; the review's hidden host, M8.7d). Its link still hears the room meanwhile, as a hidden tab's does.
+   */
+  hide(ms: number): void;
+}
+
+/** An online race on the page (M8.7d), for browser tests and the console. Karts in field order (room slot order). */
+export interface OnlineRaceState {
+  /** The room slot of each kart. */
+  slots: number[];
+  /** Your kart's place in `slots`; -1 while watching. */
+  yours: number;
+  /** Whether this page runs the racers now. */
+  host: boolean;
+  /** Whether each kart is driven on this page (yours, and the racers on the host's). */
+  driven: boolean[];
+  /** Each kart after the session's last step: where it is, its race's phase, laps done and total (steps, on the shared clock). */
+  karts: { slot: number; position: { x: number; y: number; z: number }; phase: string; laps: number; total: number }[];
+  /** Each kart's place, 1 the leader. */
+  places: number[];
+  /** Each kart's name. */
+  names: string[];
+  /** The server's results once they came. */
+  results: ResultLine[] | null;
+  /** When the race ends whatever happens, in shared-clock ms; null until the first finish. */
+  endsAt: number | null;
+  /** The shared clock's time now, in ms. */
+  now: number;
+  /** The kart a watcher follows, by room slot; null while racing. */
+  watched: number | null;
+  /** The karts last drawn from the network, by room slot, where, and how faded. */
+  drawn: { slot: number; position: { x: number; y: number; z: number }; fade: number }[];
+  /** The names last tagged over karts. */
+  tags: string[];
 }
 
 /** What the car's sound is set to (M6.4b), for browser tests and the console. */
@@ -210,11 +296,19 @@ const TEMPLATE = `
       <p class="world-race-place" data-ref="racePlace" data-testid="race-place" hidden></p>
       <p class="world-race-lap" data-ref="raceLap" data-testid="race-lap"></p>
       <p class="world-race-time" data-ref="raceTime" data-testid="race-time"></p>
+      <p class="world-race-this-lap" data-ref="raceThisLap" data-testid="race-this-lap" hidden></p>
+      <p class="world-race-ends" data-ref="raceEnds" data-testid="race-ends" hidden></p>
       <div class="world-race-rows" data-ref="raceRows"></div>
       <div class="world-race-ghosts" data-ref="raceGhosts" hidden>
         <p class="world-race-row world-race-ghost" data-testid="race-ghost-row"><span data-ref="raceGhostName" data-testid="race-ghost"></span><span class="world-race-gap" data-ref="raceGhostGap" data-testid="race-ghost-gap"></span></p>
         <p class="world-race-row world-race-ghost world-race-best" data-ref="raceBest" data-testid="race-your-best" hidden></p>
       </div>
+    </div>
+    <div class="world-card world-race world-watch" data-ref="watch" data-testid="watch-card" hidden>
+      <p class="world-race-lap" data-ref="watchHeading" data-testid="watch-heading"></p>
+      <p class="world-watch-name" data-ref="watchName" data-testid="watch-name"></p>
+      <p class="world-race-ends" data-ref="watchEnds" data-testid="watch-ends" hidden></p>
+      <div class="world-race-rows world-watch-places" data-ref="watchPlaces" data-testid="watch-places"></div>
     </div>
     <div class="world-card world-menu" data-ref="menu" data-testid="menu" hidden>
       <h2 data-ref="menuHeading" data-testid="menu-heading"></h2>
@@ -227,6 +321,7 @@ const TEMPLATE = `
         <button type="submit" data-testid="seed-go">Go</button>
       </form>
       <p class="world-menu-problem" data-ref="seedProblem" data-testid="seed-problem" role="alert" hidden></p>
+      <p class="world-menu-problem" data-ref="onlineProblem" data-testid="online-problem" role="alert" hidden></p>
     </div>
     <div class="world-loading" data-ref="loading" role="status">
       <div class="world-card" data-ref="loadingText">Raising a new island…</div>
@@ -246,6 +341,22 @@ const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, E
 const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
 /** On the Race card (M7.7a). */
 const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+/** On the Multiplayer card (M8.7c). */
+const MULTIPLAYER_KEYS = 'Up and down choose, Enter picks, Esc goes back. Type your name and a room’s code in their boxes.';
+/** On the name card a room's link opens with no name kept (M8.7c). */
+const NAME_KEYS = 'Type your name, then Enter joins. Esc goes back.';
+/** On the host's lobby (M8.7c). */
+const HOST_KEYS = 'Up and down choose, left and right change: on Island they pick a favourite, and Enter makes a new island. C copies the link; Esc to leave.';
+/** On everyone else's lobby (M8.7c). */
+const GUEST_KEYS = 'C copies the link; Esc to leave.';
+/** The corner card in an online race (M8.7d): Esc opens the room's card, and the race goes on under it. */
+const ONLINE_KEYS = `${DRIVING_HINT} Esc opens the room’s card (the race goes on), M mutes.`;
+/** `drive.run` and `drive.replay` in an online race (M8.7d): it is stepped by the shared clock, never at once. */
+const ONLINE_NOT_RUN = 'An online race is stepped by the shared clock, not at once: drive it with standin= (with dev=1)';
+/** The corner card on the online results (M8.7d): Esc does nothing there, and everyone goes back to the room by themselves. */
+const ONLINE_RESULTS_KEYS = 'Up and down choose, Enter picks. Everyone goes back to the room by themselves.';
+/** The corner card while watching an online race (M8.7d). */
+const WATCH_KEYS = 'You are in the next race. Left and right watch another kart; Esc opens the room’s card, M mutes.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -304,6 +415,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const hints = hintsFor(dev);
   const menuHint = dev ? `${MENU_HINT} L opens the lab.` : MENU_HINT;
   const look = params.get('look') ?? '';
+  // M8.7b's test address, with `dev=1` only: `look=pack` (`names=1`, `fade=N`, `watch=N`), made-up karts from the network.
+  const pack = packAddress(params, dev);
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
   const askedTime = parseClock(params.get('time') ?? '');
@@ -326,6 +439,69 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
   })();
   let settings: Settings = readSettings(storage);
+  /**
+   * Online (M8.7c): the game server (the address's `server=` in developer mode, the build's `VITE_ROOM_SERVER`, or the
+   * laptop's in development; none, and no Multiplayer, in a build given none), and a room's link (`room=`), which opens
+   * on the name card first when no name is kept, otherwise straight into the room.
+   */
+  const onlineAsked = onlineAddress(params);
+  const server = roomServer(onlineAsked.server, import.meta.env.VITE_ROOM_SERVER, import.meta.env.DEV);
+  const menuOptions = { online: server !== null };
+  /** The name for this visit (`name=`, developer mode only) until one is typed; otherwise the one kept. */
+  let visitName = onlineAsked.name;
+  const playerName = (): string => visitName ?? settings.name;
+  /** The line the Multiplayer card shows: why a room could not be made, joined or kept. */
+  let onlineProblemText = '';
+  if (server && opening === 'title') {
+    if (onlineAsked.room) screen = linkScreen(onlineAsked.room, playerName());
+    else if (onlineAsked.roomProblem) {
+      screen = { name: 'multiplayer' };
+      onlineProblemText = 'That link’s room code can’t be right: a room’s code is 4 letters, like KWPT.';
+    }
+    document.body.dataset.screen = screen.name;
+  }
+  /** The room the page is in: its link, the room as followed over it, its code, and the shared clock (kept for the race, M8.7d). */
+  let roomWire: Link | null = null;
+  let room: RoomFollow | null = null;
+  let roomCode: string | null = null;
+  let roomClock: Clock | null = null;
+  /** The room played in the page for `npm run perf` (M8.9, `fakeroom=1` with `dev=1`): its link in place of the server's. */
+  let perfRoom: PerfRoom | null = null;
+  /** This page made the room: it sends its settings once welcomed. */
+  let hosting = false;
+  /** Counts each room asked for and left, so an answer for one given up is dropped. */
+  let roomAttempt = 0;
+  /** Whether the room's link was copied. */
+  let copied: 'copied' | 'failed' | null = null;
+  /** The last `loaded` sent since the link was last welcomed (`loadedToSend`). */
+  let loadedKey: string | null = null;
+  /** What a typed room code holds, kept while the Multiplayer card is written again. */
+  let codeDraft = '';
+  /** The room was made by this page (Host a room), not joined. */
+  let madeHere = false;
+  /** A room joined was lost: the Multiplayer card opens on its code, to try again. */
+  let joinAgain = false;
+  const islandsAsked: number[] = [];
+  const loadedSent: string[] = [];
+  /**
+   * The online race (M8.7d): the session run in the page's loop on the shared clock (`src/net/session.ts`), made once the
+   * race's island and the physics engine are in, freed on leaving the race's screens; your kart's last record from a
+   * welcome back mid-race (a reload), for the session to take it over from; the karts' names at "go"; the kart a watcher
+   * follows and its camera; and until when a hidden tab is played (`online.hide`, developer mode).
+   */
+  let session: Session | null = null;
+  let rejoinRecord: KartRecord | null = null;
+  let raceResults: ResultLine[] | null = null;
+  let raceNamesNow = new Map<number, string>();
+  let watchChoice: WatchChoice | null = null;
+  let watchCamera: Watching | null = null;
+  let hiddenUntil = 0;
+  /** What the online race last drew from the network (for `online.race`), and each kart's smoke share in the pack. */
+  let drawnNow: DrawnKart[] = [];
+  let tagsNow: string[] = [];
+  let onlineSmoke = new Map<number, number>();
+  /** Your kart drawn between the session's steps, the chase camera behind it, and the trails of the karts from the network. */
+  const onlineDrawing = createOnlineDrawing(2 * config.sim.stepsPerSecond);
   // The quality level: the address's for this visit, or the one set.
   let quality: QualityLevel = params.has('quality') ? parseQuality(params.get('quality')) : settings.quality;
   const shownParts = {
@@ -574,8 +750,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Whose ghost the race is run against, or that it is hidden (M5.3b).
     // and the split against it at the last sector done (M5.4b), by its total, with the player's best under it while the
     // bot is still the ghost (the check-in after M5.4).
-    // A race against the racers has no ghost and sets no island best (M7.5a): neither row.
-    const racing = againstRacers(screen);
+    // A race against the racers has no ghost and sets no island best (M7.5a): neither row; nor has an online one (M8.7d).
+    const racing = againstRacers(screen) || inRoom(screen);
     const [row, best] = racing ? [undefined, undefined] : ghostRows(ghost, ownGhost, ghostVisible, ghost && ghostGap(race, ghost.record), hashHandling(config), sps);
     ref('raceGhosts').hidden = row === undefined;
     if (row) {
@@ -590,13 +766,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (best && bestLine.textContent !== best.label) bestLine.textContent = best.label;
     // Your place among the karts in a race against the racers (M7.5b): "3rd / 8".
     const all = field ? driving.latestAll() : [];
-    const placeText = all.length > 1 && raceSetup ? placeLine(yourPlace(all, lapLength, raceSetup.yourSlot), all.length) : '';
+    // Online (M8.7d), among every kart of the race, from the session's places; and the clock to the race's end once it is set.
+    const online = onlineRun();
+    const placeText = online ? onlinePlaceText(online, race) : all.length > 1 && raceSetup ? placeLine(yourPlace(all, lapLength, raceSetup.yourSlot), all.length) : '';
     const placeCard = ref('racePlace');
     placeCard.hidden = placeText === '';
     if (placeCard.textContent !== placeText) placeCard.textContent = placeText;
-    const view = raceCard(race, tuned.sim.race, sps);
+    const ends = online ? endsLine(onlineEndsAt(online), online.now(performance.now())) : '';
+    const endsCard = ref('raceEnds');
+    endsCard.hidden = ends === '';
+    if (endsCard.textContent !== ends) endsCard.textContent = ends;
+    // Online the big time is the race's since "go", the same for everyone, with this lap's under it (Tane, M8 preview).
+    const view = raceCard(race, tuned.sim.race, sps, { raceTime: online !== null });
     if (ref('raceLap').textContent !== view.lap) ref('raceLap').textContent = view.lap;
     if (ref('raceTime').textContent !== view.time) ref('raceTime').textContent = view.time;
+    const thisLap = ref('raceThisLap');
+    thisLap.hidden = view.thisLap === null;
+    if (view.thisLap !== null && thisLap.textContent !== view.thisLap) thisLap.textContent = view.thisLap;
     const rows = raceRows(view);
     if (rows !== raceRowsShown) {
       ref('raceRows').innerHTML = rows;
@@ -634,21 +820,142 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       return share;
     });
   };
+  /** The made-up pack round your kart (M8.7b, `look=pack` with `dev=1`), drawn as karts from the network with their tags. */
+  let packMade: { world: WorldResult; pack: MadeUpPack } | null = null;
+  const drawPack = (): void => {
+    if (!pack || !shown || !restingKart) return;
+    if (packMade?.world !== shown) packMade = { world: shown, pack: madeUpPack(shown, tuned, pack) };
+    view.setKarts(packShown(packMade.pack, restingKart, tuned, shownEye));
+    view.setNames(packMade.pack.tags, config.online.tagRange);
+  };
+  /** The watching camera on the made-up kart `watch=N` names, or null. */
+  let packWatching: Watching | null = null;
+  const packWatch = (): ChaseView | null => {
+    const kart = pack?.watch && packMade ? packMade.pack.karts.find((made) => made.slot === pack.watch) : undefined;
+    if (!kart) return null;
+    packWatching = watchFrame(packWatching, kart.slot, kart, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    return packWatching.view;
+  };
+  /** When the karts from the network were last drawn, for easing their smoke (ms, the page's clock). */
+  let onlineDrawnAt: number | null = null;
+  /** Each kart's trail steps as the drawing reads them, made once a step. */
+  let trailCars = new WeakMap<DrawnKart, ReturnType<typeof remoteCar>>();
+  /**
+   * The karts from the network in an online race (M8.7d; the last `Session.kartsToDraw`, `drawnNow`), as M8.7b draws them:
+   * in their slots' colours with their effects and trails, the smoke of a pack thinned; name tags over the players'
+   * karts. Gives them, for the view's `setKarts` after your own, and your kart's share of its smoke.
+   */
+  const onlineKarts = (run: Session, you: CarState | null): { others: (ShownKart | null)[]; yourSmoke: number } => {
+    const local = performance.now();
+    const seconds = onlineDrawnAt === null ? 0 : Math.max(0, (local - onlineDrawnAt) / 1000);
+    onlineDrawnAt = local;
+    const karts = drawnNow;
+    const yourKey = run.yours >= 0 ? run.slots[run.yours]! : -1;
+    const { near, ease } = tuned.render.racers.pack;
+    const smokers = karts.map((kart) => ({ key: kart.slot, position: kart.position, drift: kart.drift }));
+    onlineSmoke = easeSmoke(onlineSmoke, you ? [{ key: yourKey, position: you.position, drift: you.drift }, ...smokers] : smokers, seconds, near, ease);
+    // The moment drawn, in steps of the shared clock: the karts' effects and trails are timed by it.
+    const at = (run.now(local) * tuned.sim.stepsPerSecond) / 1000;
+    const resting = restingKart;
+    onlineDrawing.forget(karts.map((kart) => kart.slot));
+    // Each step of a trail made drawable once (`trailCars`), not every frame.
+    const drawable = (step: number, then: DrawnKart): ReturnType<typeof remoteCar> => {
+      let car = trailCars.get(then);
+      if (!car) trailCars.set(then, (car = remoteCar(then, step, resting!, tuned)));
+      return car;
+    };
+    const others = resting
+      ? karts.map((kart) => {
+          const trail = shownParts.effects ? onlineDrawing.trail(kart, at).map(({ step, kart: then }) => drawable(step, then)) : [];
+          const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at);
+          return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
+        })
+      : [];
+    const tags = nameTags(karts, new Set(run.race.players), raceNamesNow, tuned.render.online);
+    view.setNames(tags, config.online.tagRange);
+    tagsNow = tags.flatMap((tag) => (tag ? [tag.name] : []));
+    return { others, yourSmoke: onlineSmoke.get(yourKey) ?? 1 };
+  };
+  /**
+   * The card a watcher sees in the top right corner (M8.7d): whose kart the camera is on and its lap, the clock to the
+   * race's end once it is set, and every kart in its place, with its colour.
+   */
+  let watchShown = '';
+  const drawWatchCard = (run: Session): void => {
+    const card = ref('watch');
+    const watching = (run.yours < 0 || run.left) && screen.name !== 'onlineResults';
+    card.hidden = !watching;
+    if (!watching) return;
+    const places = run.places();
+    const states = run.states();
+    const slot = watchChoice?.slot ?? null;
+    const k = slot === null ? -1 : run.slots.indexOf(slot);
+    const laps = tuned.sim.race.laps;
+    const race = k >= 0 ? states[k]!.race : null;
+    const name = slot === null ? '' : (raceNamesNow.get(slot) ?? '');
+    const lap = race ? (race.phase === 'finished' ? 'Finished' : `Lap ${Math.min(laps, race.laps.length + 1)} / ${laps}`) : '';
+    const ends = endsLine(onlineEndsAt(run), run.now(performance.now()));
+    const order = run.slots.map((s, i) => ({ slot: s, place: places[i]! })).sort((a, b) => a.place - b.place);
+    const key = [name, lap, ends, ...order.map((o) => `${o.slot}:${o.place}`)].join('|');
+    if (key === watchShown) return;
+    watchShown = key;
+    ref('watchHeading').textContent = 'Watching';
+    ref('watchName').textContent = name ? `${name} · ${lap}` : lap;
+    ref('watchEnds').textContent = ends;
+    ref('watchEnds').hidden = ends === '';
+    ref('watchPlaces').replaceChildren(
+      ...order.map((o) => {
+        const row = document.createElement('p');
+        row.className = `world-race-row world-watch-row${o.slot === slot ? ' world-race-accent' : ''}`;
+        row.dataset.testid = 'watch-place';
+        const dot = document.createElement('span');
+        dot.className = 'world-lobby-dot';
+        dot.style.backgroundColor = slotCss(o.slot);
+        const place = document.createElement('span');
+        place.textContent = ordinal(o.place);
+        const who = document.createElement('span');
+        who.className = 'world-watch-who';
+        who.textContent = raceNamesNow.get(o.slot) ?? '';
+        row.append(place, dot, who);
+        return row;
+      }),
+    );
+  };
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
-    const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    const others = state && field ? driving.others() : [];
-    const smoke = state ? packShares([state, ...others]) : [];
-    const pose = state ? thinSmoke(kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step), smoke[0] ?? 1) : null;
-    view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
+    // Online (M8.7d): your kart as the session last stepped it, drawn between its steps; the others from the network.
+    const online = onlineRun();
+    const state = online ? onlineDrawing.shown() : sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
+    const others = state && field && !online ? driving.others() : [];
+    const smoke = state && !online ? packShares([state, ...others]) : [];
+    const net = online ? onlineKarts(online, state) : null;
+    const yourSmoke = net ? net.yourSmoke : (smoke[0] ?? 1);
+    const trail = online ? onlineDrawing.recent() : driving.recent();
+    const drawnAt = online ? onlineDrawing.moment() : driving.moment();
+    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step), yourSmoke) : null;
+    const yourPose = pose && !shownParts.effects ? { ...pose, sprites: [] } : pose;
+    if (online && net) {
+      // Online your kart is in your room slot's colour, as the others see it (slot 1 the kart's own): drawn first among the
+      // karts from the network, the view's own kart (always the kart's own colour) hidden.
+      const you = online.yours >= 0 && !online.left ? online.slots[online.yours]! : 1;
+      view.setCar(null);
+      // No nulls: `WorldView.setKarts` leaves a hole in its list of kart views for a null before a kart it has not made
+      // yet, and then reads the hole (M8.7d found it: a watcher's page stopped drawing). A kart faded out is left out.
+      const karts = [yourPose ? { pose: yourPose, colour: slotColour(you), opacity: 1 } : null, ...net.others];
+      view.setKarts(karts.filter((kart): kart is ShownKart => kart !== null));
+    } else {
+      view.setCar(yourPose);
+    }
     drawRacers(others, smoke);
+    drawPack();
+    if (online) drawWatchCard(online);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
-    // Never in a race against the racers (M7.5a).
-    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null && !againstRacers(screen) ? ghostPlace(ghost.record, moment) : null;
+    // Never in a race against the racers (M7.5a), nor online (M8.7d).
+    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null && !againstRacers(screen) && !inRoom(screen) ? ghostPlace(ghost.record, moment) : null;
     view.setGhost(ghostShown && restingKart ? ghostPose(ghostShown, restingKart) : null, config.ghost.opacity);
     document.body.dataset.ghostShown = String(ghostShown !== null);
     // Speed lines while a boost runs, in the driving view only.
@@ -794,14 +1101,21 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     ref('hint').textContent =
       screen.name === 'favourites'
         ? FAVOURITES_HINT
-        : menuFor(screen).length > 0
+        : screen.name === 'onlineResults'
+          ? ONLINE_RESULTS_KEYS
+          : menuFor(screen).length > 0
           ? menuHint
           : screen.name === 'race'
             ? `${DRIVING_HINT}${screen.racers ? '' : ' G shows or hides the ghost.'} Esc pauses, M mutes.`
-            : hints[mode];
+            : screen.name === 'online'
+              ? ONLINE_KEYS
+              : screen.name === 'watching'
+                ? WATCH_KEYS
+                : hints[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
     ref('period').textContent = `Time: ${timeName(settings.time)}`;
-    ref('dash').hidden = mode !== 'chase';
+    // Watching an online race (M8.7d) there is no kart of yours to read out.
+    ref('dash').hidden = mode !== 'chase' || screen.name === 'watching' || (screen.name === 'onlineMenu' && screen.watching === true);
     // The chase camera sees a wider view than the others.
     view.setFieldOfView(mode === 'chase' ? config.camera.chase.fieldOfView : config.render.fieldOfView);
     document.body.dataset.worldCamera = mode;
@@ -848,7 +1162,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Where the camera was last put, for checks. */
   let shownEye = { x: 0, y: 0, z: 0 };
   const aimCamera = (): void => {
-    const chase = mode === 'chase' ? (driving.view() ?? waitingView) : null;
+    const chase = mode === 'chase' ? (packWatch() ?? onlineCamera() ?? driving.view() ?? waitingView) : null;
     if (chase) {
       shownEye = chase.eye;
       view.setCamera(chase.eye, chase.look);
@@ -880,7 +1194,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * the finish's file.
    */
   const cueFrame = (): void => {
-    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const online = onlineRun();
+    // Online (M8.7d), your own kart's race: none while watching.
+    const race = online ? (online.you()?.race ?? null) : sim && !building ? (driving.latest()?.race ?? null) : null;
     const setup = { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond };
     const { cues, memory } = raceCues(cueMemory, race);
     cueMemory = memory;
@@ -900,14 +1216,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * lowered under the countdown and paused, gone from the finish line; MintoDog's Best loop on the results card.
    */
   const musicFrame = (): void => {
-    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
-    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
+    const online = onlineRun();
+    const race = online ? (online.you()?.race ?? null) : sim && !building ? (driving.latest()?.race ?? null) : null;
+    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results' || screen.name === 'onlineResults', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
     const { track, level } = musicChoice(scene, config.sound);
     sound.setMusic(track, level);
   };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {
-    const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
+    // Online (M8.7d) only your own kart is heard (its thud on a bump among its sounds), on the room's card too, as the race goes on.
+    const online = onlineRun();
+    const state = online
+      ? (screen.name === 'online' || screen.name === 'onlineMenu') && mode === 'chase' && !building
+        ? online.you()
+        : null
+      : steps(screen) && !raceGoesOn(screen) && mode === 'chase' && !building && shown
+        ? driving.latest()
+        : null;
     if (!state || !shown) {
       sound.play(null);
       return;
@@ -915,6 +1240,39 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const { heard, memory } = hearCar(soundMemory, state, soundSetup(tuned));
     soundMemory = memory;
     sound.play(heard);
+  };
+
+  /**
+   * One frame of an online race (M8.7d): the session stepped to the shared clock's now (`Session.frame`), your kart driven
+   * by the keys and the controller in the race, nothing pressed under the room's card (the race goes on) or while
+   * watching; never while the tab is hidden (`online.hide` plays one), when it then skips ahead. Then your kart drawn
+   * between the session's steps with the chase camera behind it, or a watcher's camera on the kart it follows; the karts
+   * from the network; the cards; and your finish, which brings the results after "Finished" has shown.
+   */
+  const onlineFrame = (seconds: number): void => {
+    const run = onlineRun();
+    if (!run || building) return;
+    const local = performance.now();
+    if (local >= hiddenUntil) run.frame(local, screen.name === 'online' ? makeInput(devices.read()) : NEUTRAL_INPUT);
+    const racing = run.yours >= 0 && !run.left;
+    const after = racing ? run.states()[run.yours]! : null;
+    const before = racing ? run.previous()[run.yours]! : null;
+    onlineDrawing.frame(before, after, run.blend(local), seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    drawnNow = run.kartsToDraw(local);
+    if (!racing) {
+      watchChoice = watchedSlot(
+        watchChoice,
+        drawnNow.map((kart) => kart.slot),
+        leadingPlayer(run.slots, run.places(), run.race.players),
+      );
+      const kart = drawnNow.find((one) => one.slot === watchChoice?.slot);
+      watchCamera = kart ? watchFrame(watchCamera, kart.slot, kart, seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt) : null;
+    }
+    drawCar();
+    if (screen.name === 'onlineResults') renderOnlineStandings();
+    // "Finished" shown for its two seconds, then the results (M4.4), while the race goes on for the others.
+    const race = racing ? run.you()?.race : null;
+    if (race?.phase === 'finished' && race.finishedSteps >= raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond).finishedFor) act('finished');
   };
 
   // Draw only when something has changed. The moving waves change every frame; a still picture costs nothing while it is left alone.
@@ -932,14 +1290,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     applyTuning();
     const pressed = devices.presses();
     if (pressed.camera && cameraFree(screen)) setMode(nextCamera(mode));
-    if (pressed.pause) act(screen.name === 'paused' ? 'resume' : 'pause');
+    if (pressed.pause) act(screen.name === 'paused' || screen.name === 'onlineMenu' ? 'resume' : 'pause');
     if (pressed.ghost && screen.name === 'race' && !screen.racers) toggleGhost();
     // On the Favourites card X removes the favourite chosen (M5.5b).
     if (pressed.ghost && screen.name === 'favourites') removeFavouriteAt(choice);
     const count = choiceCount();
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
-    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    if ((screen.name === 'settings' || screen.name === 'raceSetup' || screen.name === 'lobby') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    // Watching an online race (M8.7d), left and right watch another kart.
+    if (screen.name === 'watching' && (pressed.left || pressed.right)) switchWatch(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -947,7 +1307,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // The controller's Back reaches the simulation in the input record, as R does: it puts the car back itself.
     // Driving: the fixed-step loop takes its own measure of the frame (at most five steps), unless the picture is held still.
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
-    if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    // An online race (M8.7d) is stepped by its session on the shared clock instead (`onlineFrame`).
+    if (steps(screen) && !raceGoesOn(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    onlineFrame(seconds);
     // After you finish a race against the racers, it runs on behind the results card, sped up, until every kart has
     // finished or a minute of race time has gone since you did (M7.5b); the list fills in as they cross the line.
     if (screen.name === 'results' && field && !building && !runOnOver(driving.latestAll(), tuned.sim.stepsPerSecond, config.racers.results.after)) {
@@ -1234,7 +1596,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let wantedSeed = -1;
   /** How many islands have been asked of the worker: a restart builds none (M4.5). */
   let worldBuilds = 0;
-  const show = async (seed: number, opening: boolean): Promise<void> => {
+  /**
+   * Builds and shows an island. `background` (M8.7c): built behind a card that stays up (the Multiplayer card, a room's
+   * lobby), with no "Raising a new island…" over it; once in, the camera circles close round its track as on the title.
+   */
+  const show = async (seed: number, opening: boolean, background = false): Promise<void> => {
     wantedSeed = seed;
     building = true;
     worldBuilds++;
@@ -1249,7 +1615,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     botPending = false;
     botAskedFor = null;
     if (botWanted) document.body.dataset.botGhost = 'idle';
-    loading.hidden = false;
+    loading.hidden = background;
     ref('loadingText').textContent = 'Raising a new island…';
     document.body.dataset.worldReady = 'false';
     const url = new URL(window.location.href);
@@ -1322,10 +1688,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       document.body.dataset.worldVersion = String(result.generatorVersion);
       document.body.dataset.worldMs = ms.toFixed(0);
       loading.hidden = true;
-      // A new island comes in on the title card (M4.4).
+      // A new island comes in on the title card (M4.4); behind a card that stayed up, the camera circles close round its track.
       if (screen.name === 'loading') act('loaded');
+      else if (background) frameTrack(result);
       document.body.dataset.worldReady = 'true';
       await buildSim(result);
+      // In a room (M8.7c): the room is told once its island is built, and the lobby names it.
+      if (shown === result && wantedSeed === seed) islandIn();
     } catch (error) {
       if (wantedSeed === seed) building = false;
       if (wantedSeed === seed) ref('loadingText').textContent = error instanceof Error ? error.message : String(error);
@@ -1371,7 +1740,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (problem !== null || !parsed) return;
     seedInput.value = '';
     seedInput.blur();
-    act('enterSeed', parsed.seed);
+    // In the host's lobby (M8.7c) the seed typed is the room's island.
+    if (screen.name === 'lobby') {
+      setRoomIsland(parsed.seed);
+      setChoice(choice);
+    } else act('enterSeed', parsed.seed);
   });
   // Esc in the box goes back to the choices, as the other keys there are the box's own.
   seedInput.addEventListener('keydown', (event) => {
@@ -1392,6 +1765,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // The time slider takes its own arrow keys.
     if (event.target instanceof HTMLInputElement) return;
     const key = event.key.toLowerCase();
+    // A key held in the lobby (M8.7c) steps once: each step is a message to the room, which cuts off a game sending
+    // over 40 a second.
+    if (event.repeat && screen.name === 'lobby' && (key === 'enter' || key === 'arrowleft' || key === 'arrowright' || key === 'c')) {
+      event.preventDefault();
+      return;
+    }
     // The menu cards and the pause (M4.4): Esc goes back, up and down choose, Enter picks; on the Favourites card X or
     // Delete removes the favourite chosen (M5.5b).
     const count = choiceCount();
@@ -1406,8 +1785,20 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
-    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (key === 'arrowleft' || key === 'arrowright')) {
+    if ((screen.name === 'settings' || screen.name === 'raceSetup' || screen.name === 'lobby') && (key === 'arrowleft' || key === 'arrowright')) {
       stepSetting(key === 'arrowleft' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
+    // Watching an online race (M8.7d): left and right watch another kart.
+    if (screen.name === 'watching' && (key === 'arrowleft' || key === 'arrowright')) {
+      switchWatch(key === 'arrowleft' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
+    // C copies the room's link in its lobby (M8.7c).
+    if (key === 'c' && screen.name === 'lobby') {
+      copyLink();
       event.preventDefault();
       return;
     }
@@ -1429,7 +1820,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (key === 'c') {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
-    else if (key === 't' && panel && !againstRacers(screen)) panel.toggle();
+    else if (key === 't' && panel && !againstRacers(screen) && !inRoom(screen)) panel.toggle();
     else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
     else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
@@ -1450,16 +1841,27 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * counts every favourite, then Back, though only 8 rows are drawn at once.
    */
   let choice = 0;
-  /** The choices' buttons on the card in the middle, in order: a favourite's ✕ is clicked, never chosen. */
-  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove):not(.world-setting-step)')];
+  /**
+   * The choices on the card in the middle, in order: its buttons, and the boxes typed in (M8.7c: your name, a room's
+   * code). A favourite's ✕, a setting's ◀ ▶ and a box's own button are clicked, never chosen.
+   */
+  const choiceButtons = (): HTMLElement[] => [
+    ...ref('menuChoices').querySelectorAll<HTMLElement>('button:not(.world-favourite-remove):not(.world-setting-step):not(.world-typed-go), input[data-choice]'),
+  ];
+  /** The room as the lobby shows it (M8.7c): the room as last heard and your slot, once welcomed. */
+  const lobbyRoom = (): LobbyRoom | null => {
+    const view = room?.view() ?? null;
+    const slot = room?.slot() ?? null;
+    return view && slot !== null ? { view, slot } : null;
+  };
   /** How many choices the card in the middle has: none while it is hidden. */
   const choiceCount = (): number => {
     if (screen.name === 'favourites') return favouriteChoices().length;
     if (screen.name === 'settings') return settingRows(settings).length;
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) return rows.length;
     if (screen.name === 'controls') return 1;
-    return menuFor(screen, starredNow()).length;
+    return menuFor(screen, starredNow(), menuOptions).length;
   };
   /** Picks the choice shown as chosen. */
   /** The choice on a card moved up (-1) or down (1). */
@@ -1476,19 +1878,39 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       act('back');
       return;
     }
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) {
       const row = rows[choice];
-      if (row?.setting) changeSettings(changeSetting(settings, row.setting, 1));
-      else if (row?.move) act(row.move);
+      if (row) pickRow(row, choice);
       return;
     }
     if (screen.name !== 'favourites') {
-      const picked = menuFor(screen, starredNow())[choice];
+      const picked = menuFor(screen, starredNow(), menuOptions)[choice];
       if (picked) act(picked.move);
       return;
     }
     pickFavouriteChoice(favouriteChoices()[choice]);
+  };
+  /**
+   * A row of a card that lists its own picked: a setting stepped on, a move made; online (M8.7c) a box typed in taken
+   * up (a code already typed joins its room), the host's Island row a new island and the Racers and Skill rows a step on,
+   * Host a room, Join, Start race.
+   */
+  const pickRow = (row: SingleRow, index: number): void => {
+    if (row.typed === 'code' && codeDraft.trim() !== '') joinByCode(codeDraft);
+    else if (row.typed) typedBox(index)?.focus();
+    else if (row.room === 'island') setRoomIsland(randomSeed());
+    else if (row.room) stepRoomSetting(row.room, 1);
+    else if (row.setting) changeSettings(changeSetting(settings, row.setting, 1));
+    else if (row.move === 'host') hostRoom();
+    else if (row.move === 'join' && screen.name === 'yourName') joinRoom(screen.code);
+    else if (row.move === 'startOnline') startOnlineRace();
+    else if (row.move) act(row.move);
+  };
+  /** The box typed in on the row at `index` of the card shown, if it has one. */
+  const typedBox = (index: number): HTMLInputElement | null => {
+    const chosen = choiceButtons()[index];
+    return chosen instanceof HTMLInputElement ? chosen : null;
   };
   /** A choice of the Favourites card picked: the island shown added, a favourite raced, or back to the title. */
   const pickFavouriteChoice = (picked: CardChoice | undefined): void => {
@@ -1496,15 +1918,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (picked?.kind === 'row') raceFavourite(picked.favourite);
     else if (picked?.kind === 'back') act('quit');
   };
-  const setChoice = (index: number): void => {
+  /** The choice at `index` shown as chosen, and given the focus unless `focus` is false (M8.7c: a box typed in keeps it). */
+  const setChoice = (index: number, focus = true): void => {
     choice = index;
     if (screen.name === 'favourites') {
       renderFavouriteChoices();
       return;
     }
     const buttons = choiceButtons();
-    buttons.forEach((button, k) => button.classList.toggle('chosen', k === index));
-    buttons[index]?.focus();
+    markChosen(buttons, buttons[index]);
+    if (focus) buttons[index]?.focus();
+  };
+  /** One choice shown as chosen; a box typed in shows it on its whole row (M8.7c). */
+  const markChosen = (choices: readonly HTMLElement[], chosen: HTMLElement | undefined): void => {
+    for (const element of choices) {
+      element.classList.toggle('chosen', element === chosen);
+      element.closest('.world-typed')?.classList.toggle('chosen', element === chosen);
+    }
   };
   /** A line of text on the menu card. */
   const line = (text: string, className = '', testId = ''): HTMLElement => {
@@ -1522,7 +1952,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     button.addEventListener('click', pick);
     button.addEventListener('focus', () => {
       choice = index;
-      choiceButtons().forEach((other) => other.classList.toggle('chosen', other === button));
+      markChosen(choiceButtons(), button);
     });
     return button;
   };
@@ -1617,10 +2047,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   }
   /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
   const stepSetting = (step: 1 | -1): void => {
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) {
       const row = rows[choice];
       if (row?.setting) changeSettings(changeSetting(settings, row.setting, step));
+      // The host's lobby (M8.7c): the room's island, racers or skill.
+      else if (row?.room) stepRoomSetting(row.room, step);
       return;
     }
     const row = settingRows(settings)[choice];
@@ -1632,8 +2064,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (row === 'back') act('back');
     else changeSettings(changeSetting(settings, row, 1));
   };
-  /** ◀ or ▶ beside a setting's row, to click: a step of the setting, with the choice moved onto its row. */
-  const settingStep = (index: number, row: SettingRow, label: string, by: 1 | -1): HTMLButtonElement => {
+  /** ◀ or ▶ beside a setting's row, to click: a step of the setting (`change`), with the choice moved onto its row. */
+  const settingStep = (index: number, label: string, by: 1 | -1, change: (by: 1 | -1) => void): HTMLButtonElement => {
     const arrow = document.createElement('button');
     arrow.type = 'button';
     arrow.className = 'world-setting-step';
@@ -1644,49 +2076,140 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     arrow.setAttribute('aria-label', `${by < 0 ? 'Less' : 'More'} ${label}`);
     arrow.addEventListener('click', () => {
       choice = index;
-      changeSettings(changeSetting(settings, row, by));
+      change(by);
     });
     return arrow;
   };
+  /** ◀ or ▶ beside a row of the player's own settings. */
+  const ownStep = (index: number, row: SettingRow, label: string, by: 1 | -1): HTMLButtonElement =>
+    settingStep(index, label, by, (step) => changeSettings(changeSetting(settings, row, step)));
   /**
    * The rows of the Single player card (M7.5a; since M7.7a its three modes, each larger with what it is under it, and
    * Back) or the Race card (M7.7a: the Racers and Skill settings with their values and ◀ ▶ to click, Start, Back); then
-   * the card's keys.
+   * the card's keys. Online (M8.7c) the same for the Multiplayer card, the name card and the lobby: a box to type in on
+   * its row (your name, a room's code), and the host's Island, Racers and Skill rows as settings with ◀ ▶.
    */
   const renderCardRows = (rows: readonly SingleRow[], keys: string): HTMLElement[] => {
     const list = document.createElement('div');
     list.className = 'world-settings world-single';
     rows.forEach((row, index) => {
+      if (row.typed) {
+        list.append(typedRow(row, index));
+        return;
+      }
+      const setting = row.setting !== null || row.room !== undefined;
       const button = choiceButton(
         index,
         () => {
           choice = index;
           pickChoice();
         },
-        row.setting ? 'single-setting' : 'menu-choice',
+        row.room ? 'room-row' : row.setting ? 'single-setting' : 'menu-choice',
       );
-      button.className = row.setting ? 'world-setting' : row.mode ? 'world-single-choice world-single-mode' : 'world-single-choice';
+      button.className = setting ? 'world-setting' : row.mode ? 'world-single-choice world-single-mode' : 'world-single-choice';
       const label = document.createElement('span');
       label.className = 'world-setting-label';
       label.textContent = row.label;
       button.append(label);
       if (row.note) {
         const note = document.createElement('span');
-        note.className = row.setting ? 'world-setting-value' : 'world-single-note';
-        if (row.setting) note.dataset.testid = 'setting-value';
+        note.className = setting ? 'world-setting-value' : 'world-single-note';
+        if (setting) note.dataset.testid = row.room ? 'room-row-value' : 'setting-value';
         note.textContent = row.note;
         button.append(note);
       }
-      if (!row.setting) {
+      if (!setting) {
         list.append(button);
         return;
       }
       const holder = document.createElement('div');
       holder.className = 'world-setting-row';
-      holder.append(settingStep(index, row.setting, row.label, -1), button, settingStep(index, row.setting, row.label, 1));
+      const step = (by: 1 | -1): HTMLButtonElement =>
+        row.room ? settingStep(index, row.label, by, (s) => stepRoomSetting(row.room!, s)) : ownStep(index, row.setting!, row.label, by);
+      holder.append(step(-1), button, step(1));
       list.append(holder);
     });
     return [list, line(keys, 'world-menu-quiet world-settings-keys', 'single-keys')];
+  };
+  /**
+   * A row with a box to type in (M8.7c): your name, kept as it is typed (Enter, or leaving the box), or a room's code
+   * with a Join button to click; Enter in it joins the room. Up and down leave the box for the row above or below; Esc
+   * only cancels the typing (the box as it was), and a second Esc goes back as on any card.
+   */
+  const typedRow = (row: SingleRow, index: number): HTMLElement => {
+    const holder = document.createElement('div');
+    holder.className = 'world-typed-row';
+    const box = document.createElement('label');
+    box.className = 'world-typed';
+    box.dataset.testid = `${row.typed}-row`;
+    const label = document.createElement('span');
+    label.className = 'world-setting-label';
+    label.textContent = row.label;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.choice = '';
+    input.dataset.testid = `${row.typed}-input`;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const name = row.typed === 'name';
+    input.value = name ? playerName() : codeDraft;
+    input.maxLength = name ? config.online.nameMax : 12;
+    input.placeholder = name ? 'Type it' : 'Code';
+    input.setAttribute('aria-label', name ? 'Your name' : 'The room’s code');
+    if (!name) input.classList.add('world-typed-code');
+    /** The box as it was when it was last taken up: Esc puts it back. */
+    let before = input.value;
+    input.addEventListener('focus', () => {
+      before = input.value;
+      choice = index;
+      markChosen(choiceButtons(), input);
+    });
+    if (name) input.addEventListener('change', () => keepName(input));
+    else input.addEventListener('input', () => (codeDraft = input.value));
+    input.addEventListener('keydown', (event) => {
+      const key = event.key;
+      if (key === 'Escape') {
+        event.preventDefault();
+        input.value = before;
+        if (!name) codeDraft = before;
+        input.blur();
+        markChosen(choiceButtons(), input);
+      } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+        event.preventDefault();
+        if (name) keepName(input);
+        moveChoice(key === 'ArrowUp' ? -1 : 1);
+      } else if (key === 'Enter') {
+        event.preventDefault();
+        if (!name) joinByCode(input.value);
+        else {
+          keepName(input);
+          // On the card a room's link opened, the name is all it waits for.
+          if (screen.name === 'yourName') joinRoom(screen.code);
+          else setChoice(choiceAfter(index, choiceCount(), 1));
+        }
+      }
+    });
+    box.append(label, input);
+    holder.append(box);
+    if (!name) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'world-typed-go';
+      go.dataset.testid = 'code-go';
+      go.textContent = 'Join';
+      // Clicked, never chosen with the keys (Enter in the box joins): out of the Tab order.
+      go.tabIndex = -1;
+      go.addEventListener('click', () => joinByCode(input.value));
+      holder.append(go);
+    }
+    return holder;
+  };
+  /** Your name as typed, kept (cleaned as the server would) for every visit after; this visit's `name=` no longer counts. */
+  const keepName = (input: HTMLInputElement): void => {
+    visitName = null;
+    const next = setName(settings, input.value);
+    if (next.name !== settings.name) changeSettings(next);
+    input.value = next.name;
   };
   /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
   const renderSettingRows = (): HTMLElement[] => {
@@ -1718,7 +2241,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       button.append(value);
       const holder = document.createElement('div');
       holder.className = 'world-setting-row';
-      holder.append(settingStep(index, row.row, row.label, -1), button, settingStep(index, row.row, row.label, 1));
+      holder.append(ownStep(index, row.row, row.label, -1), button, ownStep(index, row.row, row.label, 1));
       list.append(holder);
     });
     parts.push(list);
@@ -1760,17 +2283,29 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const renderScreen = (keepChoice = false): void => {
     document.body.dataset.screen = screen.name;
-    const menu = menuFor(screen, starredNow());
+    const menu = menuFor(screen, starredNow(), menuOptions);
     const favourites = screen.name === 'favourites';
-    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single' || screen.name === 'raceSetup';
+    const online = onlineCard(screen);
+    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single' || screen.name === 'raceSetup' || online;
     ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
     ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
     // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
     ref('titleCard').hidden = screen.name === 'title' || favourites || ownCard;
-    // A seed or share code is typed on the title only; what was wrong with the last one goes with it.
-    ref('seedForm').hidden = screen.name !== 'title';
+    // A seed or share code is typed on the title, and in the host's lobby for the room's island (M8.7c); what was wrong
+    // with the last one goes with it. A box being typed in is left as it is while the lobby is written again.
+    const seedBox = screen.name === 'title' || (screen.name === 'lobby' && room?.host() === true);
+    const typing = document.activeElement === seedInput;
+    ref('seedForm').hidden = !seedBox;
+    if (!typing) seedProblem.hidden = true;
+    // Why a room could not be made, joined or kept, on the Multiplayer card (M8.7c).
+    const problemShown = onlineProblemText !== '' && (screen.name === 'multiplayer' || screen.name === 'yourName');
+    ref('onlineProblem').hidden = !problemShown;
+    ref('onlineProblem').textContent = problemShown ? onlineProblemText : '';
     renderGhostNote();
-    seedProblem.hidden = true;
+    if (online) {
+      renderOnlineCard(keepChoice, typing);
+      return;
+    }
     if (favourites) {
       ref('menuHeading').textContent = 'Favourites';
       ref('menuBody').replaceChildren(
@@ -1820,6 +2355,27 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else if (screen.name === 'paused') {
       ref('menuHeading').textContent = 'Paused';
       body.push(line(name, 'world-menu-quiet'));
+    } else if (screen.name === 'leaveRoom') {
+      // Esc in the lobby asks first (M8.7a), Stay chosen.
+      ref('menuHeading').textContent = 'Leave room?';
+      body.push(line(roomCode ? `Room ${roomCode}` : '', 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'onlineMenu') {
+      // Esc in an online race (M8.7a): the race goes on underneath. M8.7d draws the race itself.
+      ref('menuHeading').textContent = roomCode ? `Room ${roomCode}` : 'Online';
+      body.push(line(name, 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'onlineResults') {
+      // The online results (M8.7d): every kart in its place, filling in as they cross the line, then the server's.
+      ref('menuHeading').textContent = 'Results';
+      body.push(line(roomCode ? `${name} · Room ${roomCode}` : name, 'world-menu-quiet', 'menu-name'));
+      const list = document.createElement('div');
+      list.className = 'world-results world-results-online';
+      list.dataset.ref = 'onlineStandings';
+      list.dataset.testid = 'results-standings';
+      body.push(list);
+      const note = line('', 'world-menu-quiet world-menu-saved', 'results-note');
+      note.dataset.ref = 'resultsNote';
+      body.push(note);
+      onlineStandingsShown = '';
     } else {
       // The results say which island this was, with the code to share it by (M4.5).
       ref('menuHeading').textContent = 'Finished';
@@ -1851,6 +2407,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     ref('menuBody').replaceChildren(...body);
     if (screen.name === 'results' && field) renderStandings();
+    if (screen.name === 'onlineResults') renderOnlineStandings();
     ref('menuChoices').replaceChildren(
       ...menu.map((option, i) => {
         const button = choiceButton(i, () => act(option.move));
@@ -1860,6 +2417,469 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     );
     setChoice(keepChoice ? Math.min(choice, menu.length - 1) : 0);
   };
+
+  // ---------------------------------------------------------------- Online (M8.7c): the Multiplayer card and the lobby
+
+  /** How many rows the online card had when last written: a card that grew (the room's first news) starts on its first choice. */
+  let onlineRowsShown = -1;
+  /**
+   * The online cards that list their own rows (M8.7c): the Multiplayer card (your name, Host a room, Join a room by its
+   * code), the name card a room's link opens, and the lobby (`lobbyBody`).
+   */
+  const renderOnlineCard = (keepChoice: boolean, typing: boolean): void => {
+    const island = shown?.track.name ?? GAME_NAME;
+    const lobby = lobbyRoom();
+    const rows = cardRows(screen, settings, lobby) ?? [];
+    let keys = MULTIPLAYER_KEYS;
+    if (screen.name === 'multiplayer') {
+      ref('menuHeading').textContent = 'Multiplayer';
+      ref('menuBody').replaceChildren(line(island, 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'yourName') {
+      ref('menuHeading').textContent = `Room ${screen.code}`;
+      ref('menuBody').replaceChildren(line('Your name, as the others in the room will see it', 'world-menu-quiet'));
+      keys = NAME_KEYS;
+    } else {
+      ref('menuHeading').textContent = roomCode ? `Room ${roomCode}` : 'Room';
+      ref('menuBody').replaceChildren(...lobbyBody(lobby));
+      keys = lobby && room?.host() ? HOST_KEYS : GUEST_KEYS;
+    }
+    // The host's Island row says the island by its name once it is known.
+    const named = rows.map((row) => (row.room === 'island' && lobby ? { ...row, note: islandLine(lobby.view.settings, islandName(lobby.view.settings.seed)) } : row));
+    ref('menuChoices').replaceChildren(...renderCardRows(named, keys));
+    const same = keepChoice && rows.length === onlineRowsShown;
+    onlineRowsShown = rows.length;
+    const retry = screen.name === 'multiplayer' && joinAgain ? rows.findIndex((row) => row.typed === 'code') : -1;
+    joinAgain = false;
+    const first = retry >= 0 ? retry : firstChoice(screen, { ...settings, name: playerName() }, lobby);
+    setChoice(same ? Math.min(choice, rows.length - 1) : first, !typing);
+  };
+  /**
+   * The lobby's lines over its rows (M8.7c): while the link opens, what it is doing; then the room's link with whether
+   * it was copied, what the room is doing when not in its lobby, the players (each with their slot's colour, the host and
+   * you marked, and how far they are), and to everyone but the host the room's island, racers and skill and who they wait for.
+   */
+  const lobbyBody = (lobby: LobbyRoom | null): HTMLElement[] => {
+    const joining = joiningLine(roomCode, room?.status() ?? { state: 'connecting' }, room?.welcomed() ?? false);
+    if (!lobby) return [line(joining, 'world-menu-quiet', 'room-joining')];
+    const { view, slot } = lobby;
+    const parts: HTMLElement[] = [
+      line(roomLink(window.location.href, view.code), 'world-lobby-link', 'room-link'),
+      line(copyLine(copied), copied === 'copied' ? 'world-race-accent world-lobby-copy' : 'world-menu-quiet world-lobby-copy', 'room-copy'),
+    ];
+    const note = joining || phaseLine(view);
+    if (note) parts.push(line(note, 'world-menu-quiet', 'room-phase'));
+    const list = document.createElement('div');
+    list.className = 'world-lobby';
+    list.append(line(playersLine(view), 'world-lobby-count', 'room-players'));
+    for (const player of lobbyPlayers(view, slot)) {
+      const row = document.createElement('p');
+      row.className = `world-lobby-player${player.you ? ' world-lobby-you' : ''}`;
+      row.dataset.testid = 'lobby-player';
+      row.dataset.slot = String(player.slot);
+      const dot = document.createElement('span');
+      dot.className = 'world-lobby-dot';
+      dot.dataset.testid = 'lobby-dot';
+      dot.style.backgroundColor = slotCss(player.slot);
+      const cell = (text: string, part: string): HTMLSpanElement => {
+        const span = document.createElement('span');
+        span.className = `world-lobby-${part}`;
+        span.dataset.testid = `lobby-${part}`;
+        span.textContent = text;
+        return span;
+      };
+      row.append(dot, cell(player.you ? `${player.name} (you)` : player.name, 'name'), cell(player.host ? 'host' : '', 'role'), cell(player.status, 'status'));
+      list.append(row);
+    }
+    parts.push(list);
+    if (!room?.host()) {
+      const lines = document.createElement('div');
+      lines.className = 'world-lobby-settings';
+      for (const setting of roomSettingLines(view)) {
+        const row = document.createElement('p');
+        row.className = 'world-lobby-setting';
+        row.dataset.testid = 'room-setting';
+        const label = document.createElement('span');
+        label.textContent = setting.label;
+        const value = document.createElement('span');
+        value.dataset.testid = 'room-setting-value';
+        value.textContent = setting.label === 'Island' ? islandLine(view.settings, islandName(view.settings.seed)) : setting.value;
+        row.append(label, value);
+        lines.append(row);
+      }
+      parts.push(lines);
+      const waiting = waitingFor(view, slot);
+      if (waiting) parts.push(line(waiting, 'world-lobby-waiting', 'room-waiting'));
+    }
+    return parts;
+  };
+  /** An island's name, when this page knows it: the island shown, or a favourite of this generator. */
+  const islandName = (seed: number): string | null => {
+    if (shown && shown.seed === seed && shown.generatorVersion === GENERATOR_VERSION) return shown.track.name;
+    return favouriteList.find((f) => f.seed === seed && f.generator === GENERATOR_VERSION)?.name ?? null;
+  };
+  /** The Multiplayer card's line, written without writing the card again (a box may be being typed in). */
+  const showOnlineProblem = (): void => {
+    ref('onlineProblem').textContent = onlineProblemText;
+    ref('onlineProblem').hidden = onlineProblemText === '';
+  };
+  /** Host a room: into the lobby at once ("Making a room…"), the room made by the server, then joined over its link. */
+  const hostRoom = (): void => {
+    const address = server;
+    if (!address) return;
+    act('host');
+    if (screen.name !== 'lobby') return;
+    hosting = true;
+    madeHere = true;
+    const attempt = ++roomAttempt;
+    void createRoom(address).then((made) => {
+      if (attempt !== roomAttempt || screen.name !== 'lobby') return;
+      if ('problem' in made) {
+        onlineProblemText = made.problem;
+        act('lost');
+        return;
+      }
+      connectRoom(made.code);
+    });
+  };
+  /** Join a room by a code typed (any case, spaces read as the server reads them), or say why it cannot be one. */
+  const joinByCode = (text: string): void => {
+    const problem = codeProblem(text);
+    const code = normaliseCode(text);
+    if (problem !== null || code === null) {
+      onlineProblemText = problem ?? '';
+      showOnlineProblem();
+      return;
+    }
+    codeDraft = '';
+    joinRoom(code);
+  };
+  /** Into a room's lobby, joined over its link. */
+  const joinRoom = (code: string): void => {
+    if (!server) return;
+    act('join');
+    madeHere = false;
+    if (screen.name === 'lobby') connectRoom(code);
+  };
+  /**
+   * The link to room `code` (M8.6b), followed (`followRoom`): the address names the room (`room=`), so a reload comes
+   * back into it with the token the link keeps, in the same slot. Pongs go to a new shared clock, kept for the race (M8.7d).
+   */
+  const connectRoom = (code: string): void => {
+    if (!server) return;
+    const attempt = ++roomAttempt;
+    roomCode = code;
+    copied = null;
+    loadedKey = null;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    window.history.replaceState(null, '', url);
+    document.body.dataset.room = code;
+    const clock = createClock();
+    roomClock = clock;
+    const wire = perfRoom ? perfRoom.connect(playerName()) : createServerLink(server, code, playerName(), config.online, { fastPings: () => !clock.settled });
+    roomWire = wire;
+    // The link says how it stands at once, before `room` is set: `roomChanged` waits for it.
+    room = null;
+    // The race's news the session needs from before it is made (M8.7d): heard ahead of `followRoom`, which moves the screens
+    // on the same messages. Welcomed back into a race under way (a reload), your kart's last record, to take it over from;
+    // and the race's results, which a race's session made late never heard.
+    wire.onMessage((message) => {
+      if (attempt !== roomAttempt) return;
+      if (message.type === 'welcome') {
+        rejoinRecord = message.room.phase === 'racing' ? (message.rejoin ?? null) : null;
+        if (message.room.phase === 'racing') raceResults = null;
+      } else if (message.type === 'go') {
+        rejoinRecord = null;
+        raceResults = null;
+      } else if (message.type === 'results') {
+        raceResults = message.order;
+      }
+    });
+    const followed = followRoom(wire, clock, {
+      changed: () => {
+        if (attempt === roomAttempt) roomChanged();
+      },
+      move: (m) => {
+        if (attempt === roomAttempt) act(m);
+      },
+      welcomed: (first) => {
+        if (attempt === roomAttempt) roomWelcomed(first);
+      },
+    });
+    if (attempt !== roomAttempt) return;
+    room = followed;
+    roomChanged();
+  };
+  /** The room changed: the island it names built (the newest only), the room told once it is, the lobby written again. */
+  const roomChanged = (): void => {
+    if (!room) return;
+    const view = room.view();
+    // A room just made holds placeholder settings until its host's own come (`roomWelcomed`).
+    if (view && !hosting) wantIsland(view.settings.seed);
+    sendLoaded();
+    document.body.dataset.roomSlot = String(room.slot() ?? '');
+    document.body.dataset.roomStatus = room.status().state;
+    if (screen.name === 'lobby') renderScreen(true);
+  };
+  /**
+   * Welcomed into the room: the server forgets what was loaded on every connection, so it is told again. The room this
+   * page made is given its settings (the island shown, the player's racers and skill) and its link is copied.
+   */
+  const roomWelcomed = (first: boolean): void => {
+    if (!room) return;
+    loadedKey = null;
+    const view = room.view();
+    if (first && hosting && view && room.host()) {
+      room.setSettings(hostSettings(wantedSeed >= 0 ? wantedSeed : randomSeed(), GENERATOR_VERSION, settings, view));
+      copyLink();
+    }
+    hosting = false;
+    const now = room.view();
+    if (now) wantIsland(now.settings.seed);
+    sendLoaded();
+    if (screen.name === 'lobby') renderScreen(true);
+  };
+  /**
+   * The room's island built here, behind the card, if it is not the one shown or being built. A newer one asked for
+   * while one is being built takes its place (`show` drops the older when it comes): only the newest is loaded.
+   */
+  const wantIsland = (seed: number): void => {
+    if (seed === wantedSeed) return;
+    islandsAsked.push(seed);
+    void show(seed, false, true);
+  };
+  /** Tells the room the island is built (`loadedToSend`): only its own island, once it and its simulation are in. */
+  const sendLoaded = (): void => {
+    const view = room?.view();
+    if (!view || !roomWire || room?.status().state !== 'open') return;
+    const built =
+      shown && sim && !building && shown.seed === wantedSeed
+        ? { seed: shown.seed, version: shown.generatorVersion, lapLength: shown.track.candidates[shown.track.winnerIndex]!.line.length }
+        : null;
+    const out = loadedToSend(view.settings, built, loadedKey);
+    if (!out) return;
+    roomWire.send(out.message);
+    loadedKey = out.key;
+    loadedSent.push(out.key);
+  };
+  /** An island and its simulation just built (`show`): the room told, the lobby naming it. */
+  function islandIn(): void {
+    if (!room) return;
+    sendLoaded();
+    // A race waiting for its island (a reload, or a watcher who joined mid-race): its session now.
+    startSession();
+    if (screen.name === 'lobby') renderScreen(true);
+  }
+  /** Copies the room's link (C, and once when the room is made): "Link copied ✓", or a line saying to copy it by hand. */
+  const copyLink = (): void => {
+    if (!roomCode) return;
+    const link = roomLink(window.location.href, roomCode);
+    const written = navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject(new Error('No clipboard'));
+    written
+      .then(
+        () => (copied = 'copied'),
+        () => (copied = 'failed'),
+      )
+      .finally(() => {
+        if (screen.name === 'lobby') renderScreen(true);
+      });
+  };
+  /** Left (-1) or right (1) on a row of the host's lobby: a favourite as the island, or the racers or skill a step. */
+  const stepRoomSetting = (row: RoomRow, step: 1 | -1): void => {
+    const lobby = lobbyRoom();
+    if (!lobby || !room?.host() || lobby.view.phase !== 'lobby') return;
+    const now = lobby.view.settings;
+    if (row === 'island') {
+      const seed = islandAfter(favouriteList, now.seed, step, GENERATOR_VERSION);
+      if (seed !== null) setRoomIsland(seed);
+      return;
+    }
+    sendRoomSettings(changeRoomSetting(now, row, step, lobbyPlayers(lobby.view, lobby.slot).length));
+  };
+  /** The host's island for the room: a new one (Enter on Island), a favourite, or a seed typed. */
+  function setRoomIsland(seed: number): void {
+    const lobby = lobbyRoom();
+    if (!lobby || !room?.host() || lobby.view.phase !== 'lobby') return;
+    sendRoomSettings({ ...lobby.view.settings, seed, version: GENERATOR_VERSION });
+  }
+  /** The host's settings sent to the room, unless they are the room's already (a step past the end, the same seed typed). */
+  const sendRoomSettings = (next: RoomSettings): void => {
+    const now = room?.view()?.settings;
+    if (!room || !now) return;
+    if (now.seed === next.seed && now.version === next.version && now.racers === next.racers && now.skill === next.skill) return;
+    room.setSettings(next);
+  };
+  /** The host's Start race: the server starts the race once everyone has the island (or after 15 s) and says "go". */
+  const startOnlineRace = (): void => {
+    if (!room?.host() || !roomWire) return;
+    roomWire.send({ type: 'start' });
+    act('startOnline');
+  };
+  /**
+   * Out of the room (M8.7c): Leave room (or Leave on the online card) says so to the server; a link lost is closed
+   * already. The page is never left this way on a reload, so a reload comes back into the room.
+   */
+  const endRoom = (m: Move): void => {
+    endOnline();
+    roomAttempt++;
+    if (m !== 'lost') roomWire?.close();
+    roomWire = null;
+    room = null;
+    roomCode = null;
+    roomClock = null;
+    hosting = false;
+    copied = null;
+    loadedKey = null;
+    onlineRowsShown = -1;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url);
+    delete document.body.dataset.room;
+    delete document.body.dataset.roomSlot;
+    delete document.body.dataset.roomStatus;
+  };
+  // ---------------------------------------------------------------- Online (M8.7d): the race
+
+  /** The online race the page runs now: its session while the race's screens are shown, else null. */
+  function onlineRun(): Session | null {
+    return session && raceGoesOn(screen) ? session : null;
+  }
+  /** When the race ends whatever happens: the session's, or the room's for a session made after it was set (a reload). */
+  function onlineEndsAt(run: Session): number | null {
+    return run.endsAt ?? room?.view()?.endsAt ?? null;
+  }
+  /** Your place on the race card: "3rd / 4", among every kart of the race. */
+  function onlinePlaceText(run: Session, race: { phase: RacePhase }): string {
+    const place = onlinePlace(run.places(), run.left ? -1 : run.yours, race, run.yours >= 0 ? (run.race.grid[run.slots[run.yours]! - 1] ?? 0) : 0);
+    return place === null ? '' : placeLine(place, run.slots.length);
+  }
+  /** The chase camera online: behind your kart, or a watcher's behind the kart it follows; null before either is placed. */
+  function onlineCamera(): ChaseView | null {
+    const run = onlineRun();
+    if (!run) return null;
+    return run.yours < 0 || run.left ? (watchCamera?.view ?? null) : onlineDrawing.view();
+  }
+  /** Left (-1) or right (1) while watching: the next kart drawn, chosen, so the camera stays on it whoever leads. */
+  function switchWatch(step: 1 | -1): void {
+    const next = switchWatched(
+      drawnNow.map((kart) => kart.slot),
+      watchChoice?.slot ?? -1,
+      step,
+    );
+    if (next !== null) watchChoice = { slot: next, chosen: true };
+  }
+  /** "go" or "watch": the camera behind your kart (or the leader), and the race's session as soon as its island is in. */
+  function beginOnline(): void {
+    watchChoice = null;
+    watchCamera = null;
+    watchShown = '';
+    onlineSmoke = new Map();
+    onlineDrawnAt = null;
+    drawnNow = [];
+    tagsNow = [];
+    startSession();
+  }
+  /**
+   * The race's session, made once everything it needs is in: the race and your slot from the room, the race's island
+   * built here (the lobby built it; a reloaded page or a late joiner builds it first) and the physics engine. Your kart
+   * taken over from its last record when welcomed back mid-race; in developer mode `standin=` hands it to a racer (tests).
+   */
+  function startSession(): void {
+    if (session || !raceGoesOn(screen) || !room || !roomWire || !roomClock || !rapier || !shown || building) return;
+    const race = room.race();
+    const slot = room.slot();
+    if (!race || slot === null || shown.seed !== race.seed || shown.generatorVersion !== race.version) return;
+    raceNamesNow = raceNames(race, room.view()?.players ?? []);
+    const rejoin = rejoinRecord;
+    rejoinRecord = null;
+    session = createSession(rapier, shown, config, roomWire, {
+      // A late joiner given a racer's slot (the room had no other free) watches: the session gives a kart only to a
+      // player of the race, so the racer running on in that slot is not theirs.
+      slot,
+      host: room.host(),
+      race,
+      clock: roomClock,
+      ...(rejoin ? { rejoin } : {}),
+      ...(dev && asked.standIn ? { standIn: asked.standIn } : {}),
+    });
+    document.body.dataset.onlineRace = race.players.includes(slot) ? 'racing' : 'watching';
+  }
+  /** Off the race's screens: the session freed, the karts from the network and their tags gone. */
+  function endOnline(): void {
+    if (session) session.free();
+    session = null;
+    rejoinRecord = null;
+    watchChoice = null;
+    watchCamera = null;
+    hiddenUntil = 0;
+    drawnNow = [];
+    tagsNow = [];
+    onlineSmoke = new Map();
+    onlineDrawnAt = null;
+    onlineDrawing.frame(null, null, 0, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    onlineDrawing.forget([]);
+    trailCars = new WeakMap();
+    view.setKarts([]);
+    view.setNames([], config.online.tagRange);
+    ref('watch').hidden = true;
+    ref('raceEnds').hidden = true;
+    delete document.body.dataset.onlineRace;
+  }
+  /** The online results as last written, so they are written again only when they change. */
+  let onlineStandingsShown = '';
+  /**
+   * The online results (M8.7d): a row a kart (place, its colour, name, time), yours in the accent; filling in as karts
+   * cross the line behind the card, then the server's (`ResultLine`s, "Left" for a player who left), and a line saying
+   * whether the others are still racing.
+   */
+  function renderOnlineStandings(): void {
+    const list = ref('menuBody').querySelector<HTMLElement>('[data-ref="onlineStandings"]');
+    if (!list) return;
+    const run = session;
+    const results = run?.results ?? raceResults;
+    // Your row: your kart's, none while watching (a watcher's slot may be a racer's: the session gives it no kart).
+    const slot = room?.slot() ?? -1;
+    const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : room?.race()?.players.includes(slot) ? slot : -1;
+    const sps = config.sim.stepsPerSecond;
+    const rows = run
+      ? onlineStandings(
+          run.slots,
+          run.places(),
+          run.states().map((state) => state.race && { phase: state.race.phase, total: state.race.total }),
+          results,
+          raceNamesNow,
+          yourSlot,
+          sps,
+        )
+      : onlineStandings([], [], [], results ?? [], raceNamesNow, yourSlot, sps);
+    const note = results ? 'Everyone is back in the room in a moment.' : 'The others are still racing.';
+    const key = [note, ...rows.map((row) => `${row.slot}:${row.place}:${row.time}`)].join('|');
+    if (key === onlineStandingsShown) return;
+    onlineStandingsShown = key;
+    document.body.dataset.resultsOver = String(results !== null);
+    list.replaceChildren(
+      ...rows.map((row) => {
+        const p = document.createElement('p');
+        p.className = `world-results-row${row.you ? ' world-race-accent' : ''}${row.finished ? '' : ' world-results-racing'}`;
+        p.dataset.testid = 'results-row';
+        p.dataset.slot = String(row.slot);
+        const cell = (text: string, part: string): HTMLSpanElement => {
+          const span = document.createElement('span');
+          span.className = `world-results-${part}`;
+          span.textContent = text;
+          return span;
+        };
+        const dot = cell('', 'dot');
+        dot.classList.add('world-lobby-dot');
+        dot.style.backgroundColor = slotCss(row.slot);
+        p.append(cell(ordinal(row.place), 'place'), dot, cell(row.you ? `${row.name} (you)` : row.name, 'name'), cell(row.time, 'time'));
+        return p;
+      }),
+    );
+    const said = ref('menuBody').querySelector<HTMLElement>('[data-ref="resultsNote"]');
+    if (said && said.textContent !== note) said.textContent = note;
+  }
+
   /** The results' standings as last written, so they are written again only when they change. */
   let standingsShown = '';
   /**
@@ -1896,7 +2916,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const next = move(screen, m);
     if (!next) return;
     const before = screen;
+    // Online (M8.7c): the Multiplayer card says why a room was lost, until the player tries again or goes back.
+    if (m === 'lost') onlineProblemText = room?.problem() ?? onlineProblemText;
+    // A room joined and lost: its code back in the box, chosen, so Enter tries again.
+    if (m === 'lost' && roomCode && !madeHere) {
+      codeDraft = roomCode;
+      joinAgain = true;
+    }
+    if (m === 'host' || m === 'join' || m === 'multiplayer' || (m === 'back' && (before.name === 'multiplayer' || before.name === 'yourName'))) onlineProblemText = '';
     screen = next;
+    // Off an online race's screens (M8.7d): its session freed (the lobby, the Multiplayer card).
+    if (raceGoesOn(before) && !raceGoesOn(screen)) endOnline();
+    if (inRoom(before) && !inRoom(screen)) endRoom(m);
     // A race against the racers keeps its own racers, skill and place; Race on the Single player card draws a new one (M7.5a).
     raceSetup = setupAfter(m, before, raceSetup, settings, drawSlot);
     if (m === 'back' && before.name === 'controls') {
@@ -1926,6 +2957,17 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else if (m === 'raceSeed') {
       // A favourite of another island: built, then raced (`loaded` above).
       if (seed !== undefined) void show(seed, false);
+    } else if (m === 'go' || m === 'watch') {
+      // The online race (M8.7d): the camera behind your kart, or behind the leading player while watching.
+      beginOnline();
+      setMode('chase');
+    } else if (inRoom(before) && (m === 'finished' || m === 'raceEnded' || m === 'backToLobby' || m === 'lost' || m === 'leave')) {
+      // Online (M8.7d), the results (the race running on behind them), the lobby or the Multiplayer card: the camera
+      // circles close round the track behind the card. No best and no ghost are saved from an online race.
+      if (mode !== 'orbit') {
+        if (shown) frameTrack(shown);
+        setMode('orbit');
+      }
     } else if (m === 'pause') {
       devices.release();
     } else if (m === 'quit' || m === 'finished' || m === 'loaded') {
@@ -1951,7 +2993,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
   function behindCards(): boolean {
     if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
+    if (onlineCard(screen) || inRoom(screen)) return true;
     return screen.name === 'title' || screen.name === 'single' || screen.name === 'raceSetup' || screen.name === 'results' || screen.name === 'favourites';
+  }
+  /** The online cards that list their own rows (M8.7c): the Multiplayer card, the name card and the lobby. */
+  function onlineCard(s: Screen): boolean {
+    return s.name === 'multiplayer' || s.name === 'yourName' || s.name === 'lobby';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {
@@ -1959,15 +3006,37 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const race = sim.state().race;
     if (race?.phase === 'finished' && race.finishedSteps >= raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond).finishedFor) act('finished');
   };
-  // A race or a drive left in a hidden tab is paused, so nothing happens while nobody is looking.
+  // A race or a drive left in a hidden tab is paused, so nothing happens while nobody is looking. Not an online race
+  // (M8.7d): it goes on for everyone else, and on coming back the session skips ahead to the shared clock.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && steps(screen)) act('pause');
+    if (document.hidden && steps(screen) && !raceGoesOn(screen)) act('pause');
   });
 
   renderControls();
   renderScreen();
   const fromUrl = parseSeedInput(params.get('seed') ?? '');
-  void show(Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed())), true);
+  const firstSeed = Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed()));
+  // A room's link (M8.7c) opens on its card at once, the island built behind it.
+  void show(firstSeed, true, onlineCard(screen));
+  if (screen.name === 'lobby' && onlineAsked.room) {
+    if (fakeRoomAsked(params)) void openPerfRoom(onlineAsked.room, firstSeed);
+    else connectRoom(onlineAsked.room);
+  }
+  /**
+   * M8.9's online race for `npm run perf` (`fakeroom=1`, developer mode only): the room played in the page with seven
+   * friends' karts from a race recorded here (`src/testing/perfRoom.ts`, loaded only when asked for), pumped between
+   * frames as a WebSocket's messages come; the race recorded once the island is in. Everything else as online.
+   */
+  async function openPerfRoom(code: string, seed: number): Promise<void> {
+    const { createPerfRoom } = await import('../testing/perfRoom');
+    const made = createPerfRoom(config, { seed, version: GENERATOR_VERSION, code, localNow: performance.now() });
+    perfRoom = made;
+    window.setInterval(() => {
+      if (rapier && shown && !building) made.prepare(rapier, shown);
+      made.pump(performance.now());
+    }, 4);
+    connectRoom(code);
+  }
 
   return {
     stats: () => view.stats(),
@@ -1995,9 +3064,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         puffs: shown.clouds.puffCount,
       },
     drive: {
-      state: () => sim?.state() ?? null,
+      // Online (M8.7d), your kart in the race (null while watching).
+      state: () => (onlineRun() ? onlineRun()!.you() : (sim?.state() ?? null)),
       hash: () => sim?.hash() ?? null,
       run(count, raw = {}) {
+        if (onlineRun()) throw new Error(ONLINE_NOT_RUN);
         if (!sim) throw new Error('The simulation is not built yet');
         applyTuning();
         const state = driving.run(count, makeInput(raw));
@@ -2011,6 +3082,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         return state;
       },
       replay(inputs) {
+        if (onlineRun()) throw new Error(ONLINE_NOT_RUN);
         if (!sim) throw new Error('The simulation is not built yet');
         applyTuning();
         let state = sim.state();
@@ -2057,6 +3129,50 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     },
     settings: {
       now: () => ({ ...settings }),
+    },
+    online: {
+      state: () => ({
+        server,
+        code: roomCode,
+        link: roomCode ? roomLink(window.location.href, roomCode) : null,
+        slot: room?.slot() ?? null,
+        host: room?.host() ?? false,
+        status: room ? room.status().state : null,
+        room: room?.view() ?? null,
+        problem: onlineProblemText,
+        clockSettled: roomClock?.settled ?? false,
+      }),
+      islandsAsked: () => [...islandsAsked],
+      loadedSent: () => [...loadedSent],
+      race: () => {
+        const run = onlineRun();
+        if (!run) return null;
+        const vec = (v: { x: number; y: number; z: number }) => ({ x: v.x, y: v.y, z: v.z });
+        return {
+          slots: [...run.slots],
+          yours: run.left ? -1 : run.yours,
+          host: run.host,
+          driven: [...run.driven()],
+          karts: run.states().map((state, k) => ({
+            slot: run.slots[k]!,
+            position: vec(state.position),
+            phase: state.race?.phase ?? '',
+            laps: state.race?.laps.length ?? 0,
+            total: state.race?.total ?? 0,
+          })),
+          places: run.places(),
+          names: run.slots.map((slot) => raceNamesNow.get(slot) ?? ''),
+          results: run.results ?? raceResults,
+          endsAt: onlineEndsAt(run),
+          now: run.now(performance.now()),
+          watched: run.yours < 0 || run.left ? (watchChoice?.slot ?? null) : null,
+          drawn: drawnNow.map((kart) => ({ slot: kart.slot, position: vec(kart.position), fade: kart.fade })),
+          tags: [...tagsNow],
+        };
+      },
+      hide: (ms) => {
+        if (dev) hiddenUntil = performance.now() + ms;
+      },
     },
   };
 }

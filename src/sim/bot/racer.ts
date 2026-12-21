@@ -15,7 +15,8 @@
  *
  * Its skill (M7.4b, `racers.skill`) sets whether it slides (Easy does not), how near the steering's grip it corners and
  * its pace, a share of the kart's own top speed, spread a little between racers; catch-up moves that pace a few per cent
- * with how far it is behind the player's kart, never past the kart's own top speed (`catchUpPace`).
+ * with how far it is behind the player's kart, never past the kart's own top speed (`catchUpPace`). Among several players
+ * (M8.4b, online) it gives way to none of them while they race, and catches up by the nearest one still racing.
  *
  * It reads nothing but the karts' states and the island, so a race is the same on every computer.
  */
@@ -40,8 +41,30 @@ export interface RacerSetup {
   pace: number;
 }
 
-/** What a racer presses, as kart `me` among the karts as they are now (kart 0 the player's). */
-export type Racer = (me: number, states: readonly CarState[]) => RawInput;
+/**
+ * What a racer presses, as kart `me` among the karts as they are now. `players` are the players' karts (M8.4b: several in
+ * an online race), kart 0 alone when not given.
+ */
+export type Racer = (me: number, states: readonly CarState[], players?: readonly number[]) => RawInput;
+
+/** The player's kart in a race against the racers on one computer (M7). */
+const KART_0: readonly number[] = [0];
+
+/**
+ * Metres kart `me` is behind the nearest player still racing (negative: ahead), along the race (`raceMetres`), for
+ * catch-up (M8.4b). With no player still racing, the nearest player. With kart 0 the only player, exactly M7's: how far
+ * it is behind kart 0.
+ */
+export function behindNearestPlayer(me: number, states: readonly CarState[], players: readonly number[], lapLength: number): number {
+  const mine = raceMetres(states[me]!, lapLength);
+  const racing = players.filter((k) => states[k]!.race?.phase !== 'finished');
+  let nearest: number | null = null;
+  for (const k of racing.length > 0 ? racing : players) {
+    const gap = raceMetres(states[k]!, lapLength) - mine;
+    if (nearest === null || Math.abs(gap) < Math.abs(nearest)) nearest = gap;
+  }
+  return nearest ?? 0;
+}
 
 /**
  * The centre line moved `offset` metres to its right (negative to its left), or by each sample's own offset: the same
@@ -121,7 +144,7 @@ interface Seen {
   speed: number;
   /** The centre line's sample nearest it. */
   near: number;
-  /** The player's kart (kart 0) still racing: never followed, waited for or crept round (M7.7b). */
+  /** A player's kart (kart 0 in M7; any player's, M8.4b) still racing: never followed, waited for or crept round (M7.7b). */
   player: boolean;
 }
 
@@ -185,7 +208,7 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
     return { ...wanted, drift: true, steer: dir, brake: Math.min(wanted.brake ?? 0, cap) };
   };
 
-  return (me, states) => {
+  return (me, states, players = KART_0) => {
     const state = states[me]!;
     const progress = state.progress!;
     const speed = state.speed;
@@ -195,7 +218,7 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
       let ahead = (other.progress.along - progress.along) % lapLength;
       if (ahead > lapLength / 2) ahead -= lapLength;
       else if (ahead <= -lapLength / 2) ahead += lapLength;
-      seen.push({ ahead, off: other.progress.off, speed: other.speed, near: other.progress.near, player: k === 0 && other.race?.phase !== 'finished' });
+      seen.push({ ahead, off: other.progress.off, speed: other.speed, near: other.progress.near, player: players.includes(k) && other.race?.phase !== 'finished' });
     }
     /** How far ahead it looks at a kart: further the faster it closes on it. */
     const reach = (other: Seen): number => pass.ahead + Math.max(0, speed - other.speed) * pass.time;
@@ -230,8 +253,9 @@ export function createRacer(world: WorldResult, cfg: BotConfig, setup: RacerSetu
     }
 
     // The bot drives the lane, at its pace: the kart's own top speed shared down. Catch-up moves the pace with how far it is
-    // behind the player's kart (kart 0); a stand-in for the player is kart 0 itself, and none moves it.
-    const pace = me === 0 ? ownPace : catchUpPace(ownPace, raceMetres(states[0]!, lapLength) - raceMetres(state, lapLength), cfg);
+    // behind the nearest player still racing (kart 0 in M7; M8.4b); a stand-in for a player is that player's kart itself,
+    // and none moves it.
+    const pace = players.includes(me) ? ownPace : catchUpPace(ownPace, behindNearestPlayer(me, states, players, lapLength), cfg);
     const wanted = outOfSlide(state, botFor(lane)({ ...state, top: state.top * pace }));
     // A kart in its path that it cannot get past: it follows, braking rather than hitting it. In its path is where it is
     // and in the lane it is heading for. A kart it is steering out round, still in front of it and within the gap (one

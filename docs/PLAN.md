@@ -197,9 +197,36 @@ Planned with Tane on 2026-12-18 (`docs/GAME_BRIEF.md`, "Version 2"). One milesto
   - [x] **M7.7d** Smoke thinner in a pack (2026-12-20; Tane signed off the pictures)
   - [x] **M7.7e** README; version 1.1.0; pull request; **sign-off**; merge; the live site checked; release (signed off 2026-12-20, PR #23 merged, the live site checked, `v1.1.0` released)
 
-**Milestones 8 to 14** (plan each in plan mode first, on its own branch):
+**Milestone 8: online with friends** (branch `milestone-8-online`, issue #16; the parts: [`docs/plan/M8-online.md`](plan/M8-online.md))
 
-- [ ] **Milestone 8: online with friends** (issue #16)
+Built in waves, the parts of a wave at once by sub-agents (the milestone's file, "Who builds what, and when"). Tick a part when the lead has merged it.
+
+- **Wave 0** (lead):
+  - [x] **M8.0** Plan approved; this build order, the milestone's file, STATE.md; issue #16; names checked against M7; wrangler 4.176.0; the `wrangler dev` spike (2026-12-21)
+  - [x] **M8.1** The messages and the shared shapes, pure (2026-12-21; a kart is 57 bytes, 8 in one message 458)
+- **Wave 1** (four sub-agents at once):
+  - [x] **M8.2** The room's rules, pure (2026-12-21; 45 tests; a room full only at 8 players, late joiners watch)
+  - [x] **M8.4a** Karts from the network in the field; the single player game unchanged (2026-12-21; Tane's bump bar between computers: an off-centre clip within 17 degrees)
+  - [x] **M8.4b** Racers among several players: never giving way to any, catch-up by the nearest (2026-12-21; seed 7's race of 8 pinned at `582bdc7e`)
+  - [x] **M8.4c** Friends' karts pushable on your computer, measured first (2026-12-21: worse, not built; Tane kept the never-pushed kart)
+  - [x] **M8.5** Smoothing and the shared clock, pure (2026-12-21; drawn 0.1 s behind on a quick link up to 0.2 s on a slow one; every bar met from 30 to 200 ms)
+  - [x] **M8.7a** The screens, pure: Multiplayer, the lobby, watching, the address options (2026-12-21; Multiplayer hidden until M8.7c)
+- **Wave 2** (four sub-agents at once):
+  - [x] **M8.3** The server (a Durable Object a room), tested through `wrangler dev` (2026-12-21; 8 connections, a race's messages at 10 times real speed, none dropped)
+  - [x] **M8.6a** The online race without the page, through a fake relay (2026-12-21; 8.3 KB/s a guest; a new host 2.2 s after the old stopped)
+  - [x] **M8.6b** The link to the server (2026-12-21; checked against the local server)
+  - [x] **M8.7b** The view: karts from the network and name tags (2026-12-21; tags HTML over the canvas)
+- **Wave 3** (two sub-agents at once):
+  - [x] **M8.7c** The lobby on the page (2026-12-21; Chromium and Firefox)
+  - [x] **M8.8** Publishing: the server's workflow, `npm run preview`, README and DEVELOPING
+- **Wave 4** (the lead, and one sub-agent):
+  - [x] **M8.7d** The race on the page: the session, the karts and tags, the 60 s, the results
+  - [x] **M8.9** Speed: an online race in `npm run perf`
+- [x] **Check-in with Tane** and friends on the preview address (2026-12-22: all good, no tuning asked for)
+- [ ] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release
+
+**Milestones 9 to 14** (plan each in plan mode first, on its own branch):
+
 - [ ] **Milestone 9: power-ups** (issue #17)
 - [ ] **Milestone 10: kart choice and paint** (issue #18)
 - [ ] **Milestone 11: a cup of four islands** (issue #19)
@@ -277,7 +304,7 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | Where is version 1 hosted, and under which name ("Seed Circuit" is a working title)? (Tane, 2026-12-02: GitHub Pages; Random Racing) | M6.9 |
 | What is version 2, and in what order? (Tane, 2026-12-18: online with friends, power-ups, easy overtaking without slipstream, kart choice and paint, computer racers, a cup, night on every island, new places and weather, replays; racers first, then online, then power-ups; not a daily island or ghost sharing) | M7.0 |
 | How many karts, how good are the racers, where do you start? (Tane, 2026-12-18: 8; Easy, Normal, Hard with gentle catch-up; lanes, not a racing line; 1 to 7 racers chosen; a random grid place kept on restart) | M7.0 |
-| Which game server for online play, and who sets it up? | M8.0 |
+| Which game server for online play, and who sets it up? (Tane, 2026-12-18: Cloudflare Workers with Durable Objects; Tane sets up the account) | M8.0 |
 | Does the seed or the player pick the new places (city, desert, snow)? Does a seed ever pick night or weather itself? | M13.0 |
 
 ## Where each known issue is dealt with

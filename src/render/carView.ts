@@ -35,6 +35,11 @@ export interface CarView {
    * shaders before a race (M7.6); false puts back what the last pose showed.
    */
   warm(on: boolean): void;
+  /**
+   * How solid the kart is drawn, 0 to 1 (M8.7b: a kart from the network fading as it goes silent): below 1 it is
+   * see-through, its own far side still hidden by its near side. Solid until told; the effects are faded in its pose.
+   */
+  setOpacity(opacity: number): void;
   dispose(): void;
 }
 
@@ -293,6 +298,15 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
       object.visible = true;
       const clear = { at: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 0 }, width: 0.01, length: 0.01, colour: [0, 0, 0] as Rgb, alpha: 0 };
       for (const kind of KINDS) sprites[kind].fill([{ kind, ...clear }]);
+    },
+    setOpacity(opacity) {
+      const see = opacity < 1;
+      // Changing whether it is see-through builds the material again; its opacity alone does not.
+      if (material.transparent !== see) {
+        material.transparent = see;
+        material.needsUpdate = true;
+      }
+      material.opacity = see ? Math.max(0, opacity) : 1;
     },
     dispose() {
       bodyGeometry.dispose();

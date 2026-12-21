@@ -325,6 +325,60 @@ describe('several karts in one world (M7.1a)', () => {
     field.free();
   });
 
+  it('a kinematic kart (M8.4a) goes where it is told, is never pushed by a kart driven into it, and is met by it', () => {
+    const field = pair(6);
+    const [back, front] = field.karts as [KartPhysics, KartPhysics];
+    front.setKinematic(true);
+    const start = front.motion();
+    back.push({ x: 0, y: 0, z: -config.car.mass * 12 });
+    let met = false;
+    for (let i = 1; i <= 60; i++) {
+      // Rolling on slowly along -z, 2 m/s, and turning a little about its upright axis.
+      const turn = 0.002 * i;
+      const told = {
+        position: { x: start.position.x, y: start.position.y, z: start.position.z - (2 * i) / 60 },
+        rotation: { x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) },
+        velocity: { x: 0, y: 0, z: -2 },
+        spin: { x: 0, y: 0.12, z: 0 },
+      };
+      front.setNext(told);
+      field.step();
+      const at = front.motion();
+      expect(at.position).toEqual({ x: Math.fround(told.position.x), y: Math.fround(told.position.y), z: Math.fround(told.position.z) });
+      // Its turn to the last bit or two of a 32-bit number.
+      expect(Math.abs(at.rotation.y - told.rotation.y)).toBeLessThan(1e-6);
+      if (back.touching()?.thing === 'kart' && front.touching()?.thing === 'kart') met = true;
+    }
+    expect(met).toBe(true);
+    // Stopped by it, no faster than it goes, rather than pushing it on.
+    expect(back.motion().velocity.z).toBeGreaterThan(-2.2);
+    field.free();
+  });
+
+  it('two kinematic karts moved into each other never meet; made driven again, a kart moves on from the motion it is set to', () => {
+    const field = pair(6);
+    const [a, b] = field.karts as [KartPhysics, KartPhysics];
+    a.setKinematic(true);
+    b.setKinematic(true);
+    const [fromA, fromB] = [a.motion(), b.motion()];
+    for (let i = 1; i <= 40; i++) {
+      a.setNext({ ...fromA, position: { ...fromA.position, z: fromA.position.z - (6 * i) / 40 } });
+      b.setNext({ ...fromB, position: { ...fromB.position, z: fromB.position.z + (6 * i) / 40 } });
+      field.step();
+      expect(a.touching()).toBeNull();
+      expect(b.touching()).toBeNull();
+    }
+    // Apart again, then a is driven: it carries on at the speed it is set to.
+    a.setNext({ ...fromA, position: { ...fromA.position, x: 10 } });
+    field.step();
+    a.setKinematic(false);
+    a.setMotion({ position: { ...fromA.position, x: 10 }, rotation: fromA.rotation, velocity: { x: 0, y: 0, z: -9 }, spin: { x: 0, y: 0, z: 0 } });
+    expect(a.motion().velocity).toEqual({ x: 0, y: 0, z: -9 });
+    field.step();
+    expect(a.motion().position.z).toBeCloseTo(fromA.position.z - 9 / 60, 2);
+    field.free();
+  });
+
   it('a snapshot brings every kart back, in another field of the same course', () => {
     const field = pair(6);
     field.karts[0]!.push({ x: 0, y: 0, z: -config.car.mass * 12 });

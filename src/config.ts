@@ -1159,6 +1159,42 @@ export interface RenderConfig {
    * within `pack.near` metres of it, eased over `pack.ease` seconds.
    */
   racers: { effectsFull: number; effectsWithin: number; pack: { near: number; ease: number } };
+  online: OnlineViewConfig;
+}
+
+/**
+ * The karts from the network and their players' name tags as drawn in an online race (M8.7b). Drawing only: nothing
+ * here is sent or changes a race. How far off a tag is drawn at all is `online.tagRange`.
+ */
+export interface OnlineViewConfig {
+  /** How solid a kart is drawn while it waits to be put back (`flags.respawning`), 0 to 1: on its own computer the picture whites out. */
+  respawnShown: number;
+  tags: NameTagConfig;
+}
+
+/** A player's name tag over their kart (M8.7b): a small dark tag, the name in the kart's colour. */
+export interface NameTagConfig {
+  /** A tag is drawn whole up to this many metres from the camera. */
+  fullWithin: number;
+  /** The share of its size a tag is drawn at by `online.tagRange`, shrinking evenly from `fullWithin` to there. */
+  smallest: number;
+  /** Over its last this many metres before `online.tagRange` a tag fades out, so it never pops in or out. */
+  fade: number;
+  /** How far above the kart's middle the bottom of its tag stands, in metres: a little over the helmet (about 0.3 m up). */
+  lift: number;
+  /** The point looked at to tell whether the ground hides a kart: this far above its middle, about the top of the helmet, in metres. */
+  sightHeight: number;
+  /** The line of sight is checked against the ground every this many metres across the map. */
+  sightStep: number;
+  /**
+   * The last this many metres before the kart are not checked: there the road's own banks and cuttings, and the
+   * ground's 3 m grid round the road, would hide a kart that can be seen.
+   */
+  sightSpare: number;
+  /** How see-through the tag's dark backing is drawn, 0 to 1. */
+  backingAlpha: number;
+  /** The name's size, in pixels, drawn whole. */
+  font: number;
 }
 
 /**
@@ -2236,6 +2272,55 @@ export interface GameConfig {
   camera: CameraConfig;
   sound: SoundConfig;
   settings: SettingsConfig;
+  online: OnlineConfig;
+}
+
+/**
+ * Online races with friends (M8, `src/net`, `server/`). Outside `car` and `sim`, so not in the handling fingerprint;
+ * the game server reads the same values. Times in seconds unless said.
+ */
+export interface OnlineConfig {
+  /** A kart's state is sent every this many simulation steps: 20 times a second at 60 steps. */
+  sendEvery: number;
+  /**
+   * Other karts are drawn this long behind their newest state, smoothed between the states either side: on a quick
+   * connection. On a slower one the smoother draws them further behind, by how old their states are when they arrive,
+   * up to `drawBehindMax` (Tane, M8.5: adapt to the connection).
+   */
+  drawBehind: number;
+  drawBehindMax: number;
+  /** For bumping into, another kart is moved on from its newest state by its velocity, for at most this long. */
+  aheadMax: number;
+  /** A kart silent for this long fades out, and its player shows as gone. */
+  fadeAfter: number;
+  /** A player gone for less than this keeps their slot and comes back where their kart is; after it they have left. */
+  rejoinWithin: number;
+  /** The host silent this long while racing hands the racers to the next player. */
+  takeOverAfter: number;
+  /** After Start, the race waits this long at most for everyone to load the island; anyone still loading watches. */
+  loadWait: number;
+  /** "Go" is set this long after everyone has loaded, on top of the countdown, so the message reaches everyone first. */
+  startLead: number;
+  /** The race ends this long after the first player finishes (Tane, M8), or sooner once every player has. */
+  endAfter: number;
+  /** The results show this long after the race ends; then everyone is back in the room's lobby. */
+  resultsFor: number;
+  /** A room nobody is in closes after this long. */
+  idleClose: number;
+  /** Players in a room at most: a race's karts. */
+  maxPlayers: number;
+  /** A name's characters at most. */
+  nameMax: number;
+  /** Name tags show over karts nearer than this, in metres. */
+  tagRange: number;
+  /** A connection sending more messages than this in a second is closed. */
+  maxRate: number;
+  /** A connection sending a message bigger than this, in bytes, is closed. */
+  maxBytes: number;
+  /** The game asks the server's time this often, for the shared clock. */
+  pingEvery: number;
+  /** After a dropped connection, the game tries again after each of these waits in turn, then gives up. */
+  reconnect: readonly number[];
 }
 
 /** The player's settings (M6.6, `app/settings.ts`): drawing and sound only, never the simulation or the generator. */
@@ -2998,6 +3083,12 @@ export const config: GameConfig = {
     // the trails of karts sliding within 20 m of each other mostly lie over each other; Claude's, for Tane to judge on
     // pictures.
     racers: { effectsFull: 20, effectsWithin: 100, pack: { near: 20, ease: 0.5 } },
+    // M8.7b, Claude's, for Tane to judge, on the restrained side as the effects were: a small dark tag, the name in the
+    // kart's colour, whole within 12 m and three fifths of its size by `online.tagRange`.
+    online: {
+      respawnShown: 0.45,
+      tags: { fullWithin: 12, smallest: 0.6, fade: 10, lift: 1.1, sightHeight: 0.3, sightStep: 1.5, sightSpare: 4, backingAlpha: 0.62, font: 13 },
+    },
   },
   camera: {
     orbit: {
@@ -3070,5 +3161,27 @@ export const config: GameConfig = {
     volumeStep: 10,
     periods: { dawn: 7, morning: 9, midday: 13, sunset: 19.25 },
     camera: { near: 0.8, middle: 1, far: 1.3 },
+  },
+  // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
+  online: {
+    sendEvery: 3,
+    drawBehind: 0.1,
+    drawBehindMax: 0.2,
+    aheadMax: 0.25,
+    fadeAfter: 5,
+    rejoinWithin: 30,
+    takeOverAfter: 2,
+    loadWait: 15,
+    startLead: 1,
+    endAfter: 60,
+    resultsFor: 10,
+    idleClose: 600,
+    maxPlayers: 8,
+    nameMax: 12,
+    tagRange: 80,
+    maxRate: 40,
+    maxBytes: 1024,
+    pingEvery: 2,
+    reconnect: [0.5, 1, 2, 4],
   },
 };

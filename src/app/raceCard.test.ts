@@ -128,6 +128,23 @@ describe('raceCard', () => {
     ]);
   });
 
+  it('has no line for this lap unless asked to show the race time', () => {
+    expect(raceCard(racing(1500, [], [1200]), race, SPS).thisLap).toBeNull();
+  });
+
+  it('online (Tane, M8 preview), shows the time since "go", the same for everyone, and this lap under it', () => {
+    // Lap 3 began at step 6900; 2400 steps into it.
+    const card = raceCard(racing(6900 + 2400, [3600, 3300], [], 6900), race, SPS, { raceTime: true });
+    expect(card.time).toBe('2:35.000');
+    expect(card.thisLap).toBe('This lap 0:40.000');
+  });
+
+  it('online, reads no time and this lap at nothing in the countdown, and the total with no lap line once finished', () => {
+    expect(raceCard(startRace(times), race, SPS, { raceTime: true })).toMatchObject({ time: '0:00.000', thisLap: 'This lap 0:00.000' });
+    const finished: RaceState = { ...racing(10300, [3600, 3300, 3400], [], 6900), phase: 'finished', lap: 3, total: 10300 };
+    expect(raceCard(finished, race, SPS, { raceTime: true })).toMatchObject({ time: '2:51.667', thisLap: null });
+  });
+
   it('reads "Finished" with the total and every lap, the best marked', () => {
     const splits = [1200, 1200, 1200, 1000, 1150, 1150, 1100, 1200, 1100];
     const finished: RaceState = { ...racing(10300, [3600, 3300, 3400], splits, 6900), phase: 'finished', lap: 3, total: 10300 };

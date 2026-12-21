@@ -225,6 +225,9 @@ export function ghostPose(place: { position: Vec3; rotation: Quat }, resting: Ka
   };
 }
 
+/** As much of a kart's state as `kartPose` reads: the simulation's (`CarState`), or a kart from the network's (`remoteCar`, M8.7b). */
+export type PosedCar = Pick<CarState, 'step' | 'position' | 'rotation' | 'wheels' | 'drift'> & { input: Pick<CarState['input'], 'steer'> };
+
 /**
  * Where to draw the kart from the simulation's state. Each wheel is drawn
  * where the simulation's wheel is (the middle of the small ball it casts, so
@@ -239,7 +242,7 @@ export function ghostPose(place: { position: Vec3; rotation: Quat }, resting: Ka
  * @param trail the car's last steps, oldest first, one a step (`Driving.recent`); none draws no trail
  * @param moment the moment drawn, in steps (`Driving.moment`)
  */
-export function kartPose(state: CarState, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>, trail: readonly TrailCar[] = [], moment = state.step): KartPose {
+export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>, trail: readonly TrailCar[] = [], moment = state.step): KartPose {
   const { rotation } = state;
   const back = { x: -rotation.x, y: -rotation.y, z: -rotation.z, w: rotation.w };
   const look = cfg.render.car;

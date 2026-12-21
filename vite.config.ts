@@ -63,6 +63,10 @@ export default defineConfig({
   worker: { plugins: () => (process.env.VITEST ? [] : [rapierWasm(shared, false)]) },
   // Not pre-bundled in dev, so the plugin sees Rapier's own file.
   optimizeDeps: { exclude: ['@dimforge/rapier3d-deterministic-compat'] },
+  // M8: sub-agents work in their own copies of the repository under `.claude/worktrees/`, and the game server keeps its
+  // rooms under `server/.wrangler/`. A dev server watching them reloads the page whenever one changes, mid-test (three
+  // browser tests' races were cut off so on 2026-12-21).
+  server: { watch: { ignored: ['**/.claude/**', '**/server/.wrangler/**'] } },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',

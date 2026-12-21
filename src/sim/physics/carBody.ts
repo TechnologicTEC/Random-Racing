@@ -78,6 +78,16 @@ export interface KartPhysics {
   touching(): Touch | null;
   /** While on, the body passes through every other kart (M7.1a; a kart just put back, M7.2); it still meets everything else. */
   passThrough(on: boolean): void;
+  /**
+   * While on, the body is moved from outside (M8.4a: a kart from the network): solid to the karts driven here, which
+   * bounce off it, but never pushed by them, and it meets nothing else (no wall, nor another body moved from outside).
+   * Its weight and pushes do nothing; it goes where `setNext` says. Off, it is driven again, from where it is.
+   */
+  setKinematic(on: boolean): void;
+  /** Where a body moved from outside is at the end of the next step: its place and turn (its speed follows from them). */
+  setNext(motion: BodyMotion): void;
+  /** Sets the body's place, turn, speed and spin at once (a kart taken over, M8.4a). */
+  setMotion(motion: BodyMotion): void;
 }
 
 /**
@@ -228,6 +238,21 @@ export function createFieldPhysics(rapier: Rapier, course: Course, cfg: PhysicsC
     passThrough(on) {
       physics.getCollider(ownColliders[k]!).setCollisionGroups(on ? PASSING_GROUPS : KART_GROUPS);
     },
+    // Rapier makes no contacts between a body moved from outside and another, or a fixed collider, by default: kept so.
+    setKinematic(on) {
+      bodies[k]!.setBodyType(on ? rapier.RigidBodyType.KinematicPositionBased : rapier.RigidBodyType.Dynamic, true);
+    },
+    setNext(motion) {
+      bodies[k]!.setNextKinematicTranslation(motion.position);
+      bodies[k]!.setNextKinematicRotation(motion.rotation);
+    },
+    setMotion(motion) {
+      const body = bodies[k]!;
+      body.setTranslation(motion.position, true);
+      body.setRotation(motion.rotation, true);
+      body.setLinvel(motion.velocity, true);
+      body.setAngvel(motion.spin, true);
+    },
   });
   const karts = starts.map((_, k) => kart(k));
 
@@ -235,7 +260,8 @@ export function createFieldPhysics(rapier: Rapier, course: Course, cfg: PhysicsC
     colliders,
     karts,
     step() {
-      for (const body of bodies) body.applyImpulse(weight, true);
+      // A body moved from outside (M8.4a) has no weight here: its own computer gave it its weight.
+      for (const body of bodies) if (body.isDynamic()) body.applyImpulse(weight, true);
       physics.step();
     },
     snapshot: () => physics.takeSnapshot(),

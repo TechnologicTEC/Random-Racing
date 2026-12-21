@@ -1,4 +1,7 @@
+import type { OnlineConfig } from '../config';
+import { config } from '../config';
 import { parseSeedInput } from '../core/seedCode';
+import { cleanName, normaliseCode } from '../net/protocol';
 import type { Skill } from '../sim/racers';
 
 /** The pages the game can show. */
@@ -113,6 +116,60 @@ export function racingAddress(params: URLSearchParams): RacingAddress {
     grid: grid !== null && grid >= 1 ? grid : null,
     standIn: SKILL_WORDS.includes(standIn as Skill) ? (standIn as Skill) : null,
   };
+}
+
+/** What an address says about racing online (M8.7a). */
+export interface OnlineAddress {
+  /** `room=KWPT`: the room a friend's link names, as the server knows codes (any case and spaces read); null without one. */
+  room: string | null;
+  /** `room=` is there but cannot be a room's code: the page tells the player, in one plain line. */
+  roomProblem: boolean;
+  /** `server=`, with `dev=1` only (for tests): the game server's address (`http`, `https`, `ws` or `wss`); null otherwise. */
+  server: string | null;
+  /** `name=`, with `dev=1` only (for tests): your name for this visit, as the room shows it; null for none. */
+  name: string | null;
+}
+
+const SERVER_PROTOCOLS = ['http:', 'https:', 'ws:', 'wss:'];
+
+/**
+ * Reads `room=`, and in developer mode `server=` and `name=` (M8.7a). What the page opens on is not changed here
+ * (`openingScreen`): the page that goes online (M8.7c) looks at `room` first, and opens the room's link on the name card
+ * or straight into the room (`linkScreen`).
+ */
+export function onlineAddress(params: URLSearchParams, cfg: { online: Pick<OnlineConfig, 'nameMax'> } = config): OnlineAddress {
+  const typed = params.get('room');
+  const room = typed === null ? null : normaliseCode(typed);
+  const dev = devMode(params);
+  const name = dev ? cleanName(params.get('name') ?? '', cfg.online.nameMax) : '';
+  return { room, roomProblem: typed !== null && room === null, server: dev ? serverAddress(params.get('server')) : null, name: name === '' ? null : name };
+}
+
+/**
+ * `fakeroom=1`, with `dev=1` only (M8.9, for `npm run perf`): the room a `room=` link names is played in the page, with
+ * seven friends' karts from a recorded race (`src/testing/perfRoom.ts`), and no game server.
+ */
+export function fakeRoomAsked(params: URLSearchParams): boolean {
+  return devMode(params) && params.get('fakeroom') === '1';
+}
+
+/** A game server's address as given, if it reads as one; null otherwise. */
+function serverAddress(text: string | null): string | null {
+  if (text === null) return null;
+  try {
+    return SERVER_PROTOCOLS.includes(new URL(text).protocol) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The link that brings a friend into a room (M8.7a): the game's own address with `room=` alone, so it opens just the room. */
+export function roomLink(href: string, code: string): string {
+  const url = new URL(href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('room', code);
+  return url.toString();
 }
 
 /** Your place on the grid (`grid=`, 1 the front) as a slot from 0, held to the last of `karts` slots when it is beyond them. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choosePage, gridSlot, nextCamera, openingCamera, openingScreen, racingAddress, switchAddress } from './route';
+import { choosePage, fakeRoomAsked, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress } from './route';
 
 const page = (query: string) => choosePage(new URLSearchParams(query));
 /** In developer mode (`dev=1`, Tane after M6.6b), where the lab and the contact sheets open. */
@@ -171,6 +171,67 @@ describe('racingAddress: the race against the racers an address asks for (M7.5a)
     expect(asked('?mode=racers&racers=7&skill=easy&grid=1&standin=hard')).toEqual({ racers: 7, skill: 'easy', grid: 1, standIn: 'hard' });
     for (const skill of ['easy', 'normal', 'hard'] as const) expect(asked(`?standin=${skill}`).standIn, skill).toBe(skill);
     for (const text of ['1', 'true', 'Hard', 'expert', '']) expect(asked(`?standin=${text}`).standIn, text).toBeNull();
+  });
+});
+
+describe('onlineAddress: the room a link names, and the test options (M8.7a)', () => {
+  const asked = (query: string) => onlineAddress(new URLSearchParams(query));
+
+  it('reads room= as the server knows codes: in capitals, spaces dropped', () => {
+    for (const query of ['?room=KWPT', '?room=kwpt', '?room=KwPt', '?room=%20kw%20pt%20', '?seed=7&room=kwpt&mode=race']) {
+      expect(asked(query), query).toEqual({ room: 'KWPT', roomProblem: false, server: null, name: null });
+    }
+  });
+
+  it('reads no room without room=, and says so when room= cannot be a code, for the page to tell the player', () => {
+    expect(asked('')).toEqual({ room: null, roomProblem: false, server: null, name: null });
+    expect(asked('?seed=7&mode=racers')).toEqual({ room: null, roomProblem: false, server: null, name: null });
+    for (const code of ['', 'KWP', 'KWPTS', 'KW1T', 'KWOT', 'KWIT']) {
+      expect(asked(`?room=${code}`), code).toEqual({ room: null, roomProblem: true, server: null, name: null });
+    }
+  });
+
+  it('reads server= and name= in developer mode only (dev=1, for tests): the game server’s address and a name for this visit', () => {
+    expect(asked('?room=KWPT&server=http://127.0.0.1:8787&name=Sam')).toEqual({ room: 'KWPT', roomProblem: false, server: null, name: null });
+    expect(asked('?room=KWPT&server=http://127.0.0.1:8787&name=Sam&dev=1')).toEqual({ room: 'KWPT', roomProblem: false, server: 'http://127.0.0.1:8787', name: 'Sam' });
+    for (const server of ['ws://127.0.0.1:8787', 'wss://rooms.example.workers.dev', 'https://rooms.example.workers.dev/']) {
+      expect(asked(`?dev=1&server=${encodeURIComponent(server)}`).server, server).toBe(server);
+    }
+    for (const server of ['', 'rooms', 'ftp://127.0.0.1', 'javascript:alert(1)', '127.0.0.1:8787']) expect(asked(`?dev=1&server=${encodeURIComponent(server)}`).server, server).toBeNull();
+    // The name as the room shows it; one that cleans to nothing is no name.
+    expect(asked('?dev=1&name=%20%20Alexandra-Jones!').name).toBe('Alexandra-Jo');
+    for (const name of ['', '%20', '!!!']) expect(asked(`?dev=1&name=${name}`).name, name).toBeNull();
+  });
+
+  it('leaves what the page opens on as it is: a room’s link opens the title until the page goes online', () => {
+    for (const query of ['?room=KWPT', '?room=kwpt&seed=7', '?room=KW1T']) expect(openingScreen(new URLSearchParams(query)), query).toBe('title');
+    expect(page('?room=KWPT')).toEqual({ kind: 'world' });
+    expect(page('?room=KWPT&dev=1&lab=1')).toEqual({ kind: 'lab' });
+  });
+});
+
+describe('fakeRoomAsked: the room played in the page, for npm run perf (M8.9)', () => {
+  const asked = (query: string) => fakeRoomAsked(new URLSearchParams(query));
+
+  it('is asked for with fakeroom=1 in developer mode only', () => {
+    expect(asked('?room=PERF&fakeroom=1&dev=1')).toBe(true);
+    expect(asked('?room=PERF&fakeroom=1')).toBe(false);
+    for (const query of ['?dev=1', '?room=PERF&dev=1', '?fakeroom=0&dev=1', '?fakeroom=yes&dev=1']) expect(asked(query), query).toBe(false);
+  });
+});
+
+describe('roomLink: the link that brings a friend into the room (M8.7a)', () => {
+  it('is the game’s own address with only the room, whatever else the page was opened with', () => {
+    expect(roomLink(`${BASE}?seed=42&mode=race&dev=1&room=ABCD#x`, 'KWPT')).toBe(`${BASE}?room=KWPT`);
+    expect(roomLink(BASE, 'KWPT')).toBe(`${BASE}?room=KWPT`);
+  });
+
+  it('keeps the path, so it works on the hosted game served from a folder', () => {
+    expect(roomLink('https://technologictec.github.io/Random-Racing/?seed=7', 'KWPT')).toBe('https://technologictec.github.io/Random-Racing/?room=KWPT');
+  });
+
+  it('is read back as the same room', () => {
+    expect(onlineAddress(new URL(roomLink(`${BASE}?seed=3`, 'KWPT')).searchParams).room).toBe('KWPT');
   });
 });
 

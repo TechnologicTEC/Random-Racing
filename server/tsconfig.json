@@ -1,0 +1,10 @@
+{
+  // The game server (M8.3), checked with the Workers runtime's own types (`worker-configuration.d.ts`, made by
+  // `wrangler types`; see wrangler.jsonc) instead of the browser's. It uses `src/net` and `src/config.ts` as they are.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["*.ts"]
+}

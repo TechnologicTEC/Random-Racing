@@ -192,3 +192,50 @@ describe('the lap gates and the sectors (M5.4d)', () => {
     expect(config.sim.race.sectors).toBe(config.road.lapGates.count + 1);
   });
 });
+
+describe('online (M8)', () => {
+  it('keeps the online settings in their own block, outside the handling (car and sim)', () => {
+    expect(config.online).toBeDefined();
+    expect(Object.keys(config.car)).not.toContain('online');
+    expect(Object.keys(config.sim)).not.toContain('online');
+  });
+
+  it('starts from the plan\'s values', () => {
+    expect(config.online).toEqual({
+      sendEvery: 3,
+      drawBehind: 0.1,
+      drawBehindMax: 0.2,
+      aheadMax: 0.25,
+      fadeAfter: 5,
+      rejoinWithin: 30,
+      takeOverAfter: 2,
+      loadWait: 15,
+      startLead: 1,
+      endAfter: 60,
+      resultsFor: 10,
+      idleClose: 600,
+      maxPlayers: 8,
+      nameMax: 12,
+      tagRange: 80,
+      maxRate: 40,
+      maxBytes: 1024,
+      pingEvery: 2,
+      reconnect: [0.5, 1, 2, 4],
+    });
+  });
+
+  it('sends a kart about 20 times a second', () => {
+    expect(config.sim.stepsPerSecond / config.online.sendEvery).toBe(20);
+  });
+
+  it('draws the karts from the network and their name tags from render.online, with M8.7b\'s values (Claude\'s, for Tane to judge)', () => {
+    expect(config.render.online).toEqual({
+      respawnShown: 0.45,
+      tags: { fullWithin: 12, smallest: 0.6, fade: 10, lift: 1.1, sightHeight: 0.3, sightStep: 1.5, sightSpare: 4, backingAlpha: 0.62, font: 13 },
+    });
+    // The tag's range is `online.tagRange`, kept once: a tag is whole, then shrinks and fades, all within it.
+    const { tags } = config.render.online;
+    expect(Object.keys(tags)).not.toContain('range');
+    expect(tags.fullWithin + tags.fade).toBeLessThan(config.online.tagRange);
+  });
+});

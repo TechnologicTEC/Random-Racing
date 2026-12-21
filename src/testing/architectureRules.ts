@@ -1,6 +1,6 @@
 /**
- * Test helper: checks one source file from a pure layer (src/core, src/gen or
- * src/sim) against the brief's architecture rules. Used by src/architecture.test.ts.
+ * Test helper: checks one source file from a pure layer (src/core, src/gen,
+ * src/sim or src/net) against the brief's architecture rules. Used by src/architecture.test.ts.
  */
 
 const FORBIDDEN_CODE: Array<[RegExp, string]> = [
@@ -30,6 +30,9 @@ const ALLOWED_LAYERS: Record<string, string[]> = {
   core: ['core'],
   gen: ['core', 'gen'],
   sim: ['core', 'gen', 'sim'],
+  // M8: the messages, the room's rules, the smoothing and the online race. The game server uses them too, so they know
+  // nothing of the page; the time and any randomness are passed in.
+  net: ['core', 'gen', 'sim', 'net'],
 };
 
 interface ImportStatement {
@@ -74,7 +77,7 @@ export function findViolations(path: string, source: string): string[] {
     const target = resolve(segments.slice(0, -1), specifier)[0] ?? '';
     if (allowed.includes(target)) continue;
     // Generation and the simulation may know the shape of the config, but values must be passed in.
-    if ((layer === 'gen' || layer === 'sim') && target === 'config' && typeOnly) continue;
+    if ((layer === 'gen' || layer === 'sim' || layer === 'net') && target === 'config' && typeOnly) continue;
     violations.push(`imports "${specifier}" from outside its layer (${target})`);
   }
 

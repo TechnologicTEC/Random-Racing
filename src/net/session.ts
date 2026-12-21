@@ -1,0 +1,563 @@
+/**
+ * One computer's side of an online race (M8.6a), without the page: the field of every kart in the race, stepped on the
+ * shared clock; your kart (and the racers, on the host's computer) sent every `online.sendEvery` steps; everyone else's
+ * karts put in the field from what they send; the places worked out from everyone's latest records; the racers taken
+ * over when this computer is made host, and let go when another is.
+ *
+ * **The karts.** Kart k of the field is the race's k-th slot in slot order (`slots`; slot k + 1 when the race's karts are
+ * slots 1 to n). The host's computer drives its own kart and the racers (`createRacing`, M7's racers, with the other
+ * players' karts remote); every other computer drives its own kart alone, every other kart remote. A remote kart is moved
+ * each step to where its smoother puts it at the end of that step (`Smoother.ahead`), with the race its computer sent;
+ * one silent past `online.fadeAfter` passes through (it is no longer drawn).
+ *
+ * **The time.** The field's step 0 is the start of the countdown, `startAt` less the countdown, on the shared clock; a
+ * step's record is stamped with its own time on that clock. Each frame steps the field to the shared clock's now, at
+ * most `sim.maxStepsPerFrame` steps; when it is further behind than that (a hidden tab, a hitch), the rest is skipped:
+ * every kart driven here is held where it was and its race's time runs on (Claude's call, "times are on the shared
+ * clock"). A session started late (a reloaded page, or one made after the countdown began) takes its kart over from the
+ * server's last record of it (`rejoin`), or from its grid place with nothing recorded yet, its race's clock the shared
+ * one. The race times it sends and shows are on the shared clock: each kart driven here keeps how far its race's own
+ * clock is behind the shared one (`shift`), and the steps skipped in its lap and sector so far and in each lap and
+ * sector it has finished, so lap and sector times count the skipped time as the total does.
+ *
+ * **The referee.** Places during the race come from every kart's latest record, your own the last one sent, so every
+ * computer works them out from the same numbers. The final results are the server's (`results`), read from the records.
+ *
+ * Pure: the time comes in as arguments (the page's own clock, turned into the shared one by the `Clock`).
+ */
+import type { GameConfig } from '../config';
+import type { WorldResult } from '../gen/types';
+import type { Skill } from '../sim/bot/racer';
+import type { CarState, RaceTakeover } from '../sim/field';
+import { NEUTRAL_INPUT, type InputRecord } from '../sim/input';
+import type { BodyMotion } from '../sim/physics/carBody';
+import type { Rapier } from '../sim/physics/rapier';
+import { placesOf, type PlaceInput } from '../sim/places';
+import { raceSteps, type RaceState } from '../sim/race';
+import { createRacing, type RacingConfig } from '../sim/racers';
+import { createClock } from './clock';
+import { packKarts, unpackBinary } from './protocol';
+import { createSmoother, type AdaptiveSmoother } from './smooth';
+import type { Clock, DrawnKart, KartRecord, Link, RaceView, ResultLine, RoomView } from './types';
+
+/** What a session reads of the config: the race's physics and racers, and `config.online`. */
+export type SessionConfig = RacingConfig & Pick<GameConfig, 'online'>;
+
+/** Who this computer is in the race, and how it starts. */
+export interface SessionStart {
+  /** Your room slot. Not one of the race's players (none of its karts, or a racer's given to a late joiner): you watch, every kart remote. */
+  slot: number;
+  /** Whether you are the host as the race starts (the room's `host`); the session follows `host` and `room` messages after. */
+  host: boolean;
+  /** The race, from `go` (or the welcome of a page come back mid-race). */
+  race: RaceView;
+  /**
+   * The shared clock, already fed with pongs (the page makes it with the link, so it has settled before "go"). Without
+   * one the session makes its own and feeds it the pongs it hears.
+   */
+  clock?: Clock;
+  /** Your kart's last record, from the welcome of a page come back mid-race: your kart is taken over from it. */
+  rejoin?: KartRecord;
+  /** Your kart driven by a racer (tests; `npm run perf`): `true` at the race's skill, or at the skill given. */
+  standIn?: boolean | Skill;
+}
+
+/** One computer's side of an online race. */
+export interface Session {
+  /** The race as the server set it going. */
+  readonly race: RaceView;
+  /** The room slot of each kart of the field, in field order (slot order). */
+  readonly slots: readonly number[];
+  /** Your kart's place in the field (`slots`), or -1 while watching. */
+  readonly yours: number;
+  /** The shared clock the session steps by. */
+  readonly clock: Clock;
+  /** Whether this computer runs the racers now. */
+  readonly host: boolean;
+  /** Whether you are out of the race: back after `online.rejoinWithin`, given another slot. Your kart is no longer sent. */
+  readonly left: boolean;
+  /** The server's results, once sent; null until then. */
+  readonly results: ResultLine[] | null;
+  /** When the race ends whatever happens (60 s after the first finish), in shared-clock ms; null until then. */
+  readonly endsAt: number | null;
+  /** The shared clock's time at the page's own time `localNow` (ms). */
+  now(localNow: number): number;
+  /**
+   * Steps the race to the shared clock's now, at most `sim.maxStepsPerFrame` steps, your kart driven by `input`, and
+   * sends what is due. Further behind than that, the karts driven here are held and their race time runs on.
+   */
+  frame(localNow: number, input: InputRecord): void;
+  /** Your kart after the last step, its race's times on the shared clock; null while watching. */
+  you(): CarState | null;
+  /** Every kart after the last step, and before it, in field order (remote karts where they are bumped into). */
+  states(): CarState[];
+  previous(): CarState[];
+  /** How far from `previous` to `states` to draw karts driven here at `localNow` (0 to 1): the page's blend. */
+  blend(localNow: number): number;
+  /** Whether each kart is driven here (your own, and the racers on the host's computer), in field order. */
+  driven(): readonly boolean[];
+  /**
+   * Every kart but yours as it is drawn at `localNow`: remote ones smoothed, a little behind (`Smoother.drawn`); the
+   * racers driven here blended between their last two steps; a kart not heard from yet where it stands.
+   */
+  kartsToDraw(localNow: number): DrawnKart[];
+  /** Each kart's place, in field order, 1 the leader: from every kart's latest record (`placesOf`). */
+  places(): number[];
+  /** Hands the physics engine's memory back; the session hears nothing more. */
+  free(): void;
+}
+
+const STILL = Object.freeze({ x: 0, y: 0, z: 0 });
+/** Records kept of each slot for the places: 2 s at 20 a second. */
+const HISTORY = 40;
+/** A kart whose newest record is older than this (ms) no longer holds back the moment the places are read at. */
+const PLACES_SILENT = 1000;
+
+/**
+ * Starts this computer's side of a race: the field built (every kart on its grid slot), nothing stepped until the
+ * countdown begins on the shared clock.
+ */
+export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionConfig, link: Link, me: SessionStart): Session {
+  const race = me.race;
+  const sps = cfg.sim.stepsPerSecond;
+  const countdown = raceSteps(cfg.sim.race, sps).countdown;
+  /** The shared time of the field's step 0: the countdown's start. */
+  const zero = race.startAt - (countdown * 1000) / sps;
+  const timeOf = (sharedStep: number): number => zero + (sharedStep * 1000) / sps;
+  const stepAt = (now: number): number => Math.floor(((now - zero) * sps) / 1000);
+  const fadeAfter = cfg.online.fadeAfter * 1000;
+  const passSteps = Math.max(1, Math.round(cfg.racers.passThrough * sps));
+  const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
+
+  const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
+  // Only a player of the race has a kart: a late joiner given a racer's slot (none other free) watches, the racer running on.
+  const yours = race.players.includes(me.slot) ? slots.indexOf(me.slot) : -1;
+  const isRacer = slots.map((slot) => race.racers.includes(slot));
+  const players = slots.flatMap((slot, k) => (race.players.includes(slot) ? [k] : []));
+  const remote = slots.map((_, k) => k !== yours && (!isRacer[k] || !me.host));
+  const racing = createRacing(rapier, world, cfg, {
+    racers: race.racers.length,
+    skill: race.skill,
+    yourSlot: 0,
+    players,
+    remote,
+    grid: slots.map((slot) => race.grid[slot - 1]!),
+    ...(me.standIn ? { standIn: me.standIn } : {}),
+  });
+  const field = racing.field;
+
+  const ownClock = !me.clock;
+  const clock = me.clock ?? createClock();
+  const smoothers = new Map<number, AdaptiveSmoother>();
+  slots.forEach((slot, k) => {
+    if (k !== yours) smoothers.set(slot, createSmoother(cfg.online));
+  });
+  /** Which karts are driven here now. */
+  const driven = remote.map((r) => !r);
+  /** For each kart driven here, the shared race clock less its own race's clock (steps). */
+  const shift = slots.map(() => 0);
+  /**
+   * For each kart driven here, the steps skipped (`skip`) in its lap and its sector so far, and in each lap and sector
+   * it has finished (in `laps` and `splits` order; none for those finished before it was taken over here).
+   */
+  const skipped = slots.map(() => ({ lap: 0, sector: 0, laps: [] as number[], splits: [] as number[] }));
+  /** For each kart taken over here: passing through the others until this field step (its put-back is not its own). */
+  const passUntil = slots.map(() => -1);
+  /** The race each remote kart was last told. */
+  const told: (RaceTakeover | null)[] = slots.map(() => null);
+  /** Each slot's last records, received or sent from here (as the others read them), oldest first: for the places. */
+  const history = new Map<number, KartRecord[]>();
+  const remember = (record: KartRecord): void => {
+    const list = history.get(record.slot) ?? [];
+    if (list.length && list[list.length - 1]!.time >= record.time) return;
+    history.set(record.slot, list.length >= HISTORY ? [...list.slice(list.length - HISTORY + 1), record] : [...list, record]);
+  };
+
+  let fieldStep = 0;
+  /** The shared steps skipped (and, after a late start, the shared step of field step 0): field step n is shared step n + offset. */
+  let offset = 0;
+  let begun = false;
+  let host = me.host;
+  let wantHost = me.host;
+  let left = false;
+  let freed = false;
+  let results: ResultLine[] | null = null;
+  let endsAt: number | null = null;
+  let after = field.states();
+  let before = after;
+
+  const seeRoom = (room: RoomView): void => {
+    endsAt = room.endsAt;
+    const named = room.players.find((p) => p.host);
+    if (named) wantHost = named.slot === me.slot && !left;
+  };
+
+  link.onMessage((message, receivedAt) => {
+    if (freed) return;
+    switch (message.type) {
+      case 'pong':
+        if (ownClock) clock.addPong(message.t, message.server, receivedAt);
+        break;
+      case 'host':
+        wantHost = message.slot === me.slot && !left;
+        break;
+      case 'room':
+        seeRoom(message.room);
+        break;
+      case 'welcome':
+        // Back after a drop: the same slot carries on; another means you had left, and now watch.
+        if (message.slot !== me.slot) {
+          left = true;
+          wantHost = false;
+        }
+        seeRoom(message.room);
+        break;
+      case 'results':
+        results = message.order;
+        break;
+      default:
+        break;
+    }
+  });
+
+  link.onKarts((records, receivedAt) => {
+    if (freed) return;
+    const at = clock.now(receivedAt);
+    for (const record of records) {
+      if (!smoothers.has(record.slot)) continue;
+      smoothers.get(record.slot)!.add(record, at);
+      remember(record);
+    }
+  });
+
+  /** The shared race clock (steps since "go", negative before it) at the field's step now. */
+  const raceClock = (): number => fieldStep + offset - countdown;
+
+  /** Takes over kart k (remote in the field now) from `motion` and `race`, its race's clock the shared one. */
+  function takeOver(k: number, motion: BodyMotion, kartRace: RaceTakeover): void {
+    const clockNow = raceClock();
+    racing.takeOver(k, { motion, race: kartRace, clock: clockNow });
+    const state = field.states()[k]!.race!;
+    shift[k] = state.phase === 'finished' ? 0 : state.phase === 'countdown' ? clockNow + state.countdownLeft : clockNow - state.clock;
+    // Taken over in the countdown after the shared "go", its own "go" comes that much late: as if skipped in lap 1.
+    const late = state.phase === 'countdown' ? shift[k]! : 0;
+    skipped[k] = { lap: late, sector: late, laps: state.laps.map(() => 0), splits: state.splits.map(() => 0) };
+    driven[k] = true;
+    told[k] = null;
+  }
+
+  /** A late start: the field's step 0 is now; every kart driven here taken over where it stands, or yours from its record. */
+  function lateStart(sharedStep: number): void {
+    offset = sharedStep - fieldStep;
+    const states = field.states();
+    slots.forEach((_, k) => {
+      if (!driven[k]) return;
+      const record = k === yours ? me.rejoin : undefined;
+      const state = states[k]!;
+      const motion = still(record ?? state);
+      const kartRace: RaceTakeover = record
+        ? { ...record.race }
+        : { phase: raceClock() < 0 ? 'countdown' : 'racing', started: false, missed: false, laps: 0, next: 0, along: state.progress?.along ?? 0, total: 0 };
+      field.moveRemote(k, motion, record !== undefined, kartRace);
+      takeOver(k, motion, kartRace);
+      if (record) passUntil[k] = fieldStep + passSteps;
+    });
+    after = field.states();
+    before = after;
+  }
+
+  /** Made host: the racers taken over where they are here; no longer host: let go to the new host's records. */
+  function followHost(): void {
+    if (wantHost === host) return;
+    host = wantHost;
+    const states = field.states();
+    slots.forEach((slot, k) => {
+      if (!isRacer[k]) return;
+      const state = states[k]!;
+      if (host && !driven[k]) {
+        takeOver(k, motionOf(state), told[k] ?? raceOf(k, state));
+        // What the last host sent is behind us now; whatever the next sends starts afresh.
+        smoothers.set(slot, createSmoother(cfg.online));
+      } else if (!host && driven[k]) {
+        field.moveRemote(k, still(state), false, raceOf(k, state));
+        driven[k] = false;
+        told[k] = raceOf(k, state);
+      }
+    });
+    after = field.states();
+  }
+
+  /** Skips `steps` of the field: the karts driven here held, their race's time running on. */
+  function skip(steps: number): void {
+    offset += steps;
+    slots.forEach((_, k) => {
+      if (!driven[k] || after[k]!.race?.phase === 'finished') return;
+      shift[k]! += steps;
+      skipped[k]!.lap += steps;
+      skipped[k]!.sector += steps;
+    });
+  }
+
+  /** The laps and sectors each kart driven here finished on the last step, with the steps skipped in them. */
+  function noteFinished(): void {
+    slots.forEach((_, k) => {
+      const r = after[k]!.race;
+      if (!driven[k] || !r) return;
+      const s = skipped[k]!;
+      while (s.splits.length < r.splits.length) {
+        s.splits.push(s.sector);
+        s.sector = 0;
+      }
+      while (s.laps.length < r.laps.length) {
+        s.laps.push(s.lap);
+        s.lap = 0;
+      }
+    });
+  }
+
+  function stepOnce(input: InputRecord): void {
+    const end = timeOf(fieldStep + offset + 1);
+    slots.forEach((slot, k) => {
+      if (driven[k]) return;
+      const smoother = smoothers.get(slot);
+      const latest = smoother?.latest();
+      if (!smoother || !latest) return;
+      const faded = smoother.silentFor(end) > fadeAfter;
+      field.moveRemote(k, smoother.ahead(end)!, latest.flags.passing || faded, latest.race);
+      told[k] = latest.race;
+    });
+    racing.step(yours < 0 || left ? NEUTRAL_INPUT : input);
+    fieldStep++;
+    before = after;
+    after = field.states();
+    noteFinished();
+    if ((fieldStep + offset) % cfg.online.sendEvery === 0) send();
+  }
+
+  /** Your kart, and the racers on the host's computer, sent as one message. */
+  function send(): void {
+    if (results !== null) return;
+    const time = timeOf(fieldStep + offset);
+    const records: KartRecord[] = [];
+    slots.forEach((slot, k) => {
+      if (!driven[k]) return;
+      if (k === yours ? left : !(host && isRacer[k])) return;
+      records.push(recordOf(slot, k, after[k]!, time));
+    });
+    if (!records.length) return;
+    link.sendKarts(records);
+    // Kept as the others will read them, so places are worked out from the same numbers everywhere.
+    const read = unpackBinary(packKarts(records));
+    if (read?.kind === 'karts') for (const record of read.records) remember(record);
+  }
+
+  function recordOf(slot: number, k: number, state: CarState, time: number): KartRecord {
+    const d = state.drift;
+    const placed = state.respawn.placedAt;
+    return {
+      slot,
+      time,
+      position: { ...state.position },
+      rotation: { ...state.rotation },
+      velocity: { ...state.velocity },
+      spin: { ...state.spin },
+      steer: state.input.steer,
+      drift: { phase: d.phase, dir: d.dir, tier: d.tier, boostTier: d.boostTier },
+      flags: {
+        passing: (placed >= 0 && state.step - placed <= passSteps) || state.step <= passUntil[k]!,
+        respawning: state.respawn.waitLeft > 0,
+      },
+      race: raceOf(k, state),
+      item: 0,
+      effect: 0,
+    };
+  }
+
+  /** A kart's race as it is sent: its time on the shared clock. */
+  function raceOf(k: number, state: CarState): RaceTakeover {
+    const r = state.race!;
+    return {
+      phase: r.phase,
+      started: r.started,
+      missed: r.missed,
+      laps: r.laps.length,
+      next: r.next,
+      along: state.progress?.along ?? 0,
+      total: r.phase === 'finished' ? r.total + shift[k]! : 0,
+    };
+  }
+
+  /**
+   * The record each slot's place is read from: every kart at one moment, so computers that hear karts after different
+   * delays still compare like with like. The moment is the newest this computer has a record of from every kart still
+   * sending (records are stamped on the shared clock at the same steps everywhere); a kart silent for longer than
+   * `PLACES_SILENT` (gone, stopped) is read from its last record, and holds no one back.
+   */
+  function placeRecords(): (KartRecord | null)[] {
+    const now = timeOf(fieldStep + offset);
+    const lists = slots.map((slot) => history.get(slot) ?? []);
+    let moment = Infinity;
+    for (const list of lists) {
+      const newest = list[list.length - 1];
+      if (newest && newest.time >= now - PLACES_SILENT) moment = Math.min(moment, newest.time);
+    }
+    return lists.map((list) => {
+      if (!list.length) return null;
+      let i = list.length - 1;
+      while (i > 0 && list[i]!.time > moment) i--;
+      return list[i]!;
+    });
+  }
+
+  /** How far the shared clock's now is past the last step, in steps (0 to 1). */
+  function blend(localNow: number): number {
+    const at = ((clock.now(localNow) - zero) * sps) / 1000 - (fieldStep + offset);
+    return Math.min(1, Math.max(0, at));
+  }
+
+  /**
+   * A state's race times moved onto the shared clock: its clock and total by all the steps skipped; the start of its lap
+   * and sector by those skipped before they began, and each finished lap and sector lengthened by those skipped in it.
+   */
+  function shared(k: number, state: CarState): CarState {
+    const r = state.race;
+    if (!r) return state;
+    const s = shift[k]!;
+    const skips = driven[k] ? skipped[k]! : null;
+    const within = (list: readonly number[], skippedIn: readonly number[] | undefined): readonly number[] =>
+      skippedIn?.length ? list.map((time, i) => time + (skippedIn[i] ?? 0)) : list;
+    return {
+      ...state,
+      race: {
+        ...r,
+        clock: r.clock + s,
+        lapStart: r.lapStart + s - (skips?.lap ?? 0),
+        sectorStart: r.sectorStart + s - (skips?.sector ?? 0),
+        laps: within(r.laps, skips?.laps),
+        splits: within(r.splits, skips?.splits),
+        total: r.phase === 'finished' ? r.total + s : r.total,
+      },
+    };
+  }
+
+  return {
+    race,
+    slots,
+    yours,
+    clock,
+    get host() {
+      return host;
+    },
+    get left() {
+      return left;
+    },
+    get results() {
+      return results;
+    },
+    get endsAt() {
+      return endsAt;
+    },
+    now: (localNow) => clock.now(localNow),
+    frame(localNow, input) {
+      if (freed) return;
+      const want = stepAt(clock.now(localNow)) - offset;
+      if (!begun) {
+        begun = true;
+        if (want > cfg.sim.maxStepsPerFrame) lateStart(want + offset);
+      }
+      followHost();
+      const behind = stepAt(clock.now(localNow)) - offset - fieldStep;
+      if (behind <= 0) return;
+      const steps = Math.min(behind, cfg.sim.maxStepsPerFrame);
+      if (behind > steps) skip(behind - steps);
+      for (let n = 0; n < steps; n++) stepOnce(input);
+    },
+    you: () => (yours < 0 ? null : shared(yours, after[yours]!)),
+    states: () => after.map((state, k) => shared(k, state)),
+    previous: () => before.map((state, k) => shared(k, state)),
+    blend,
+    driven: () => [...driven],
+    kartsToDraw(localNow) {
+      const now = clock.now(localNow);
+      const x = blend(localNow);
+      return slots.flatMap((slot, k) => {
+        if (k === yours) return [];
+        if (!driven[k]) {
+          const drawn = smoothers.get(slot)?.drawn(now);
+          if (drawn) return [drawn];
+        }
+        return [drawnOf(slot, before[k]!, after[k]!, x)];
+      });
+    },
+    places() {
+      const records = placeRecords();
+      const inputs: PlaceInput[] = slots.map((_, k) => {
+        const record = records[k];
+        return record ? placeInputOf(record) : { race: null, progress: after[k]!.progress };
+      });
+      return placesOf(inputs, lapLength);
+    },
+    free() {
+      if (freed) return;
+      freed = true;
+      racing.free();
+    },
+  };
+}
+
+function motionOf(state: BodyMotion): BodyMotion {
+  return { position: { ...state.position }, rotation: { ...state.rotation }, velocity: { ...state.velocity }, spin: { ...state.spin } };
+}
+
+/** Where a kart is, at rest. */
+function still(state: BodyMotion): BodyMotion {
+  return { position: { ...state.position }, rotation: { ...state.rotation }, velocity: { ...STILL }, spin: { ...STILL } };
+}
+
+/** A kart driven here as it is drawn: blended between its last two steps, as the page blends its own. */
+function drawnOf(slot: number, a: CarState, b: CarState, x: number): DrawnKart {
+  const mix = (p: number, q: number): number => p + (q - p) * x;
+  const flip = a.rotation.x * b.rotation.x + a.rotation.y * b.rotation.y + a.rotation.z * b.rotation.z + a.rotation.w * b.rotation.w < 0 ? -1 : 1;
+  const q = {
+    x: mix(a.rotation.x, flip * b.rotation.x),
+    y: mix(a.rotation.y, flip * b.rotation.y),
+    z: mix(a.rotation.z, flip * b.rotation.z),
+    w: mix(a.rotation.w, flip * b.rotation.w),
+  };
+  const n = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+  const d = b.drift;
+  return {
+    slot,
+    position: { x: mix(a.position.x, b.position.x), y: mix(a.position.y, b.position.y), z: mix(a.position.z, b.position.z) },
+    rotation: { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n },
+    velocity: { ...b.velocity },
+    spin: { ...b.spin },
+    steer: b.input.steer,
+    drift: { phase: d.phase, dir: d.dir, tier: d.tier, boostTier: d.boostTier },
+    flags: { passing: false, respawning: b.respawn.waitLeft > 0 },
+    fade: 1,
+  };
+}
+
+/** What `placesOf` reads, from a kart's record, as the server reads it (`room.ts`). */
+function placeInputOf(record: KartRecord): PlaceInput {
+  const kr = record.race;
+  const race: RaceState = {
+    phase: kr.phase,
+    countdownLeft: 0,
+    pressedOn: 0,
+    startBoost: false,
+    clock: 0,
+    lap: kr.laps + 1,
+    started: kr.started,
+    next: kr.next,
+    missed: kr.missed,
+    lapStart: 0,
+    sectorStart: 0,
+    laps: new Array<number>(kr.laps).fill(0),
+    splits: [],
+    total: kr.total,
+    finishedSteps: 0,
+  };
+  return { race, progress: { near: 0, along: kr.along, off: 0, next: 0, passed: 0 } };
+}

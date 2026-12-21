@@ -52,7 +52,7 @@ test('opens on the title card over the circling island, with Single player, Favo
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByTestId('menu-heading')).toHaveText('Halmore Speedway');
   // M7.5a: the time trial and free driving are on the Single player card; Multiplayer joins the title in M8.
-  await expect(choices(page)).toHaveText(['Single player', 'Favourites', 'Settings', 'New island']);
+  await expect(choices(page)).toHaveText(['Single player', 'Multiplayer', 'Favourites', 'Settings', 'New island']);
   await expect(choices(page).first()).toBeFocused();
   await expect(screen(page)).toHaveAttribute('data-world-camera', 'orbit');
   await expect(page.getByTestId('race-card')).toBeHidden();
