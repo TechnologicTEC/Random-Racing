@@ -1,5 +1,5 @@
 import { chaseNext, chaseStart, type ChaseRoomAt, type ChaseView } from '../camera/chase';
-import type { ChaseConfig } from '../config';
+import type { ChaseConfig, OnlineViewConfig } from '../config';
 import type { DrawnKart, RaceView, ResultLine } from '../net/types';
 import { easeShare, packShare, slidingNear } from '../render/carShape';
 import type { NameTag } from '../render/nameTags';
@@ -38,11 +38,19 @@ export function raceNames(race: Pick<RaceView, 'players' | 'racers'>, players: r
 
 /**
  * The name tags over the karts drawn (`Session.kartsToDraw`), one a kart in the same order: a player's name in their
- * slot's colour, as solid as their kart is drawn (`kartOpacity`); none over a racer (Tane: players' karts only).
+ * slot's colour, as solid as their kart is drawn (`kartOpacity`, with `view`, `render.online`); none over a racer (Tane:
+ * players' karts only).
  */
-export function nameTags(karts: readonly DrawnKart[], players: ReadonlySet<number>, names: ReadonlyMap<number, string>): (NameTag | null)[] {
+export function nameTags(
+  karts: readonly DrawnKart[],
+  players: ReadonlySet<number>,
+  names: ReadonlyMap<number, string>,
+  view: Pick<OnlineViewConfig, 'respawnShown'>,
+): (NameTag | null)[] {
   return karts.map((kart) =>
-    players.has(kart.slot) ? { name: names.get(kart.slot) ?? `Player ${kart.slot}`, colour: slotColour(kart.slot), position: kart.position, opacity: kartOpacity(kart) } : null,
+    players.has(kart.slot)
+      ? { name: names.get(kart.slot) ?? `Player ${kart.slot}`, colour: slotColour(kart.slot), position: kart.position, opacity: kartOpacity(kart, view) }
+      : null,
   );
 }
 

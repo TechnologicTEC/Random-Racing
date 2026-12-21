@@ -7,9 +7,11 @@ import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
 import { kartPose, type KartPose } from './carShape';
 import { KART, RACER_COLOURS } from './palette';
-import { RESPAWN_SHOWN, kartOpacity, remoteCar, shownKart, slotColour } from './remoteKarts';
+import { kartOpacity, remoteCar, shownKart, slotColour } from './remoteKarts';
 
 const EPS = 1e-9;
+const view = config.render.online;
+const RESPAWN_SHOWN = view.respawnShown;
 
 /** The kart settled at rest, as the page keeps it (`restingKart`). */
 let resting: KartPose;
@@ -52,19 +54,19 @@ describe('a kart’s colour by its room slot (M8.7b)', () => {
 
 describe('how solid a kart from the network is drawn (M8.7b)', () => {
   it('is solid while heard from, see-through as it fades, and gone at 0', () => {
-    expect(kartOpacity(drawn())).toBe(1);
-    expect(kartOpacity(drawn({ fade: 0.4 }))).toBeCloseTo(0.4, 12);
-    expect(kartOpacity(drawn({ fade: 0 }))).toBe(0);
-    expect(kartOpacity(drawn({ fade: -1 }))).toBe(0);
-    expect(kartOpacity(drawn({ fade: 2 }))).toBe(1);
+    expect(kartOpacity(drawn(), view)).toBe(1);
+    expect(kartOpacity(drawn({ fade: 0.4 }), view)).toBeCloseTo(0.4, 12);
+    expect(kartOpacity(drawn({ fade: 0 }), view)).toBe(0);
+    expect(kartOpacity(drawn({ fade: -1 }), view)).toBe(0);
+    expect(kartOpacity(drawn({ fade: 2 }), view)).toBe(1);
   });
 
   it('is see-through while waiting to be put back', () => {
     const waiting = drawn({ flags: { passing: false, respawning: true } });
-    expect(kartOpacity(waiting)).toBe(RESPAWN_SHOWN);
+    expect(kartOpacity(waiting, view)).toBe(RESPAWN_SHOWN);
     expect(RESPAWN_SHOWN).toBeGreaterThan(0);
     expect(RESPAWN_SHOWN).toBeLessThan(1);
-    expect(kartOpacity({ ...waiting, fade: 0.5 })).toBeCloseTo(0.5 * RESPAWN_SHOWN, 12);
+    expect(kartOpacity({ ...waiting, fade: 0.5 }, view)).toBeCloseTo(0.5 * RESPAWN_SHOWN, 12);
   });
 });
 

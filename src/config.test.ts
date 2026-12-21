@@ -227,4 +227,15 @@ describe('online (M8)', () => {
   it('sends a kart about 20 times a second', () => {
     expect(config.sim.stepsPerSecond / config.online.sendEvery).toBe(20);
   });
+
+  it('draws the karts from the network and their name tags from render.online, with M8.7b\'s values (Claude\'s, for Tane to judge)', () => {
+    expect(config.render.online).toEqual({
+      respawnShown: 0.45,
+      tags: { fullWithin: 12, smallest: 0.6, fade: 10, lift: 1.1, sightHeight: 0.3, sightStep: 1.5, sightSpare: 4, backingAlpha: 0.62, font: 13 },
+    });
+    // The tag's range is `online.tagRange`, kept once: a tag is whole, then shrinks and fades, all within it.
+    const { tags } = config.render.online;
+    expect(Object.keys(tags)).not.toContain('range');
+    expect(tags.fullWithin + tags.fade).toBeLessThan(config.online.tagRange);
+  });
 });

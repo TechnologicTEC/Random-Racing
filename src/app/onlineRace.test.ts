@@ -67,10 +67,10 @@ describe('names in an online race (M8.7d)', () => {
       [3, 'Sam'],
       [4, 'Kiri'],
     ]);
-    const tags = nameTags(karts, new Set([3, 4]), names);
+    const tags = nameTags(karts, new Set([3, 4]), names, config.render.online);
     expect(tags[0]).toBeNull();
     expect(tags[1]).toEqual({ name: 'Sam', colour: slotColour(3), position: karts[1]!.position, opacity: 0.5 });
-    expect(tags[2]).toEqual({ name: 'Kiri', colour: slotColour(4), position: karts[2]!.position, opacity: kartOpacity(karts[2]!) });
+    expect(tags[2]).toEqual({ name: 'Kiri', colour: slotColour(4), position: karts[2]!.position, opacity: kartOpacity(karts[2]!, config.render.online) });
   });
 });
 

@@ -1,4 +1,4 @@
-import type { GameConfig } from '../config';
+import type { GameConfig, OnlineViewConfig } from '../config';
 import type { DrawnKart } from '../net/types';
 import type { Surface } from '../sim/car/surface';
 import { rotate, type Vec3 } from '../sim/quat';
@@ -13,8 +13,6 @@ import type { TrailCar } from './trailEffects';
  * in a slide, and on a boost with its flame but not the burst of letting go. Plain numbers: no Three.js.
  */
 
-/** How solid a kart is drawn while it waits to be put back (`flags.respawning`): on its own computer the picture whites out. Claude's. */
-export const RESPAWN_SHOWN = 0.45;
 /** The boost left that a kart on a boost is drawn with: above 0, so the flame shows, and past the burst of letting go, which a record cannot time. */
 const BOOST_SEEN = 1e-3;
 
@@ -24,10 +22,13 @@ export function slotColour(slot: number): Rgb {
   return RACER_COLOURS[(slot - 2) % RACER_COLOURS.length]!;
 }
 
-/** How solid a kart from the network is drawn, 0 to 1: its fade (1 while heard from), less while it waits to be put back. */
-export function kartOpacity(kart: Pick<DrawnKart, 'fade' | 'flags'>): number {
+/**
+ * How solid a kart from the network is drawn, 0 to 1: its fade (1 while heard from), less while it waits to be put back
+ * (`view.respawnShown`, `render.online`).
+ */
+export function kartOpacity(kart: Pick<DrawnKart, 'fade' | 'flags'>, view: Pick<OnlineViewConfig, 'respawnShown'>): number {
   const fade = Math.min(1, Math.max(0, kart.fade));
-  return kart.flags.respawning ? fade * RESPAWN_SHOWN : fade;
+  return kart.flags.respawning ? fade * view.respawnShown : fade;
 }
 
 /** A kart from the network as the drawing reads it at one step: for `kartPose`, and one step of its trail (`TrailCar`). */
@@ -92,7 +93,7 @@ export function shownKart(
   smoke = 1,
   moment = step,
 ): ShownKart | null {
-  const opacity = kartOpacity(kart);
+  const opacity = kartOpacity(kart, cfg.render.online);
   if (opacity <= 0) return null;
   const { effectsFull, effectsWithin } = cfg.render.racers;
   const away = Math.hypot(kart.position.x - eye.x, kart.position.y - eye.y, kart.position.z - eye.z);

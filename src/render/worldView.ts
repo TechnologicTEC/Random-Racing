@@ -278,7 +278,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   /** Every kart view besides your own, for what is done to all of them. */
   const others = (): CarView[] => [...racers.views(), ...remotes.views().map((remote) => remote.view)];
   // The name tags over the karts (M8.7b), HTML over the picture; nothing is added to the page until a tag is given.
-  const names = createNameTagsView(canvas);
+  const names = createNameTagsView(canvas, cfg.online.tags);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5); every kart's effects glow.
   const bloom = createBloom(renderer, cfg.bloom);
   const karts = {

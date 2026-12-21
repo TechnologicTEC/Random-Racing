@@ -1159,6 +1159,42 @@ export interface RenderConfig {
    * within `pack.near` metres of it, eased over `pack.ease` seconds.
    */
   racers: { effectsFull: number; effectsWithin: number; pack: { near: number; ease: number } };
+  online: OnlineViewConfig;
+}
+
+/**
+ * The karts from the network and their players' name tags as drawn in an online race (M8.7b). Drawing only: nothing
+ * here is sent or changes a race. How far off a tag is drawn at all is `online.tagRange`.
+ */
+export interface OnlineViewConfig {
+  /** How solid a kart is drawn while it waits to be put back (`flags.respawning`), 0 to 1: on its own computer the picture whites out. */
+  respawnShown: number;
+  tags: NameTagConfig;
+}
+
+/** A player's name tag over their kart (M8.7b): a small dark tag, the name in the kart's colour. */
+export interface NameTagConfig {
+  /** A tag is drawn whole up to this many metres from the camera. */
+  fullWithin: number;
+  /** The share of its size a tag is drawn at by `online.tagRange`, shrinking evenly from `fullWithin` to there. */
+  smallest: number;
+  /** Over its last this many metres before `online.tagRange` a tag fades out, so it never pops in or out. */
+  fade: number;
+  /** How far above the kart's middle the bottom of its tag stands, in metres: a little over the helmet (about 0.3 m up). */
+  lift: number;
+  /** The point looked at to tell whether the ground hides a kart: this far above its middle, about the top of the helmet, in metres. */
+  sightHeight: number;
+  /** The line of sight is checked against the ground every this many metres across the map. */
+  sightStep: number;
+  /**
+   * The last this many metres before the kart are not checked: there the road's own banks and cuttings, and the
+   * ground's 3 m grid round the road, would hide a kart that can be seen.
+   */
+  sightSpare: number;
+  /** How see-through the tag's dark backing is drawn, 0 to 1. */
+  backingAlpha: number;
+  /** The name's size, in pixels, drawn whole. */
+  font: number;
 }
 
 /**
@@ -3047,6 +3083,12 @@ export const config: GameConfig = {
     // the trails of karts sliding within 20 m of each other mostly lie over each other; Claude's, for Tane to judge on
     // pictures.
     racers: { effectsFull: 20, effectsWithin: 100, pack: { near: 20, ease: 0.5 } },
+    // M8.7b, Claude's, for Tane to judge, on the restrained side as the effects were: a small dark tag, the name in the
+    // kart's colour, whole within 12 m and three fifths of its size by `online.tagRange`.
+    online: {
+      respawnShown: 0.45,
+      tags: { fullWithin: 12, smallest: 0.6, fade: 10, lift: 1.1, sightHeight: 0.3, sightStep: 1.5, sightSpare: 4, backingAlpha: 0.62, font: 13 },
+    },
   },
   camera: {
     orbit: {
