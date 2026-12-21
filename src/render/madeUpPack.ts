@@ -129,7 +129,7 @@ export function madeUpPack(world: LapWorld, cfg: PhysicsConfig & Pick<GameConfig
   const tags = karts.map((kart): NameTag | null => {
     const tagged = (PACK_TAGGED as readonly number[]).indexOf(kart.slot);
     if (!address.names || tagged < 0) return null;
-    return { name: PACK_NAMES[tagged]!, colour: slotColour(kart.slot), position: kart.position, opacity: kartOpacity(kart) };
+    return { name: PACK_NAMES[tagged]!, colour: slotColour(kart.slot), position: kart.position, opacity: kartOpacity(kart, cfg.render.online) };
   });
   return { karts, trails, smoke, tags, moment: PACK_MOMENT };
 }

@@ -1,42 +1,23 @@
+import type { NameTagConfig } from '../config';
 import type { Vec3 } from '../sim/quat';
 import { toLinear, type Rgb } from './palette';
 
 /**
  * Name tags over the players' karts in an online race (M8.7b), as plain numbers: how big and how solid a tag is drawn
  * at a distance from the camera, whether the ground hides it, and the colour its name is written in. The tags
- * themselves are HTML over the picture (`nameTagsView.ts`).
- *
- * Claude's starting values, for Tane to judge (restrained, as the effects were: a small dark tag, the name in the
- * kart's colour); the lead moves them into the config.
+ * themselves are HTML over the picture (`nameTagsView.ts`). Their tuning values are `config.render.online.tags`
+ * (`NameTagConfig`); how far off one is drawn at all is `online.tagRange`.
  */
 
-/** A tag is drawn whole up to this many metres from the camera. */
-export const TAG_FULL_WITHIN = 12;
-/** The share of its size a tag is drawn at by `online.tagRange`, shrinking evenly from `TAG_FULL_WITHIN` to there. */
-export const TAG_SMALLEST = 0.6;
-/** Over its last this many metres before `online.tagRange` a tag fades out, so it never pops in or out. */
-export const TAG_FADE = 10;
-/** How far above the kart's middle the bottom of its tag stands, in metres: a little over the helmet (about 0.3 m up). */
-export const TAG_LIFT = 1.1;
-/** The point looked at to tell whether the ground hides a kart: this far above its middle, about the top of the helmet. */
-export const TAG_SIGHT_HEIGHT = 0.3;
-/** The line of sight is checked against the ground every this many metres across the map. */
-export const TAG_SIGHT_STEP = 1.5;
-/**
- * The last this many metres before the kart are not checked: there the road's own banks and cuttings, and the ground's
- * 3 m grid round the road, would hide a kart that can be seen.
- */
-export const TAG_SIGHT_SPARE = 4;
-/** The tag's dark backing: the cards' text colour (`#15302b`), drawn see-through over the picture. */
+/** The tag's dark backing: the cards' text colour (`#15302b`), drawn see-through (`tags.backingAlpha`) over the picture. */
 export const TAG_BACKING: Rgb = [21 / 255, 48 / 255, 43 / 255];
-/** How see-through the backing is drawn, 0 to 1. */
-export const TAG_BACKING_ALPHA = 0.62;
-/** The least contrast between a name and its backing (WCAG's 4.5 for ordinary text): a darker kart colour is lightened to it. */
+/**
+ * The least contrast between a name and its backing: WCAG's 4.5 for ordinary text, the standard's own line rather than
+ * a value to tune. A darker kart colour is lightened to it.
+ */
 export const TAG_CONTRAST = 4.5;
-/** The name's size, in pixels, drawn whole. */
-export const TAG_FONT = 13;
 
-/** What a name tag over a kart is given: the name, the kart's colour, and the kart's middle (the tag stands `TAG_LIFT` over it). */
+/** What a name tag over a kart is given: the name, the kart's colour, and the kart's middle (the tag stands `tags.lift` over it). */
 export interface NameTag {
   name: string;
   colour: Rgb;
@@ -53,27 +34,34 @@ export interface TagLook {
 }
 
 /**
- * How a name tag is drawn `distance` metres from the camera: whole up to `TAG_FULL_WITHIN`, shrinking evenly to
- * `TAG_SMALLEST` of its size at `range` (`online.tagRange`), fading out over its last `TAG_FADE` metres, and hidden
+ * How a name tag is drawn `distance` metres from the camera: whole up to `tags.fullWithin`, shrinking evenly to
+ * `tags.smallest` of its size at `range` (`online.tagRange`), fading out over its last `tags.fade` metres, and hidden
  * from `range` on.
  */
-export function tagLook(distance: number, range: number): TagLook {
-  if (!(distance < range)) return { shown: false, scale: TAG_SMALLEST, opacity: 0 };
-  const scale = distance <= TAG_FULL_WITHIN ? 1 : 1 - ((1 - TAG_SMALLEST) * (distance - TAG_FULL_WITHIN)) / (range - TAG_FULL_WITHIN);
-  const opacity = distance <= range - TAG_FADE ? 1 : (range - distance) / TAG_FADE;
+export function tagLook(distance: number, range: number, tags: Pick<NameTagConfig, 'fullWithin' | 'smallest' | 'fade'>): TagLook {
+  const { fullWithin, smallest, fade } = tags;
+  if (!(distance < range)) return { shown: false, scale: smallest, opacity: 0 };
+  const scale = distance <= fullWithin ? 1 : 1 - ((1 - smallest) * (distance - fullWithin)) / (range - fullWithin);
+  const opacity = distance <= range - fade ? 1 : (range - distance) / fade;
   return { shown: true, scale, opacity };
 }
 
 /**
  * Whether the ground lets the camera at `eye` see the kart whose middle is at `kart`: the straight line to the top of
- * its helmet is checked against the ground's height every `TAG_SIGHT_STEP` metres, but for the last `TAG_SIGHT_SPARE`
- * before the kart. A tree, a wall or a bridge never hides a tag; only the land.
+ * its helmet (`tags.sightHeight` over its middle) is checked against the ground's height every `tags.sightStep` metres,
+ * but for the last `tags.sightSpare` before the kart. A tree, a wall or a bridge never hides a tag; only the land.
  */
-export function tagInSight(eye: Vec3, kart: Vec3, groundAt: (x: number, z: number) => number): boolean {
-  const to = { x: kart.x, y: kart.y + TAG_SIGHT_HEIGHT, z: kart.z };
+export function tagInSight(
+  eye: Vec3,
+  kart: Vec3,
+  groundAt: (x: number, z: number) => number,
+  tags: Pick<NameTagConfig, 'sightHeight' | 'sightStep' | 'sightSpare'>,
+): boolean {
+  const { sightHeight, sightStep, sightSpare } = tags;
+  const to = { x: kart.x, y: kart.y + sightHeight, z: kart.z };
   const across = Math.hypot(to.x - eye.x, to.z - eye.z);
-  const checked = across - TAG_SIGHT_SPARE;
-  for (let d = TAG_SIGHT_STEP; d <= checked; d += TAG_SIGHT_STEP) {
+  const checked = across - sightSpare;
+  for (let d = sightStep; d <= checked; d += sightStep) {
     const t = d / across;
     const x = eye.x + (to.x - eye.x) * t;
     const z = eye.z + (to.z - eye.z) * t;

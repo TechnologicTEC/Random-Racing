@@ -871,7 +871,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
         })
       : [];
-    const tags = nameTags(karts, new Set(run.race.players), raceNamesNow);
+    const tags = nameTags(karts, new Set(run.race.players), raceNamesNow, tuned.render.online);
     view.setNames(tags, config.online.tagRange);
     tagsNow = tags.flatMap((tag) => (tag ? [tag.name] : []));
     return { others, yourSmoke: onlineSmoke.get(yourKey) ?? 1 };
