@@ -209,7 +209,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
   - [x] **M8.4a** Karts from the network in the field; the single player game unchanged (2026-12-21; Tane's bump bar between computers: an off-centre clip within 17 degrees)
   - [x] **M8.4b** Racers among several players: never giving way to any, catch-up by the nearest (2026-12-21; seed 7's race of 8 pinned at `582bdc7e`)
   - [x] **M8.4c** Friends' karts pushable on your computer, measured first (2026-12-21: worse, not built; Tane kept the never-pushed kart)
-  - [ ] **M8.5** Smoothing and the shared clock, pure (merged 2026-12-21; drawing further behind on a slow connection to come)
+  - [x] **M8.5** Smoothing and the shared clock, pure (2026-12-21; drawn 0.1 s behind on a quick link up to 0.2 s on a slow one; every bar met from 30 to 200 ms)
   - [x] **M8.7a** The screens, pure: Multiplayer, the lobby, watching, the address options (2026-12-21; Multiplayer hidden until M8.7c)
 - **Wave 2** (four sub-agents at once):
   - [ ] **M8.3** The server (a Durable Object a room), tested through `wrangler dev`
