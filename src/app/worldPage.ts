@@ -4,7 +4,7 @@ import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues'
 import { musicChoice } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
-import { watchFrame, type Watching } from '../camera/watch';
+import { switchWatched, watchFrame, type Watching } from '../camera/watch';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
 import { clearOrbit, titleOrbit } from '../camera/orbitFit';
@@ -22,6 +22,7 @@ import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
 import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
+import { remoteCar, shownKart } from '../render/remoteKarts';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
 import { createDevices } from '../input/devices';
@@ -30,7 +31,7 @@ import { makeInput, NEUTRAL_INPUT, unpackInput, type RawInput } from '../sim/inp
 import { createRacing } from '../sim/racers';
 import type { Rapier } from '../sim/physics/rapier';
 import { hashHandling, packRun, recordRun, unpackRun, type RecordingSim, type RunRecord } from '../sim/record';
-import { raceSteps } from '../sim/race';
+import { raceSteps, type RacePhase } from '../sim/race';
 import { createSim, type CarState, type Sim } from '../sim/sim';
 import { startPose } from '../sim/start';
 import { checkpointCount } from '../sim/track/progress';
@@ -54,6 +55,7 @@ import {
   firstChoice,
   inRoom,
   linkScreen,
+  raceGoesOn,
   lobbyPlayers,
   menuFor,
   move,
@@ -73,7 +75,9 @@ import { createRoom, createServerLink } from './online';
 import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
 import { createClock } from '../net/clock';
 import { normaliseCode } from '../net/protocol';
-import type { Clock, Link, LinkStatus, RoomSettings, RoomView } from '../net/types';
+import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
+import { createSession, type Session } from '../net/session';
+import { createOnlineDrawing, easeSmoke, endsLine, leadingPlayer, nameTags, onlinePlace, onlineStandings, raceNames, watchedSlot, type WatchChoice } from './onlineRace';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -206,6 +210,43 @@ export interface OnlineHandle {
   islandsAsked(): number[];
   /** Every `loaded` the page sent its room, as `seed:version`, in order. */
   loadedSent(): string[];
+  /** The online race being run on the page (M8.7d), or null. */
+  race(): OnlineRaceState | null;
+  /**
+   * Takes no step of the online race and sends nothing for `ms` milliseconds, as a hidden tab draws no frames (developer
+   * mode only; the review's hidden host, M8.7d). Its link still hears the room meanwhile, as a hidden tab's does.
+   */
+  hide(ms: number): void;
+}
+
+/** An online race on the page (M8.7d), for browser tests and the console. Karts in field order (room slot order). */
+export interface OnlineRaceState {
+  /** The room slot of each kart. */
+  slots: number[];
+  /** Your kart's place in `slots`; -1 while watching. */
+  yours: number;
+  /** Whether this page runs the racers now. */
+  host: boolean;
+  /** Whether each kart is driven on this page (yours, and the racers on the host's). */
+  driven: boolean[];
+  /** Each kart after the session's last step: where it is, its race's phase, laps done and total (steps, on the shared clock). */
+  karts: { slot: number; position: { x: number; y: number; z: number }; phase: string; laps: number; total: number }[];
+  /** Each kart's place, 1 the leader. */
+  places: number[];
+  /** Each kart's name. */
+  names: string[];
+  /** The server's results once they came. */
+  results: ResultLine[] | null;
+  /** When the race ends whatever happens, in shared-clock ms; null until the first finish. */
+  endsAt: number | null;
+  /** The shared clock's time now, in ms. */
+  now: number;
+  /** The kart a watcher follows, by room slot; null while racing. */
+  watched: number | null;
+  /** The karts last drawn from the network, by room slot, where, and how faded. */
+  drawn: { slot: number; position: { x: number; y: number; z: number }; fade: number }[];
+  /** The names last tagged over karts. */
+  tags: string[];
 }
 
 /** What the car's sound is set to (M6.4b), for browser tests and the console. */
@@ -254,11 +295,18 @@ const TEMPLATE = `
       <p class="world-race-place" data-ref="racePlace" data-testid="race-place" hidden></p>
       <p class="world-race-lap" data-ref="raceLap" data-testid="race-lap"></p>
       <p class="world-race-time" data-ref="raceTime" data-testid="race-time"></p>
+      <p class="world-race-ends" data-ref="raceEnds" data-testid="race-ends" hidden></p>
       <div class="world-race-rows" data-ref="raceRows"></div>
       <div class="world-race-ghosts" data-ref="raceGhosts" hidden>
         <p class="world-race-row world-race-ghost" data-testid="race-ghost-row"><span data-ref="raceGhostName" data-testid="race-ghost"></span><span class="world-race-gap" data-ref="raceGhostGap" data-testid="race-ghost-gap"></span></p>
         <p class="world-race-row world-race-ghost world-race-best" data-ref="raceBest" data-testid="race-your-best" hidden></p>
       </div>
+    </div>
+    <div class="world-card world-race world-watch" data-ref="watch" data-testid="watch-card" hidden>
+      <p class="world-race-lap" data-ref="watchHeading" data-testid="watch-heading"></p>
+      <p class="world-watch-name" data-ref="watchName" data-testid="watch-name"></p>
+      <p class="world-race-ends" data-ref="watchEnds" data-testid="watch-ends" hidden></p>
+      <div class="world-race-rows world-watch-places" data-ref="watchPlaces" data-testid="watch-places"></div>
     </div>
     <div class="world-card world-menu" data-ref="menu" data-testid="menu" hidden>
       <h2 data-ref="menuHeading" data-testid="menu-heading"></h2>
@@ -299,6 +347,12 @@ const NAME_KEYS = 'Type your name, then Enter joins. Esc goes back.';
 const HOST_KEYS = 'Up and down choose, left and right change: on Island they pick a favourite, and Enter makes a new island. C copies the link; Esc to leave.';
 /** On everyone else's lobby (M8.7c). */
 const GUEST_KEYS = 'C copies the link; Esc to leave.';
+/** The corner card in an online race (M8.7d): Esc opens the room's card, and the race goes on under it. */
+const ONLINE_KEYS = `${DRIVING_HINT} Esc opens the room’s card (the race goes on), M mutes.`;
+/** `drive.run` and `drive.replay` in an online race (M8.7d): it is stepped by the shared clock, never at once. */
+const ONLINE_NOT_RUN = 'An online race is stepped by the shared clock, not at once: drive it with standin= (with dev=1)';
+/** The corner card while watching an online race (M8.7d). */
+const WATCH_KEYS = 'You are in the next race. Left and right watch another kart; Esc opens the room’s card, M mutes.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -423,6 +477,25 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let joinAgain = false;
   const islandsAsked: number[] = [];
   const loadedSent: string[] = [];
+  /**
+   * The online race (M8.7d): the session run in the page's loop on the shared clock (`src/net/session.ts`), made once the
+   * race's island and the physics engine are in, freed on leaving the race's screens; your kart's last record from a
+   * welcome back mid-race (a reload), for the session to take it over from; the karts' names at "go"; the kart a watcher
+   * follows and its camera; and until when a hidden tab is played (`online.hide`, developer mode).
+   */
+  let session: Session | null = null;
+  let rejoinRecord: KartRecord | null = null;
+  let raceResults: ResultLine[] | null = null;
+  let raceNamesNow = new Map<number, string>();
+  let watchChoice: WatchChoice | null = null;
+  let watchCamera: Watching | null = null;
+  let hiddenUntil = 0;
+  /** What the online race last drew from the network (for `online.race`), and each kart's smoke share in the pack. */
+  let drawnNow: DrawnKart[] = [];
+  let tagsNow: string[] = [];
+  let onlineSmoke = new Map<number, number>();
+  /** Your kart drawn between the session's steps, the chase camera behind it, and the trails of the karts from the network. */
+  const onlineDrawing = createOnlineDrawing(2 * config.sim.stepsPerSecond);
   // The quality level: the address's for this visit, or the one set.
   let quality: QualityLevel = params.has('quality') ? parseQuality(params.get('quality')) : settings.quality;
   const shownParts = {
@@ -671,8 +744,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Whose ghost the race is run against, or that it is hidden (M5.3b).
     // and the split against it at the last sector done (M5.4b), by its total, with the player's best under it while the
     // bot is still the ghost (the check-in after M5.4).
-    // A race against the racers has no ghost and sets no island best (M7.5a): neither row.
-    const racing = againstRacers(screen);
+    // A race against the racers has no ghost and sets no island best (M7.5a): neither row; nor has an online one (M8.7d).
+    const racing = againstRacers(screen) || inRoom(screen);
     const [row, best] = racing ? [undefined, undefined] : ghostRows(ghost, ownGhost, ghostVisible, ghost && ghostGap(race, ghost.record), hashHandling(config), sps);
     ref('raceGhosts').hidden = row === undefined;
     if (row) {
@@ -687,10 +760,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (best && bestLine.textContent !== best.label) bestLine.textContent = best.label;
     // Your place among the karts in a race against the racers (M7.5b): "3rd / 8".
     const all = field ? driving.latestAll() : [];
-    const placeText = all.length > 1 && raceSetup ? placeLine(yourPlace(all, lapLength, raceSetup.yourSlot), all.length) : '';
+    // Online (M8.7d), among every kart of the race, from the session's places; and the clock to the race's end once it is set.
+    const online = onlineRun();
+    const placeText = online ? onlinePlaceText(online, race) : all.length > 1 && raceSetup ? placeLine(yourPlace(all, lapLength, raceSetup.yourSlot), all.length) : '';
     const placeCard = ref('racePlace');
     placeCard.hidden = placeText === '';
     if (placeCard.textContent !== placeText) placeCard.textContent = placeText;
+    const ends = online ? endsLine(onlineEndsAt(online), online.now(performance.now())) : '';
+    const endsCard = ref('raceEnds');
+    endsCard.hidden = ends === '';
+    if (endsCard.textContent !== ends) endsCard.textContent = ends;
     const view = raceCard(race, tuned.sim.race, sps);
     if (ref('raceLap').textContent !== view.lap) ref('raceLap').textContent = view.lap;
     if (ref('raceTime').textContent !== view.time) ref('raceTime').textContent = view.time;
@@ -747,22 +826,115 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     packWatching = watchFrame(packWatching, kart.slot, kart, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
     return packWatching.view;
   };
+  /** When the karts from the network were last drawn, for easing their smoke (ms, the page's clock). */
+  let onlineDrawnAt: number | null = null;
+  /** Each kart's trail steps as the drawing reads them, made once a step. */
+  let trailCars = new WeakMap<DrawnKart, ReturnType<typeof remoteCar>>();
+  /**
+   * The karts from the network in an online race (M8.7d; the last `Session.kartsToDraw`, `drawnNow`), as M8.7b draws them:
+   * in their slots' colours with their effects and trails, the smoke of a pack thinned; name tags over the players'
+   * karts. Gives your kart's share of its smoke.
+   */
+  const drawOnlineKarts = (run: Session, you: CarState | null): number => {
+    const local = performance.now();
+    const seconds = onlineDrawnAt === null ? 0 : Math.max(0, (local - onlineDrawnAt) / 1000);
+    onlineDrawnAt = local;
+    const karts = drawnNow;
+    const yourKey = run.yours >= 0 ? run.slots[run.yours]! : -1;
+    const { near, ease } = tuned.render.racers.pack;
+    const smokers = karts.map((kart) => ({ key: kart.slot, position: kart.position, drift: kart.drift }));
+    onlineSmoke = easeSmoke(onlineSmoke, you ? [{ key: yourKey, position: you.position, drift: you.drift }, ...smokers] : smokers, seconds, near, ease);
+    // The moment drawn, in steps of the shared clock: the karts' effects and trails are timed by it.
+    const at = (run.now(local) * tuned.sim.stepsPerSecond) / 1000;
+    const resting = restingKart;
+    onlineDrawing.forget(karts.map((kart) => kart.slot));
+    // Each step of a trail made drawable once (`trailCars`), not every frame.
+    const drawable = (step: number, then: DrawnKart): ReturnType<typeof remoteCar> => {
+      let car = trailCars.get(then);
+      if (!car) trailCars.set(then, (car = remoteCar(then, step, resting!, tuned)));
+      return car;
+    };
+    view.setKarts(
+      resting
+        ? karts.map((kart) => {
+            const trail = shownParts.effects ? onlineDrawing.trail(kart, at).map(({ step, kart: then }) => drawable(step, then)) : [];
+            const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at);
+            return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
+          })
+        : [],
+    );
+    const tags = nameTags(karts, new Set(run.race.players), raceNamesNow);
+    view.setNames(tags, config.online.tagRange);
+    tagsNow = tags.flatMap((tag) => (tag ? [tag.name] : []));
+    return onlineSmoke.get(yourKey) ?? 1;
+  };
+  /**
+   * The card a watcher sees in the top right corner (M8.7d): whose kart the camera is on and its lap, the clock to the
+   * race's end once it is set, and every kart in its place, with its colour.
+   */
+  let watchShown = '';
+  const drawWatchCard = (run: Session): void => {
+    const card = ref('watch');
+    const watching = (run.yours < 0 || run.left) && screen.name !== 'onlineResults';
+    card.hidden = !watching;
+    if (!watching) return;
+    const places = run.places();
+    const states = run.states();
+    const slot = watchChoice?.slot ?? null;
+    const k = slot === null ? -1 : run.slots.indexOf(slot);
+    const laps = tuned.sim.race.laps;
+    const race = k >= 0 ? states[k]!.race : null;
+    const name = slot === null ? '' : (raceNamesNow.get(slot) ?? '');
+    const lap = race ? (race.phase === 'finished' ? 'Finished' : `Lap ${Math.min(laps, race.laps.length + 1)} / ${laps}`) : '';
+    const ends = endsLine(onlineEndsAt(run), run.now(performance.now()));
+    const order = run.slots.map((s, i) => ({ slot: s, place: places[i]! })).sort((a, b) => a.place - b.place);
+    const key = [name, lap, ends, ...order.map((o) => `${o.slot}:${o.place}`)].join('|');
+    if (key === watchShown) return;
+    watchShown = key;
+    ref('watchHeading').textContent = 'Watching';
+    ref('watchName').textContent = name ? `${name} · ${lap}` : lap;
+    ref('watchEnds').textContent = ends;
+    ref('watchEnds').hidden = ends === '';
+    ref('watchPlaces').replaceChildren(
+      ...order.map((o) => {
+        const row = document.createElement('p');
+        row.className = `world-race-row world-watch-row${o.slot === slot ? ' world-race-accent' : ''}`;
+        row.dataset.testid = 'watch-place';
+        const dot = document.createElement('span');
+        dot.className = 'world-lobby-dot';
+        dot.style.backgroundColor = slotCss(o.slot);
+        const place = document.createElement('span');
+        place.textContent = ordinal(o.place);
+        const who = document.createElement('span');
+        who.className = 'world-watch-who';
+        who.textContent = raceNamesNow.get(o.slot) ?? '';
+        row.append(place, dot, who);
+        return row;
+      }),
+    );
+  };
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
-    const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
-    const others = state && field ? driving.others() : [];
-    const smoke = state ? packShares([state, ...others]) : [];
-    const pose = state ? thinSmoke(kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step), smoke[0] ?? 1) : null;
+    // Online (M8.7d): your kart as the session last stepped it, drawn between its steps; the others from the network.
+    const online = onlineRun();
+    const state = online ? onlineDrawing.shown() : sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
+    const others = state && field && !online ? driving.others() : [];
+    const smoke = state && !online ? packShares([state, ...others]) : [];
+    const yourSmoke = online ? drawOnlineKarts(online, state) : (smoke[0] ?? 1);
+    const trail = online ? onlineDrawing.recent() : driving.recent();
+    const drawnAt = online ? onlineDrawing.moment() : driving.moment();
+    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step), yourSmoke) : null;
     view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
     drawRacers(others, smoke);
     drawPack();
+    if (online) drawWatchCard(online);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
     // The ghost, in a race in the driving view: at the moment the car is drawn, by step (M5.3).
     const moment = driving.moment();
-    // Never in a race against the racers (M7.5a).
-    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null && !againstRacers(screen) ? ghostPlace(ghost.record, moment) : null;
+    // Never in a race against the racers (M7.5a), nor online (M8.7d).
+    ghostShown = state?.race && mode === 'chase' && ghost && ghostVisible && moment !== null && !againstRacers(screen) && !inRoom(screen) ? ghostPlace(ghost.record, moment) : null;
     view.setGhost(ghostShown && restingKart ? ghostPose(ghostShown, restingKart) : null, config.ghost.opacity);
     document.body.dataset.ghostShown = String(ghostShown !== null);
     // Speed lines while a boost runs, in the driving view only.
@@ -912,10 +1084,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           ? menuHint
           : screen.name === 'race'
             ? `${DRIVING_HINT}${screen.racers ? '' : ' G shows or hides the ghost.'} Esc pauses, M mutes.`
-            : hints[mode];
+            : screen.name === 'online'
+              ? ONLINE_KEYS
+              : screen.name === 'watching'
+                ? WATCH_KEYS
+                : hints[mode];
     ref('quality').textContent = `Quality: ${quality === 'high' ? 'High' : 'Low'}`;
     ref('period').textContent = `Time: ${timeName(settings.time)}`;
-    ref('dash').hidden = mode !== 'chase';
+    // Watching an online race (M8.7d) there is no kart of yours to read out.
+    ref('dash').hidden = mode !== 'chase' || screen.name === 'watching' || (screen.name === 'onlineMenu' && screen.watching === true);
     // The chase camera sees a wider view than the others.
     view.setFieldOfView(mode === 'chase' ? config.camera.chase.fieldOfView : config.render.fieldOfView);
     document.body.dataset.worldCamera = mode;
@@ -962,7 +1139,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Where the camera was last put, for checks. */
   let shownEye = { x: 0, y: 0, z: 0 };
   const aimCamera = (): void => {
-    const chase = mode === 'chase' ? (packWatch() ?? driving.view() ?? waitingView) : null;
+    const chase = mode === 'chase' ? (packWatch() ?? onlineCamera() ?? driving.view() ?? waitingView) : null;
     if (chase) {
       shownEye = chase.eye;
       view.setCamera(chase.eye, chase.look);
@@ -994,7 +1171,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * the finish's file.
    */
   const cueFrame = (): void => {
-    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
+    const online = onlineRun();
+    // Online (M8.7d), your own kart's race: none while watching.
+    const race = online ? (online.you()?.race ?? null) : sim && !building ? (driving.latest()?.race ?? null) : null;
     const setup = { times: raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond), stepsPerSecond: tuned.sim.stepsPerSecond };
     const { cues, memory } = raceCues(cueMemory, race);
     cueMemory = memory;
@@ -1014,14 +1193,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * lowered under the countdown and paused, gone from the finish line; MintoDog's Best loop on the results card.
    */
   const musicFrame = (): void => {
-    const race = sim && !building ? (driving.latest()?.race ?? null) : null;
-    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
+    const online = onlineRun();
+    const race = online ? (online.you()?.race ?? null) : sim && !building ? (driving.latest()?.race ?? null) : null;
+    const scene = { seed: shown ? shown.seed : null, results: screen.name === 'results' || screen.name === 'onlineResults', paused: pausedNow(), race, stepsPerSecond: tuned.sim.stepsPerSecond };
     const { track, level } = musicChoice(scene, config.sound);
     sound.setMusic(track, level);
   };
   /** The car's sound for this frame: what is heard from the car being driven, or silence (M6.4b). */
   const hearFrame = (): void => {
-    const state = steps(screen) && mode === 'chase' && !building && shown ? driving.latest() : null;
+    // Online (M8.7d) only your own kart is heard (its thud on a bump among its sounds), on the room's card too, as the race goes on.
+    const online = onlineRun();
+    const state = online
+      ? (screen.name === 'online' || screen.name === 'onlineMenu') && mode === 'chase' && !building
+        ? online.you()
+        : null
+      : steps(screen) && !raceGoesOn(screen) && mode === 'chase' && !building && shown
+        ? driving.latest()
+        : null;
     if (!state || !shown) {
       sound.play(null);
       return;
@@ -1029,6 +1217,39 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const { heard, memory } = hearCar(soundMemory, state, soundSetup(tuned));
     soundMemory = memory;
     sound.play(heard);
+  };
+
+  /**
+   * One frame of an online race (M8.7d): the session stepped to the shared clock's now (`Session.frame`), your kart driven
+   * by the keys and the controller in the race, nothing pressed under the room's card (the race goes on) or while
+   * watching; never while the tab is hidden (`online.hide` plays one), when it then skips ahead. Then your kart drawn
+   * between the session's steps with the chase camera behind it, or a watcher's camera on the kart it follows; the karts
+   * from the network; the cards; and your finish, which brings the results after "Finished" has shown.
+   */
+  const onlineFrame = (seconds: number): void => {
+    const run = onlineRun();
+    if (!run || building) return;
+    const local = performance.now();
+    if (local >= hiddenUntil) run.frame(local, screen.name === 'online' ? makeInput(devices.read()) : NEUTRAL_INPUT);
+    const racing = run.yours >= 0 && !run.left;
+    const after = racing ? run.states()[run.yours]! : null;
+    const before = racing ? run.previous()[run.yours]! : null;
+    onlineDrawing.frame(before, after, run.blend(local), seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    drawnNow = run.kartsToDraw(local);
+    if (!racing) {
+      watchChoice = watchedSlot(
+        watchChoice,
+        drawnNow.map((kart) => kart.slot),
+        leadingPlayer(run.slots, run.places(), run.race.players),
+      );
+      const kart = drawnNow.find((one) => one.slot === watchChoice?.slot);
+      watchCamera = kart ? watchFrame(watchCamera, kart.slot, kart, seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt) : null;
+    }
+    drawCar();
+    if (screen.name === 'onlineResults') renderOnlineStandings();
+    // "Finished" shown for its two seconds, then the results (M4.4), while the race goes on for the others.
+    const race = racing ? run.you()?.race : null;
+    if (race?.phase === 'finished' && race.finishedSteps >= raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond).finishedFor) act('finished');
   };
 
   // Draw only when something has changed. The moving waves change every frame; a still picture costs nothing while it is left alone.
@@ -1046,7 +1267,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     applyTuning();
     const pressed = devices.presses();
     if (pressed.camera && cameraFree(screen)) setMode(nextCamera(mode));
-    if (pressed.pause) act(screen.name === 'paused' ? 'resume' : 'pause');
+    if (pressed.pause) act(screen.name === 'paused' || screen.name === 'onlineMenu' ? 'resume' : 'pause');
     if (pressed.ghost && screen.name === 'race' && !screen.racers) toggleGhost();
     // On the Favourites card X removes the favourite chosen (M5.5b).
     if (pressed.ghost && screen.name === 'favourites') removeFavouriteAt(choice);
@@ -1054,6 +1275,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
     if ((screen.name === 'settings' || screen.name === 'raceSetup' || screen.name === 'lobby') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    // Watching an online race (M8.7d), left and right watch another kart.
+    if (screen.name === 'watching' && (pressed.left || pressed.right)) switchWatch(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -1061,7 +1284,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // The controller's Back reaches the simulation in the input record, as R does: it puts the car back itself.
     // Driving: the fixed-step loop takes its own measure of the frame (at most five steps), unless the picture is held still.
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
-    if (steps(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    // An online race (M8.7d) is stepped by its session on the shared clock instead (`onlineFrame`).
+    if (steps(screen) && !raceGoesOn(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    onlineFrame(seconds);
     // After you finish a race against the racers, it runs on behind the results card, sped up, until every kart has
     // finished or a minute of race time has gone since you did (M7.5b); the list fills in as they cross the line.
     if (screen.name === 'results' && field && !building && !runOnOver(driving.latestAll(), tuned.sim.stepsPerSecond, config.racers.results.after)) {
@@ -1542,6 +1767,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
+    // Watching an online race (M8.7d): left and right watch another kart.
+    if (screen.name === 'watching' && (key === 'arrowleft' || key === 'arrowright')) {
+      switchWatch(key === 'arrowleft' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
     // C copies the room's link in its lobby (M8.7c).
     if (key === 'c' && screen.name === 'lobby') {
       copyLink();
@@ -1566,7 +1797,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (key === 'c') {
       if (cameraFree(screen)) setMode(nextCamera(mode));
     } else if (key === 'n') act('newTrack');
-    else if (key === 't' && panel && !againstRacers(screen)) panel.toggle();
+    else if (key === 't' && panel && !againstRacers(screen) && !inRoom(screen)) panel.toggle();
     else if (key === 'm') changeSettings({ ...settings, muted: !settings.muted });
     else if (key === 'q') changeSettings({ ...settings, quality: quality === 'high' ? 'low' : 'high' });
     // The address already holds the seed being shown, so the lab opens on it.
@@ -2110,10 +2341,18 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ref('menuHeading').textContent = roomCode ? `Room ${roomCode}` : 'Online';
       body.push(line(name, 'world-menu-quiet', 'menu-name'));
     } else if (screen.name === 'onlineResults') {
-      // The server's results, plainly, until M8.7d gives them their card.
+      // The online results (M8.7d): every kart in its place, filling in as they cross the line, then the server's.
       ref('menuHeading').textContent = 'Results';
-      body.push(line(name, 'world-menu-quiet', 'menu-name'));
-      (room?.results() ?? []).forEach((result, k) => body.push(line(`${ordinal(k + 1)}  ${result.name || racerName(result.slot - 1)}`, '', 'results-row')));
+      body.push(line(roomCode ? `${name} · Room ${roomCode}` : name, 'world-menu-quiet', 'menu-name'));
+      const list = document.createElement('div');
+      list.className = 'world-results world-results-online';
+      list.dataset.ref = 'onlineStandings';
+      list.dataset.testid = 'results-standings';
+      body.push(list);
+      const note = line('', 'world-menu-quiet world-menu-saved', 'results-note');
+      note.dataset.ref = 'resultsNote';
+      body.push(note);
+      onlineStandingsShown = '';
     } else {
       // The results say which island this was, with the code to share it by (M4.5).
       ref('menuHeading').textContent = 'Finished';
@@ -2145,6 +2384,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     ref('menuBody').replaceChildren(...body);
     if (screen.name === 'results' && field) renderStandings();
+    if (screen.name === 'onlineResults') renderOnlineStandings();
     ref('menuChoices').replaceChildren(
       ...menu.map((option, i) => {
         const button = choiceButton(i, () => act(option.move));
@@ -2161,17 +2401,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let onlineRowsShown = -1;
   /**
    * The online cards that list their own rows (M8.7c): the Multiplayer card (your name, Host a room, Join a room by its
-   * code), the name card a room's link opens, and the lobby (`lobbyBody`); and the race's card until M8.7d builds it.
+   * code), the name card a room's link opens, and the lobby (`lobbyBody`).
    */
   const renderOnlineCard = (keepChoice: boolean, typing: boolean): void => {
     const island = shown?.track.name ?? GAME_NAME;
-    if (screen.name === 'online' || screen.name === 'watching') {
-      ref('menuHeading').textContent = screen.name === 'online' ? 'Race starting…' : 'Watching the race…';
-      ref('menuBody').replaceChildren(line(island, 'world-menu-quiet', 'menu-name'), line(roomCode ? `Room ${roomCode}` : '', 'world-menu-quiet'));
-      ref('menuChoices').replaceChildren();
-      onlineRowsShown = 0;
-      return;
-    }
     const lobby = lobbyRoom();
     const rows = cardRows(screen, settings, lobby) ?? [];
     let keys = MULTIPLAYER_KEYS;
@@ -2324,6 +2557,21 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     roomWire = wire;
     // The link says how it stands at once, before `room` is set: `roomChanged` waits for it.
     room = null;
+    // The race's news the session needs from before it is made (M8.7d): heard ahead of `followRoom`, which moves the screens
+    // on the same messages. Welcomed back into a race under way (a reload), your kart's last record, to take it over from;
+    // and the race's results, which a race's session made late never heard.
+    wire.onMessage((message) => {
+      if (attempt !== roomAttempt) return;
+      if (message.type === 'welcome') {
+        rejoinRecord = message.room.phase === 'racing' ? (message.rejoin ?? null) : null;
+        if (message.room.phase === 'racing') raceResults = null;
+      } else if (message.type === 'go') {
+        rejoinRecord = null;
+        raceResults = null;
+      } else if (message.type === 'results') {
+        raceResults = message.order;
+      }
+    });
     const followed = followRoom(wire, clock, {
       changed: () => {
         if (attempt === roomAttempt) roomChanged();
@@ -2395,6 +2643,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   function islandIn(): void {
     if (!room) return;
     sendLoaded();
+    // A race waiting for its island (a reload, or a watcher who joined mid-race): its session now.
+    startSession();
     if (screen.name === 'lobby') renderScreen(true);
   }
   /** Copies the room's link (C, and once when the room is made): "Link copied ✓", or a line saying to copy it by hand. */
@@ -2447,6 +2697,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * already. The page is never left this way on a reload, so a reload comes back into the room.
    */
   const endRoom = (m: Move): void => {
+    endOnline();
     roomAttempt++;
     if (m !== 'lost') roomWire?.close();
     roomWire = null;
@@ -2464,6 +2715,144 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     delete document.body.dataset.roomSlot;
     delete document.body.dataset.roomStatus;
   };
+  // ---------------------------------------------------------------- Online (M8.7d): the race
+
+  /** The online race the page runs now: its session while the race's screens are shown, else null. */
+  function onlineRun(): Session | null {
+    return session && raceGoesOn(screen) ? session : null;
+  }
+  /** When the race ends whatever happens: the session's, or the room's for a session made after it was set (a reload). */
+  function onlineEndsAt(run: Session): number | null {
+    return run.endsAt ?? room?.view()?.endsAt ?? null;
+  }
+  /** Your place on the race card: "3rd / 4", among every kart of the race. */
+  function onlinePlaceText(run: Session, race: { phase: RacePhase }): string {
+    const place = onlinePlace(run.places(), run.left ? -1 : run.yours, race, run.yours >= 0 ? (run.race.grid[run.slots[run.yours]! - 1] ?? 0) : 0);
+    return place === null ? '' : placeLine(place, run.slots.length);
+  }
+  /** The chase camera online: behind your kart, or a watcher's behind the kart it follows; null before either is placed. */
+  function onlineCamera(): ChaseView | null {
+    const run = onlineRun();
+    if (!run) return null;
+    return run.yours < 0 || run.left ? (watchCamera?.view ?? null) : onlineDrawing.view();
+  }
+  /** Left (-1) or right (1) while watching: the next kart drawn, chosen, so the camera stays on it whoever leads. */
+  function switchWatch(step: 1 | -1): void {
+    const next = switchWatched(
+      drawnNow.map((kart) => kart.slot),
+      watchChoice?.slot ?? -1,
+      step,
+    );
+    if (next !== null) watchChoice = { slot: next, chosen: true };
+  }
+  /** "go" or "watch": the camera behind your kart (or the leader), and the race's session as soon as its island is in. */
+  function beginOnline(): void {
+    watchChoice = null;
+    watchCamera = null;
+    watchShown = '';
+    onlineSmoke = new Map();
+    onlineDrawnAt = null;
+    drawnNow = [];
+    tagsNow = [];
+    startSession();
+  }
+  /**
+   * The race's session, made once everything it needs is in: the race and your slot from the room, the race's island
+   * built here (the lobby built it; a reloaded page or a late joiner builds it first) and the physics engine. Your kart
+   * taken over from its last record when welcomed back mid-race; in developer mode `standin=` hands it to a racer (tests).
+   */
+  function startSession(): void {
+    if (session || !raceGoesOn(screen) || !room || !roomWire || !roomClock || !rapier || !shown || building) return;
+    const race = room.race();
+    const slot = room.slot();
+    if (!race || slot === null || shown.seed !== race.seed || shown.generatorVersion !== race.version) return;
+    raceNamesNow = raceNames(race, room.view()?.players ?? []);
+    const rejoin = rejoinRecord;
+    rejoinRecord = null;
+    session = createSession(rapier, shown, config, roomWire, {
+      slot,
+      host: room.host(),
+      race,
+      clock: roomClock,
+      ...(rejoin ? { rejoin } : {}),
+      ...(dev && asked.standIn ? { standIn: asked.standIn } : {}),
+    });
+    document.body.dataset.onlineRace = race.players.includes(slot) ? 'racing' : 'watching';
+  }
+  /** Off the race's screens: the session freed, the karts from the network and their tags gone. */
+  function endOnline(): void {
+    if (session) session.free();
+    session = null;
+    rejoinRecord = null;
+    watchChoice = null;
+    watchCamera = null;
+    hiddenUntil = 0;
+    drawnNow = [];
+    tagsNow = [];
+    onlineSmoke = new Map();
+    onlineDrawnAt = null;
+    onlineDrawing.frame(null, null, 0, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    onlineDrawing.forget([]);
+    trailCars = new WeakMap();
+    view.setKarts([]);
+    view.setNames([], config.online.tagRange);
+    ref('watch').hidden = true;
+    ref('raceEnds').hidden = true;
+    delete document.body.dataset.onlineRace;
+  }
+  /** The online results as last written, so they are written again only when they change. */
+  let onlineStandingsShown = '';
+  /**
+   * The online results (M8.7d): a row a kart (place, its colour, name, time), yours in the accent; filling in as karts
+   * cross the line behind the card, then the server's (`ResultLine`s, "Left" for a player who left), and a line saying
+   * whether the others are still racing.
+   */
+  function renderOnlineStandings(): void {
+    const list = ref('menuBody').querySelector<HTMLElement>('[data-ref="onlineStandings"]');
+    if (!list) return;
+    const run = session;
+    const results = run?.results ?? raceResults;
+    const yourSlot = room?.slot() ?? -1;
+    const sps = config.sim.stepsPerSecond;
+    const rows = run
+      ? onlineStandings(
+          run.slots,
+          run.places(),
+          run.states().map((state) => state.race && { phase: state.race.phase, total: state.race.total }),
+          results,
+          raceNamesNow,
+          yourSlot,
+          sps,
+        )
+      : onlineStandings([], [], [], results ?? [], raceNamesNow, yourSlot, sps);
+    const note = results ? 'Everyone is back in the room in a moment.' : 'The others are still racing.';
+    const key = [note, ...rows.map((row) => `${row.slot}:${row.place}:${row.time}`)].join('|');
+    if (key === onlineStandingsShown) return;
+    onlineStandingsShown = key;
+    document.body.dataset.resultsOver = String(results !== null);
+    list.replaceChildren(
+      ...rows.map((row) => {
+        const p = document.createElement('p');
+        p.className = `world-results-row${row.you ? ' world-race-accent' : ''}${row.finished ? '' : ' world-results-racing'}`;
+        p.dataset.testid = 'results-row';
+        p.dataset.slot = String(row.slot);
+        const cell = (text: string, part: string): HTMLSpanElement => {
+          const span = document.createElement('span');
+          span.className = `world-results-${part}`;
+          span.textContent = text;
+          return span;
+        };
+        const dot = cell('', 'dot');
+        dot.classList.add('world-lobby-dot');
+        dot.style.backgroundColor = slotCss(row.slot);
+        p.append(cell(ordinal(row.place), 'place'), dot, cell(row.you ? `${row.name} (you)` : row.name, 'name'), cell(row.time, 'time'));
+        return p;
+      }),
+    );
+    const said = ref('menuBody').querySelector<HTMLElement>('[data-ref="resultsNote"]');
+    if (said && said.textContent !== note) said.textContent = note;
+  }
+
   /** The results' standings as last written, so they are written again only when they change. */
   let standingsShown = '';
   /**
@@ -2509,6 +2898,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     if (m === 'host' || m === 'join' || m === 'multiplayer' || (m === 'back' && (before.name === 'multiplayer' || before.name === 'yourName'))) onlineProblemText = '';
     screen = next;
+    // Off an online race's screens (M8.7d): its session freed (the lobby, the Multiplayer card).
+    if (raceGoesOn(before) && !raceGoesOn(screen)) endOnline();
     if (inRoom(before) && !inRoom(screen)) endRoom(m);
     // A race against the racers keeps its own racers, skill and place; Race on the Single player card draws a new one (M7.5a).
     raceSetup = setupAfter(m, before, raceSetup, settings, drawSlot);
@@ -2540,9 +2931,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       // A favourite of another island: built, then raced (`loaded` above).
       if (seed !== undefined) void show(seed, false);
     } else if (m === 'go' || m === 'watch') {
-      // Until M8.7d races on the page: the island behind a plain "Race starting…" card, the camera circling it.
-      if (shown) frameTrack(shown);
-      setMode('orbit');
+      // The online race (M8.7d): the camera behind your kart, or behind the leading player while watching.
+      beginOnline();
+      setMode('chase');
+    } else if (inRoom(before) && (m === 'finished' || m === 'raceEnded' || m === 'backToLobby' || m === 'lost' || m === 'leave')) {
+      // Online (M8.7d), the results (the race running on behind them), the lobby or the Multiplayer card: the camera
+      // circles close round the track behind the card. No best and no ghost are saved from an online race.
+      if (mode !== 'orbit') {
+        if (shown) frameTrack(shown);
+        setMode('orbit');
+      }
     } else if (m === 'pause') {
       devices.release();
     } else if (m === 'quit' || m === 'finished' || m === 'loaded') {
@@ -2571,12 +2969,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (onlineCard(screen) || inRoom(screen)) return true;
     return screen.name === 'title' || screen.name === 'single' || screen.name === 'raceSetup' || screen.name === 'results' || screen.name === 'favourites';
   }
-  /**
-   * The online cards that list their own rows (M8.7c): the Multiplayer card, the name card, the lobby, and the race's
-   * card until M8.7d draws the race.
-   */
+  /** The online cards that list their own rows (M8.7c): the Multiplayer card, the name card and the lobby. */
   function onlineCard(s: Screen): boolean {
-    return s.name === 'multiplayer' || s.name === 'yourName' || s.name === 'lobby' || s.name === 'online' || s.name === 'watching';
+    return s.name === 'multiplayer' || s.name === 'yourName' || s.name === 'lobby';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {
@@ -2584,9 +2979,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const race = sim.state().race;
     if (race?.phase === 'finished' && race.finishedSteps >= raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond).finishedFor) act('finished');
   };
-  // A race or a drive left in a hidden tab is paused, so nothing happens while nobody is looking.
+  // A race or a drive left in a hidden tab is paused, so nothing happens while nobody is looking. Not an online race
+  // (M8.7d): it goes on for everyone else, and on coming back the session skips ahead to the shared clock.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && steps(screen)) act('pause');
+    if (document.hidden && steps(screen) && !raceGoesOn(screen)) act('pause');
   });
 
   renderControls();
@@ -2622,9 +3018,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         puffs: shown.clouds.puffCount,
       },
     drive: {
-      state: () => sim?.state() ?? null,
+      // Online (M8.7d), your kart in the race (null while watching).
+      state: () => (onlineRun() ? onlineRun()!.you() : (sim?.state() ?? null)),
       hash: () => sim?.hash() ?? null,
       run(count, raw = {}) {
+        if (onlineRun()) throw new Error(ONLINE_NOT_RUN);
         if (!sim) throw new Error('The simulation is not built yet');
         applyTuning();
         const state = driving.run(count, makeInput(raw));
@@ -2638,6 +3036,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         return state;
       },
       replay(inputs) {
+        if (onlineRun()) throw new Error(ONLINE_NOT_RUN);
         if (!sim) throw new Error('The simulation is not built yet');
         applyTuning();
         let state = sim.state();
@@ -2699,6 +3098,35 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       }),
       islandsAsked: () => [...islandsAsked],
       loadedSent: () => [...loadedSent],
+      race: () => {
+        const run = onlineRun();
+        if (!run) return null;
+        const vec = (v: { x: number; y: number; z: number }) => ({ x: v.x, y: v.y, z: v.z });
+        return {
+          slots: [...run.slots],
+          yours: run.left ? -1 : run.yours,
+          host: run.host,
+          driven: [...run.driven()],
+          karts: run.states().map((state, k) => ({
+            slot: run.slots[k]!,
+            position: vec(state.position),
+            phase: state.race?.phase ?? '',
+            laps: state.race?.laps.length ?? 0,
+            total: state.race?.total ?? 0,
+          })),
+          places: run.places(),
+          names: run.slots.map((slot) => raceNamesNow.get(slot) ?? ''),
+          results: run.results ?? raceResults,
+          endsAt: onlineEndsAt(run),
+          now: run.now(performance.now()),
+          watched: run.yours < 0 || run.left ? (watchChoice?.slot ?? null) : null,
+          drawn: drawnNow.map((kart) => ({ slot: kart.slot, position: vec(kart.position), fade: kart.fade })),
+          tags: [...tagsNow],
+        };
+      },
+      hide: (ms) => {
+        if (dev) hiddenUntil = performance.now() + ms;
+      },
     },
   };
 }
