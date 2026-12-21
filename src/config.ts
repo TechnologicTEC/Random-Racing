@@ -2246,8 +2246,13 @@ export interface GameConfig {
 export interface OnlineConfig {
   /** A kart's state is sent every this many simulation steps: 20 times a second at 60 steps. */
   sendEvery: number;
-  /** Other karts are drawn this long behind their newest state, smoothed between the states either side. */
+  /**
+   * Other karts are drawn this long behind their newest state, smoothed between the states either side: on a quick
+   * connection. On a slower one the smoother draws them further behind, by how old their states are when they arrive,
+   * up to `drawBehindMax` (Tane, M8.5: adapt to the connection).
+   */
   drawBehind: number;
+  drawBehindMax: number;
   /** For bumping into, another kart is moved on from its newest state by its velocity, for at most this long. */
   aheadMax: number;
   /** A kart silent for this long fades out, and its player shows as gone. */
@@ -3119,6 +3124,7 @@ export const config: GameConfig = {
   online: {
     sendEvery: 3,
     drawBehind: 0.1,
+    drawBehindMax: 0.2,
     aheadMax: 0.25,
     fadeAfter: 5,
     rejoinWithin: 30,

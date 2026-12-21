@@ -96,7 +96,7 @@ export type BinaryMessage = { kind: 'karts'; records: KartRecord[] } | { kind: '
 /** Where a room is: choosing (lobby), loading the island, racing (the countdown included), or showing the results. */
 export type RoomPhase = 'lobby' | 'loading' | 'racing' | 'results';
 
-/** What the host chooses in the lobby. */
+/** What the host chooses in the lobby. A new room holds placeholder settings until the host sends its own (`createRoom`). */
 export interface RoomSettings {
   seed: number;
   /** The generator version of the island (`v1-48213`'s 1). */
@@ -125,7 +125,7 @@ export interface RaceView {
   skill: Skill;
   /** When "go" is, in milliseconds on the shared clock. The countdown runs before it. */
   startAt: number;
-  /** Each kart's grid slot (0 the front row's middle), by room slot: `grid[slot - 1]`. */
+  /** Each kart's grid slot (0 the front row's middle), by room slot: `grid[slot - 1]`; 8 long, -1 for a slot with no kart in the race. */
   grid: number[];
   /** The room slots racing as players, and as computer racers (run by the host). */
   players: number[];

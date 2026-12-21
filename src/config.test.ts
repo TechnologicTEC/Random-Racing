@@ -204,6 +204,7 @@ describe('online (M8)', () => {
     expect(config.online).toEqual({
       sendEvery: 3,
       drawBehind: 0.1,
+      drawBehindMax: 0.2,
       aheadMax: 0.25,
       fadeAfter: 5,
       rejoinWithin: 30,
