@@ -22,6 +22,7 @@ import { createGrassView } from './grassView';
 import { createNameTagsView } from './nameTagsView';
 import type { NameTag } from './nameTags';
 import { RACER_COLOURS, TERRAIN, toLinear, type Rgb } from './palette';
+import { createKartSlots } from './kartSlots';
 import type { ShownKart } from './remoteKarts';
 import { createRoadMaterial, createRoadMesh } from './road';
 import { shadowReach } from './nearShadows';
@@ -238,23 +239,53 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   // A ghost of a run on record, see-through, hidden until it is given a pose (M5.3).
   const ghost = createGhostView(cfg.car, (material) => shade.patch(material));
   scene.add(ghost.object);
-  // The computer racers (M7.5b), each made the first time it is drawn, in its own colour.
-  const racers: CarView[] = [];
   let racerTextures: EffectTextures | null = null;
+  /** A kart's view in its colour, textured and lit as the racers' are, in the scene. */
+  const kartView = (rgb: Rgb): CarView => {
+    const view = createCarView(cfg.car, (material) => shade.patch(material), rgb);
+    if (racerTextures) view.setTextures(racerTextures);
+    view.setLight(smokeLight);
+    scene.add(view.object);
+    return view;
+  };
+  /** A kart view's share of the light where it stands. */
+  const lightKart = (view: CarView, pose: KartPose): void => view.setShare(lightAt ? lightAt(pose.position.x, pose.position.y, pose.position.z) : 1);
+  // The computer racers (M7.5b), each made the first time it is drawn, in its own colour.
+  const racers = createKartSlots<CarView, KartPose>({
+    make: (_, k) => kartView(RACER_COLOURS[k % RACER_COLOURS.length]!),
+    fits: () => true,
+    show: (view, pose) => {
+      view.set(pose);
+      if (pose) lightKart(view, pose);
+    },
+    drop: () => {},
+  });
   // The karts from the network (M8.7b), each made the first time it is drawn, and made again if its colour changes.
-  const remotes: { view: CarView; colour: Rgb }[] = [];
+  const remotes = createKartSlots<{ view: CarView; colour: Rgb }, ShownKart>({
+    make: (kart) => ({ view: kartView(kart.colour), colour: kart.colour }),
+    fits: (remote, kart) => remote.colour.join() === kart.colour.join(),
+    show: ({ view }, kart) => {
+      view.set(kart?.pose ?? null);
+      if (!kart) return;
+      view.setOpacity(kart.opacity);
+      lightKart(view, kart.pose);
+    },
+    drop: ({ view }) => {
+      scene.remove(view.object);
+      view.dispose();
+    },
+  });
   /** Every kart view besides your own, for what is done to all of them. */
-  const others = (): CarView[] => [...racers, ...remotes.map((remote) => remote.view)];
+  const others = (): CarView[] => [...racers.views(), ...remotes.views().map((remote) => remote.view)];
   // The name tags over the karts (M8.7b), HTML over the picture; nothing is added to the page until a tag is given.
   const names = createNameTagsView(canvas);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5); every kart's effects glow.
   const bloom = createBloom(renderer, cfg.bloom);
   const karts = {
-    glowing: (): boolean => car.glowing() || racers.some((racer) => racer.glowing()) || remotes.some((remote) => remote.view.glowing()),
+    glowing: (): boolean => car.glowing() || others().some((other) => other.glowing()),
     setForBloom: (on: boolean): void => {
       car.setForBloom(on);
-      for (const racer of racers) racer.setForBloom(on);
-      for (const remote of remotes) remote.view.setForBloom(on);
+      for (const other of others()) other.setForBloom(on);
     },
   };
   const speedLinesView = createSpeedLinesView(cfg.car);
@@ -501,46 +532,11 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
     },
 
     setRacers(poses) {
-      poses.forEach((pose, k) => {
-        let racer = racers[k];
-        if (!pose && !racer) return;
-        if (!racer) {
-          racer = createCarView(cfg.car, (material) => shade.patch(material), RACER_COLOURS[k % RACER_COLOURS.length]);
-          if (racerTextures) racer.setTextures(racerTextures);
-          racer.setLight(smokeLight);
-          scene.add(racer.object);
-          racers[k] = racer;
-        }
-        racer.set(pose);
-        if (pose) racer.setShare(lightAt ? lightAt(pose.position.x, pose.position.y, pose.position.z) : 1);
-      });
-      for (let k = poses.length; k < racers.length; k++) racers[k]!.set(null);
+      racers.set(poses);
     },
 
     setKarts(shown) {
-      shown.forEach((kart, k) => {
-        let remote: { view: CarView; colour: Rgb } | undefined = remotes[k];
-        if (!kart && !remote) return;
-        if (kart && remote && remote.colour.join() !== kart.colour.join()) {
-          scene.remove(remote.view.object);
-          remote.view.dispose();
-          remote = undefined;
-        }
-        if (!remote) {
-          if (!kart) return;
-          const view = createCarView(cfg.car, (material) => shade.patch(material), kart.colour);
-          if (racerTextures) view.setTextures(racerTextures);
-          view.setLight(smokeLight);
-          scene.add(view.object);
-          remote = remotes[k] = { view, colour: kart.colour };
-        }
-        remote.view.set(kart?.pose ?? null);
-        if (!kart) return;
-        remote.view.setOpacity(kart.opacity);
-        const { position } = kart.pose;
-        remote.view.setShare(lightAt ? lightAt(position.x, position.y, position.z) : 1);
-      });
-      for (let k = shown.length; k < remotes.length; k++) remotes[k]!.view.set(null);
+      remotes.set(shown);
     },
 
     setNames(tags, range) {
