@@ -419,6 +419,40 @@ describe('a page reloaded, a player parked and one cut off for 40 s (M8.6a)', ()
   }, 500_000);
 });
 
+describe('M8.7d fixes', () => {
+  it("a late joiner given a racer's slot watches: it drives no kart and sends nothing, and the racer in its slot runs on as the host sends it", () => {
+    // One player and 7 racers: every other slot is a racer's, so the room gives a late joiner one of them.
+    const h = new Harness([{ name: 'Ana', conditions: { delay: 40, jitter: 10, offset: 800 } }], 7);
+    const [ana] = h.players as [Player];
+    const race = ana.race!;
+    h.until(() => h.now() > race.startAt + 3000, 10_000);
+    const wat = h.join({ name: 'Wat', conditions: { delay: 60, jitter: 10, offset: -2000 }, standIn: false });
+    h.players.push(wat);
+    h.until(() => wat.session !== null, 3000);
+    expect(race.racers).toContain(wat.slot);
+    const session = wat.session!;
+    const k = session.slots.indexOf(wat.slot);
+    expect(k).toBeGreaterThanOrEqual(0);
+    const joinedAt = h.now();
+    h.wait(4000);
+    // Watching: no kart of its own, none driven here, nothing sent.
+    expect(session.yours).toBe(-1);
+    expect(session.you()).toBeNull();
+    expect(session.driven().every((d) => !d)).toBe(true);
+    expect(h.relay.relayed.filter((r) => r.from === 'Wat')).toEqual([]);
+    expect(wat.link.received.kartBytes).toBeGreaterThan(0);
+    // The racer in its slot is drawn where the host has it, not held on this computer.
+    const drawn = session.kartsToDraw(wat.link.localNow()).find((kart) => kart.slot === wat.slot)!;
+    expect(drawn).toBeDefined();
+    const there = ana.session!.states()[ana.session!.slots.indexOf(wat.slot)]!.position;
+    expect(length({ x: drawn.position.x - there.x, y: drawn.position.y - there.y, z: drawn.position.z - there.z })).toBeLessThan(8);
+    const record = recordsOf(h.relay, wat.slot).at(-1)!;
+    expect(record.from).toBe('Ana');
+    expect(record.at).toBeGreaterThan(joinedAt + 3000);
+    h.free();
+  }, 120_000);
+});
+
 describe('review cases (M8.6a)', () => {
   it("the host's tab hidden for 3 s and back: the racers stay with the new host and the old host's computer stops driving them; its kart was held and its race time ran on", () => {
     const h = new Harness(

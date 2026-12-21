@@ -44,7 +44,7 @@ export type SessionConfig = RacingConfig & Pick<GameConfig, 'online'>;
 
 /** Who this computer is in the race, and how it starts. */
 export interface SessionStart {
-  /** Your room slot. Not one of the race's players: you watch, every kart remote. */
+  /** Your room slot. Not one of the race's players (none of its karts, or a racer's given to a late joiner): you watch, every kart remote. */
   slot: number;
   /** Whether you are the host as the race starts (the room's `host`); the session follows `host` and `room` messages after. */
   host: boolean;
@@ -129,7 +129,8 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
 
   const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
-  const yours = slots.indexOf(me.slot);
+  // Only a player of the race has a kart: a late joiner given a racer's slot (none other free) watches, the racer running on.
+  const yours = race.players.includes(me.slot) ? slots.indexOf(me.slot) : -1;
   const isRacer = slots.map((slot) => race.racers.includes(slot));
   const players = slots.flatMap((slot, k) => (race.players.includes(slot) ? [k] : []));
   const remote = slots.map((_, k) => k !== yours && (!isRacer[k] || !me.host));
@@ -147,7 +148,9 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   const ownClock = !me.clock;
   const clock = me.clock ?? createClock();
   const smoothers = new Map<number, AdaptiveSmoother>();
-  for (const slot of slots) if (slot !== me.slot) smoothers.set(slot, createSmoother(cfg.online));
+  slots.forEach((slot, k) => {
+    if (k !== yours) smoothers.set(slot, createSmoother(cfg.online));
+  });
   /** Which karts are driven here now. */
   const driven = remote.map((r) => !r);
   /** For each kart driven here, the shared race clock less its own race's clock (steps). */
@@ -215,7 +218,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     if (freed) return;
     const at = clock.now(receivedAt);
     for (const record of records) {
-      if (record.slot === me.slot || !smoothers.has(record.slot)) continue;
+      if (!smoothers.has(record.slot)) continue;
       smoothers.get(record.slot)!.add(record, at);
       remember(record);
     }
