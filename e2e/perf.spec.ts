@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { config } from '../src/config';
 import { generateWorld } from '../src/gen';
+import type { KartRecord } from '../src/net/types';
 import { createFrameMeter } from '../src/render/frameMeter';
 import { NEUTRAL_INPUT } from '../src/sim/input';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { createRacing, type RacingSetup } from '../src/sim/racers';
+import { recordRace, type RecordedKart } from '../src/testing/perfRoom';
 import { slideTo } from './drifting';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -16,7 +18,7 @@ declare const process: { env: Record<string, string | undefined> };
  *
  * Options: `$env:SEEDS = "7,8"` for other seeds; `$env:PARTS = "0"` to skip the runs with parts switched off;
  * `$env:EXTRA = "shadows=off"` to add an address option to every run. The race of 8 alone (M7.6, about 8 minutes):
- * `npm run perf -- -g "race of 8"`.
+ * `npm run perf -- -g "race of 8"`. The online race alone (M8.9, about 10 minutes): `npm run perf -- -g "online race"`.
  */
 const seeds = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [1, 7, 8, 20, 2024];
 const withParts = process.env.PARTS !== '0';
@@ -222,6 +224,62 @@ async function runOn(page: Page, seed: number, quality: string, level: string): 
   rows.push(raceRow(screen, seed, 'run-on', `${quality}, ${(steps / SPS).toFixed(1)} s of race in ${took.toFixed(1)} s`, frames));
 }
 
+/** How long the online race is timed after "go" (s), and its later spell, past the pack's start (s from go). */
+const ONLINE_TIMED = 55;
+const ONLINE_LATER = [40, 55] as const;
+/** Each seed's race the friends' karts come from (`recordRace`, the same in Node as in the page), worked out once. */
+const recorded = new Map<number, RecordedKart[]>();
+const SEND = config.online.sendEvery;
+
+/**
+ * An online race (M8.9), with no game server: the room played in the page (`fakeroom=1`, `src/testing/perfRoom.ts`),
+ * seven friends' karts arriving as kart records through the fake relay, 60 ms ± 20 ms late, from M7.6's race of 8
+ * recorded in the page; the page's own kart driven by a Hard racer (`standin=hard`) from the back of the grid, so the
+ * chase camera follows it in the pack. The page does an online race's work every frame: the session stepped on the
+ * shared clock, the friends' karts smoothed and drawn with their name tags, the places. Every frame timed from "go" for
+ * `ONLINE_TIMED` seconds: the first `RACE_TIMED` as M7.6's race, turn one (from a second before a friend's kart first
+ * slides to 4 s after, read from the recorded race), and a later spell (`ONLINE_LATER`), with how many friends' karts
+ * were within 50 m of yours in the recorded race.
+ */
+async function onlineRace(page: Page, seed: number, quality: string, level: string): Promise<void> {
+  if (!recorded.has(seed)) recorded.set(seed, recordRace(await loadRapier(), generateWorld(seed, config), config, ONLINE_TIMED));
+  const karts = recorded.get(seed)!;
+  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&dev=1&room=PERF&name=You&fakeroom=1&standin=hard&quality=${level}${extra}`);
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
+  // The race recorded in the page and the room started: "go" is about 4 s off.
+  await expect(body).toHaveAttribute('data-online-race', 'racing', { timeout: 60_000 });
+  await expect(body).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
+  card = await page.evaluate(() => window.seedCircuit.view!.graphics());
+  expect(card, 'this browser is drawing in software, not on a graphics card').not.toMatch(/swiftshader|llvmpipe|software|basic render/i);
+  const screen = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    return `${canvas.width} by ${canvas.height}`;
+  });
+  const frames = (await timeFrames(page, { step: COUNTDOWN + ONLINE_TIMED * SPS })).filter((frame) => frame.step > COUNTDOWN);
+  const race = await page.evaluate(() => window.seedCircuit.view!.online.race());
+  expect(race?.drawn.length, 'the seven friends drawn').toBe(7);
+  // The recorded race at a step: the friends' karts sliding, and within 50 m of yours (kart 0, driven in the page).
+  const at = (step: number): KartRecord[] => karts.map((kart) => kart.records[Math.max(0, Math.floor(step / SEND) - 1)]!);
+  const sliding = (step: number): number => at(step).filter((record, k) => k > 0 && record.drift.phase === 'slide').length;
+  const near = (step: number): number => {
+    const records = at(step);
+    const you = records[0]!.position;
+    return records.filter((record, k) => k > 0 && Math.hypot(record.position.x - you.x, record.position.z - you.z) < 50).length;
+  };
+  const opening = frames.filter((frame) => frame.step <= COUNTDOWN + RACE_TIMED * SPS);
+  rows.push(raceRow(screen, seed, 'online race', `${quality}, ${RACE_TIMED} s from go`, opening));
+  const first = opening.find((frame) => sliding(frame.step) > 0);
+  expect(first, `a friend's kart slides in the first ${RACE_TIMED} s`).toBeDefined();
+  const turn = frames.filter((frame) => frame.step >= first!.step - SPS && frame.step <= first!.step + 4 * SPS);
+  const most = Math.max(...turn.map((frame) => sliding(frame.step)));
+  rows.push(raceRow(screen, seed, 'online turn one', `${quality}, up to ${most} sliding, ${((first!.step - COUNTDOWN) / SPS).toFixed(1)} s from go`, turn));
+  const later = frames.filter((frame) => frame.step > COUNTDOWN + ONLINE_LATER[0] * SPS && frame.step <= COUNTDOWN + ONLINE_LATER[1] * SPS);
+  const nearby = later.map((frame) => near(frame.step));
+  const spell = `${ONLINE_LATER[0]} to ${ONLINE_LATER[1]} s from go, ${Math.min(...nearby)} to ${Math.max(...nearby)} within 50 m`;
+  rows.push(raceRow(screen, seed, 'online later', `${quality}, ${spell}`, later));
+}
+
 /** Opens a view, lets it settle, then times three spells of three seconds and keeps the middle one. */
 async function measure(page: Page, seed: number, view: string, options: string, query: string, prepare?: (page: Page) => Promise<void>): Promise<void> {
   // sync=1: the page waits for the graphics card to finish each frame, so the time between frames is what a frame costs.
@@ -292,6 +350,15 @@ test.describe('at 1080p', () => {
       test(`seed ${seed}, race of 8, run-on, ${quality}`, async ({ page }) => {
         test.setTimeout(240_000);
         await runOn(page, seed, quality, level);
+      });
+    }
+  }
+  // An online race (M8.9), at High and Low: seven friends' karts from the network, turn one, then later on.
+  for (const seed of seeds.slice(0, 3)) {
+    for (const [quality, level] of Object.entries(QUALITIES)) {
+      test(`seed ${seed}, online race, ${quality}`, async ({ page }) => {
+        test.setTimeout(240_000);
+        await onlineRace(page, seed, quality, level);
       });
     }
   }
