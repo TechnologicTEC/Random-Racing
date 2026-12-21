@@ -217,7 +217,7 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
   - [x] **M8.6b** The link to the server (2026-12-21; checked against the local server)
   - [x] **M8.7b** The view: karts from the network and name tags (2026-12-21; tags HTML over the canvas)
 - **Wave 3** (two sub-agents at once):
-  - [ ] **M8.7c** The lobby on the page
+  - [x] **M8.7c** The lobby on the page (2026-12-21; Chromium and Firefox)
   - [ ] **M8.8** Publishing: the server's workflow, `npm run preview`, README and DEVELOPING
 - **Wave 4** (the lead, and one sub-agent):
   - [ ] **M8.7d** The race on the page: the session, the karts and tags, the 60 s, the results

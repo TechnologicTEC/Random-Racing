@@ -65,7 +65,7 @@ test.describe('the settings card (M6.6b)', () => {
     test.setTimeout(120_000);
     const errors = collectErrors(page);
     await open(page, 'seed=7&still=1', 'title');
-    await expect(choices(page)).toHaveText(['Single player', 'Favourites', 'Settings', 'New island']);
+    await expect(choices(page)).toHaveText(['Single player', 'Multiplayer', 'Favourites', 'Settings', 'New island']);
     await pick(page, 'Settings');
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
     await expect(page.getByTestId('menu-heading')).toHaveText('Settings');
