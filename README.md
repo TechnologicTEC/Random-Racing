@@ -1,6 +1,6 @@
 # Random Racing
 
-A kart racer for desktop browsers where every race is on a new island. One number, the seed, builds the whole world: the coast, the hills, the forests, the weather and the track, with its bridges, tunnels and crossings. The same seed always builds the same island, so you can share one with a friend and race the same track. Race up to seven computer racers on it, or race your own ghost.
+A kart racer for desktop browsers where every race is on a new island. One number, the seed, builds the whole world: the coast, the hills, the forests, the weather and the track, with its bridges, tunnels and crossings. The same seed always builds the same island, so you can share one with a friend and race the same track. Race up to seven friends online, up to seven computer racers, or your own ghost.
 
 **Play it:** https://technologictec.github.io/Random-Racing/
 
@@ -14,6 +14,7 @@ The game opens on the title card, over an island. Up and down choose, Enter pick
   - **Race:** you against the computer racers, three laps. On the Race card, left and right choose how many racers (1 to 7) and their skill (Easy, Normal or Hard), then Start.
   - **Time trial:** three laps against your ghost.
   - **Free drive:** drive the island with no clock.
+- **Multiplayer:** race friends, each at their own computer (below).
 - **Favourites:** the islands you have saved, with your best times. Enter starts a time trial on one; X (or Delete, or its ✕) removes it.
 - **Settings:** quality (Low for slower computers), the music and effects volumes, sound on or off, the time of day, the camera's distance, the racers and their skill, and the controls.
 - **New island:** a new random seed.
@@ -30,6 +31,22 @@ Every race starts with a 3-second countdown. Pass through every lap gate; your l
 
 **Favourites:** star an island from the pause card or the results card (☆ Favourite), or add the island shown from the Favourites card.
 
+## Multiplayer
+
+Race up to seven friends, each at their own computer, on one island. Computer racers fill the empty places, so there are up to 8 karts in a race.
+
+- **Your name:** type it the first time you choose Multiplayer (up to 12 characters: letters, digits, spaces, `-`, `_` and `'`). It is kept in this browser; without one, the room calls you "Player 3" or the like.
+- **Host a room:** the game makes a room with a 4-letter code, such as KWPT, and copies its link (`...?room=KWPT`); C copies it again. Send your friends the link or the code. Rooms are invite-only: there is no public list.
+- **Join a room:** open the link a friend sent, or choose Join a room and type the code (in any case).
+- **The lobby:** everyone in the room is listed in their kart's colour, ready or still loading. The host chooses the island (keep it, a new one, a seed or share code, or a favourite), how many racers and their skill, and presses Start race whenever they like; everyone else sees "Waiting for" the host. Someone still loading the island holds the start back for up to 15 seconds, then the race goes without them and they watch it.
+- **The race:** the same countdown, places and results as a race against the racers. Your friends' karts are drawn a moment behind where they really are, with their names over them in their kart's colour (the racers have none). Their karts are solid, but each computer moves only its own kart: a bump turns yours, never theirs. Esc does not pause an online race: it opens Resume, Settings and Leave room while your kart coasts with nothing pressed.
+- **The finish:** when the first player finishes, a 60-second clock shows on everyone's race card. The race ends when it runs out, or sooner once every player is in. Anyone still racing then is placed by how far they got, with no time. Everyone sees the same results, then the room goes back to its lobby for the next race.
+- **Joining late:** someone who joins during a race watches it live, the camera on the leading player (left and right switch karts), and races in the next one.
+- **Leaving:** choose Leave room in the lobby, on the Esc card or on the results. A room lasts for an evening of races and closes 10 minutes after the last person leaves.
+- **If someone drops out:** their kart carries on smoothly for a moment, then fades out after 5 seconds. If they are back within 30 seconds (even after reloading the page), their kart reappears where they had driven to and they race on; otherwise they are listed as left. If the host drops out for 2 seconds, or hides the game's tab, the next player becomes the host and takes over the racers.
+
+An online race sets no best time and saves no ghost. The game server is on Cloudflare's free plan: on a very busy day it may not open new rooms until its daily limit restarts (1 pm in New Zealand summer), and the game says so.
+
 ## Controls
 
 | | Keyboard | Controller |
@@ -40,7 +57,9 @@ Every race starts with a 3-second countdown. Pass through every lap gate; your l
 | Drift | Space or Shift (hold) | Right bumper (hold) |
 | Back to the last checkpoint | R | Back / View |
 | Change camera (free drive) | C | Y |
-| Pause | Esc | Start / Menu |
+| Pause (online: Resume, Settings, Leave room) | Esc | Start / Menu |
+| Copy the room's link (lobby) | C | |
+| Switch karts (watching a race) | Left and Right | D-pad or stick |
 | Show or hide the ghost (time trial) | G | X |
 | Menus | Up, Down, Enter, Esc | D-pad or stick, A, B |
 | Mute | M | |
@@ -51,7 +70,7 @@ A controller works once a button on it is pressed. The controls are also on the 
 
 ## What is kept
 
-Your settings, favourites, best times and ghosts are kept in this browser on this computer. Clearing the site's data in the browser removes them. Nothing is sent anywhere.
+Your settings, favourites, best times and ghosts are kept in this browser on this computer. Clearing the site's data in the browser removes them. Multiplayer sends your name and your kart's position, through Random Racing's game server on Cloudflare, to the others in your room while you are in it. The game keeps no record of it after the room closes, and there are no accounts. Everything else stays in this browser.
 
 ## Credits
 

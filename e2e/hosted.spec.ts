@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PROTOCOL, encodeMessage } from '../src/net/protocol';
 import { startTimeTrial } from './menus';
 
 /**
@@ -9,6 +10,8 @@ import { startTimeTrial } from './menus';
  */
 const BASE = '/Random-Racing/';
 const SERVER = 'http://127.0.0.1:4174';
+/** The game server the hosted game is built to use (M8.8; `playwright.hosted.config.ts` starts it). */
+const ROOM_SERVER = 'http://127.0.0.1:8790';
 
 interface Served {
   bytes: number;
@@ -79,4 +82,37 @@ test('a typed seed and a new island keep the address under /Random-Racing/', asy
   await page.reload();
   await expect(body(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 60_000 });
   await expect(body(page)).toHaveAttribute('data-world-seed', seed!);
+});
+
+test('the hosted game makes a room on its game server and is let in (M8.8)', async ({ page }) => {
+  await openTitle(page, 'seed=7');
+  // From the hosted page, as the lobby does: a room made with POST /rooms, then joined by its WebSocket with `hello`.
+  // The server lets the page in by its address (its Origin), so this fails for a site it does not know.
+  const joined = await page.evaluate(
+    async ({ server, hello, leave }) => {
+      const made = await fetch(`${server}/rooms`, { method: 'POST' });
+      const { code } = (await made.json()) as { code: string };
+      const first = await new Promise<string>((resolve, reject) => {
+        const socket = new WebSocket(`${server.replace(/^http/, 'ws')}/rooms/${code}`);
+        socket.onopen = () => socket.send(hello);
+        socket.onmessage = (event) => {
+          socket.send(leave);
+          socket.close();
+          resolve(String(event.data));
+        };
+        socket.onerror = () => reject(new Error('the socket failed'));
+        setTimeout(() => reject(new Error('no answer in 10 s')), 10_000);
+      });
+      return { status: made.status, code, first: JSON.parse(first) as { type: string; slot?: number } };
+    },
+    {
+      server: ROOM_SERVER,
+      hello: encodeMessage({ type: 'hello', protocol: PROTOCOL, name: 'Hosted' }),
+      leave: encodeMessage({ type: 'leave' }),
+    },
+  );
+  expect(joined.status).toBe(201);
+  expect(joined.code).toMatch(/^[A-Z]{4}$/);
+  expect(joined.first.type).toBe('welcome');
+  expect(joined.first.slot).toBe(1);
 });

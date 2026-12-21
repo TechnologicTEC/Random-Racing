@@ -19,15 +19,25 @@
     "ROOM_TEST": "off"
   },
   "env": {
-    // The preview (M8.8): the branch's game and its own server on Tane's workers.dev, with its own rooms.
+    // The preview (M8.8): the branch's game and its own server in one Worker on Tane's workers.dev, with its own rooms
+    // (its own Durable Object). Published by `npm run preview` (`tools/preview.mjs`), which builds the game into `dist/`
+    // for the site's root first; checked on the laptop with `npm run preview -- --local` (http://127.0.0.1:8789).
     "preview": {
       "name": "random-racing-preview",
+      // The game's files (Workers static assets): a file asked for is sent as it is, without the Worker. The rooms
+      // always go to the Worker, `POST /rooms` and the `/rooms/CODE` sockets.
+      "assets": {
+        "directory": "../dist",
+        "run_worker_first": ["/rooms", "/rooms/*"]
+      },
       "durable_objects": {
         "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }]
       },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
       "vars": {
-        // M8.8 adds the preview's own address.
-        "ALLOWED_ORIGINS": "https://technologictec.github.io,http://127.0.0.1:5173,http://127.0.0.1:4173,http://127.0.0.1:4174",
+        // Its own game's address is added by `npm run preview` (`--var`), since it depends on the workers.dev
+        // subdomain. Without it, only the laptop's: the local preview, and the development server.
+        "ALLOWED_ORIGINS": "http://127.0.0.1:8789,http://127.0.0.1:5173",
         "ROOM_TEST": "off"
       }
     }
