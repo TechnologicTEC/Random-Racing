@@ -740,6 +740,160 @@ body,
   border-color: #1a7d77;
 }
 
+/* A row with a box to type in (M8.7c): your name, a room's code. Outlined like a choice, the box pale inside it; filled
+   teal when chosen, as a choice is, the box staying pale so what is typed reads. */
+.world-typed-row {
+  display: flex;
+  gap: 6px;
+  margin: 0 calc(2.4rem + 6px);
+}
+
+.world-typed {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 5px 4px 14px;
+  font-weight: 600;
+  color: #1a7d77;
+  border: 1.5px solid #1a7d77;
+  border-radius: 10px;
+  cursor: text;
+}
+
+.world-typed.chosen {
+  background: #1a7d77;
+  color: #ffffff;
+}
+
+.world-typed input {
+  width: 9rem;
+  min-width: 0;
+  font: inherit;
+  font-weight: 600;
+  color: #15302b;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(22, 52, 47, 0.2);
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+
+.world-typed input::placeholder {
+  color: #4c665f;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.world-typed input:focus-visible {
+  outline: 2px solid #15302b;
+  outline-offset: 1px;
+}
+
+/* A room's code reads as the server reads it: capitals, a little apart. */
+.world-typed input.world-typed-code {
+  width: 6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.world-menu-choices button.world-typed-go {
+  flex: none;
+  padding: 0 12px;
+}
+
+/* The lobby (M8.7c): the room's link, the players with their slot's colour, and to all but the host the room's settings. */
+.world-menu-body p.world-lobby-link {
+  width: 0;
+  min-width: 100%;
+  margin-top: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.world-menu-body p.world-lobby-copy {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.world-lobby {
+  margin: 12px auto 0;
+  max-width: 19rem;
+  text-align: left;
+}
+
+.world-menu-body p.world-lobby-count {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #4c665f;
+}
+
+.world-menu-body p.world-lobby-player {
+  display: grid;
+  grid-template-columns: 0.75rem 1fr 2.6rem 4.6rem;
+  gap: 8px;
+  align-items: center;
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* The kart's colour; a thin dark ring keeps the pale ones (slot 8) on the pale card. */
+.world-lobby-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(21, 48, 43, 0.45);
+}
+
+.world-lobby-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-lobby-role,
+.world-lobby-status {
+  color: #4c665f;
+  font-weight: 500;
+}
+
+.world-lobby-status {
+  text-align: right;
+}
+
+.world-lobby-settings {
+  margin: 10px auto 0;
+  max-width: 19rem;
+  padding-top: 8px;
+  border-top: 1px solid rgba(22, 52, 47, 0.12);
+}
+
+.world-menu-body p.world-lobby-setting {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.world-lobby-setting span:first-child {
+  color: #4c665f;
+  font-weight: 500;
+}
+
+.world-menu-body p.world-lobby-waiting {
+  margin-top: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1a7d77;
+}
+
 /* The card's keys, wrapped to its width rather than widening it. */
 .world-settings-kept,
 .world-settings-keys {

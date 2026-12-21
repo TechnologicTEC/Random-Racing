@@ -48,17 +48,32 @@ import {
   backMove,
   cameraFree,
   cardRows,
+  changeRoomSetting,
   choiceAfter,
+  codeProblem,
   firstChoice,
+  inRoom,
+  linkScreen,
+  lobbyPlayers,
   menuFor,
   move,
+  playersLine,
+  roomSettingLines,
   setupAfter,
   steps,
+  waitingFor,
+  type LobbyRoom,
   type Move,
   type RaceSetup,
+  type RoomRow,
   type Screen,
   type SingleRow,
 } from './screens';
+import { createRoom, createServerLink } from './online';
+import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
+import { createClock } from '../net/clock';
+import { normaliseCode } from '../net/protocol';
+import type { Clock, Link, LinkStatus, RoomSettings, RoomView } from '../net/types';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -70,6 +85,7 @@ import {
   nextPeriod,
   periodHour,
   readSettings,
+  setName,
   settingRows,
   soundLevels,
   timeFor,
@@ -78,7 +94,7 @@ import {
   type SettingRow,
   type Settings,
 } from './settings';
-import { devMode, gridSlot, nextCamera, openingCamera, openingScreen, racingAddress, switchAddress, type CameraMode } from './route';
+import { devMode, gridSlot, nextCamera, onlineAddress, openingCamera, openingScreen, racingAddress, roomLink, switchAddress, type CameraMode } from './route';
 
 export type { CameraMode };
 
@@ -164,6 +180,32 @@ export interface ViewHandle {
   sound: SoundHandle;
   /** The player's settings (M6.6b). */
   settings: { now(): Settings };
+  /** The room the page is in (M8.7c). */
+  online: OnlineHandle;
+}
+
+/** The room the page is in (M8.7c), for browser tests and the console. */
+export interface OnlineHandle {
+  /**
+   * The game server's address (null: no Multiplayer); the room's code and link; your slot and whether you host it; the
+   * link's state; the room as last heard; and the line the Multiplayer card shows, if any.
+   */
+  state(): {
+    server: string | null;
+    code: string | null;
+    link: string | null;
+    slot: number | null;
+    host: boolean;
+    status: LinkStatus['state'] | null;
+    room: RoomView | null;
+    problem: string;
+    /** Whether the shared clock (kept for the race, M8.7d) has settled. */
+    clockSettled: boolean;
+  };
+  /** Every island a room asked this page to build, by seed, in order. */
+  islandsAsked(): number[];
+  /** Every `loaded` the page sent its room, as `seed:version`, in order. */
+  loadedSent(): string[];
 }
 
 /** What the car's sound is set to (M6.4b), for browser tests and the console. */
@@ -229,6 +271,7 @@ const TEMPLATE = `
         <button type="submit" data-testid="seed-go">Go</button>
       </form>
       <p class="world-menu-problem" data-ref="seedProblem" data-testid="seed-problem" role="alert" hidden></p>
+      <p class="world-menu-problem" data-ref="onlineProblem" data-testid="online-problem" role="alert" hidden></p>
     </div>
     <div class="world-loading" data-ref="loading" role="status">
       <div class="world-card" data-ref="loadingText">Raising a new island…</div>
@@ -248,6 +291,14 @@ const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, E
 const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
 /** On the Race card (M7.7a). */
 const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+/** On the Multiplayer card (M8.7c). */
+const MULTIPLAYER_KEYS = 'Up and down choose, Enter picks, Esc goes back. Type your name and a room’s code in their boxes.';
+/** On the name card a room's link opens with no name kept (M8.7c). */
+const NAME_KEYS = 'Type your name, then Enter joins. Esc goes back.';
+/** On the host's lobby (M8.7c). */
+const HOST_KEYS = 'Up and down choose, left and right change: on Island they pick a favourite, and Enter makes a new island. C copies the link; Esc to leave.';
+/** On everyone else's lobby (M8.7c). */
+const GUEST_KEYS = 'C copies the link; Esc to leave.';
 /** On the Favourites card (M5.5b). */
 const FAVOURITES_HINT = 'Up and down choose, Enter races, X or Delete removes, Esc goes back; on a controller the D-pad or stick, A, X and B.';
 /** How many favourites the card shows at once; the rest come into view with the choice. */
@@ -330,6 +381,48 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
   })();
   let settings: Settings = readSettings(storage);
+  /**
+   * Online (M8.7c): the game server (the address's `server=` in developer mode, the build's `VITE_ROOM_SERVER`, or the
+   * laptop's in development; none, and no Multiplayer, in a build given none), and a room's link (`room=`), which opens
+   * on the name card first when no name is kept, otherwise straight into the room.
+   */
+  const onlineAsked = onlineAddress(params);
+  const server = roomServer(onlineAsked.server, import.meta.env.VITE_ROOM_SERVER, import.meta.env.DEV);
+  const menuOptions = { online: server !== null };
+  /** The name for this visit (`name=`, developer mode only) until one is typed; otherwise the one kept. */
+  let visitName = onlineAsked.name;
+  const playerName = (): string => visitName ?? settings.name;
+  /** The line the Multiplayer card shows: why a room could not be made, joined or kept. */
+  let onlineProblemText = '';
+  if (server && opening === 'title') {
+    if (onlineAsked.room) screen = linkScreen(onlineAsked.room, playerName());
+    else if (onlineAsked.roomProblem) {
+      screen = { name: 'multiplayer' };
+      onlineProblemText = 'That link’s room code can’t be right: a room’s code is 4 letters, like KWPT.';
+    }
+    document.body.dataset.screen = screen.name;
+  }
+  /** The room the page is in: its link, the room as followed over it, its code, and the shared clock (kept for the race, M8.7d). */
+  let roomWire: Link | null = null;
+  let room: RoomFollow | null = null;
+  let roomCode: string | null = null;
+  let roomClock: Clock | null = null;
+  /** This page made the room: it sends its settings once welcomed. */
+  let hosting = false;
+  /** Counts each room asked for and left, so an answer for one given up is dropped. */
+  let roomAttempt = 0;
+  /** Whether the room's link was copied. */
+  let copied: 'copied' | 'failed' | null = null;
+  /** The last `loaded` sent since the link was last welcomed (`loadedToSend`). */
+  let loadedKey: string | null = null;
+  /** What a typed room code holds, kept while the Multiplayer card is written again. */
+  let codeDraft = '';
+  /** The room was made by this page (Host a room), not joined. */
+  let madeHere = false;
+  /** A room joined was lost: the Multiplayer card opens on its code, to try again. */
+  let joinAgain = false;
+  const islandsAsked: number[] = [];
+  const loadedSent: string[] = [];
   // The quality level: the address's for this visit, or the one set.
   let quality: QualityLevel = params.has('quality') ? parseQuality(params.get('quality')) : settings.quality;
   const shownParts = {
@@ -960,7 +1053,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const count = choiceCount();
     if (count > 0 && (pressed.up || pressed.down)) moveChoice(pressed.up ? -1 : 1);
     if (count > 0 && pressed.confirm) pickChoice();
-    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
+    if ((screen.name === 'settings' || screen.name === 'raceSetup' || screen.name === 'lobby') && (pressed.left || pressed.right)) stepSetting(pressed.left ? -1 : 1);
     if (pressed.back) {
       const back = backMove(screen);
       if (back) act(back);
@@ -1255,7 +1348,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let wantedSeed = -1;
   /** How many islands have been asked of the worker: a restart builds none (M4.5). */
   let worldBuilds = 0;
-  const show = async (seed: number, opening: boolean): Promise<void> => {
+  /**
+   * Builds and shows an island. `background` (M8.7c): built behind a card that stays up (the Multiplayer card, a room's
+   * lobby), with no "Raising a new island…" over it; once in, the camera circles close round its track as on the title.
+   */
+  const show = async (seed: number, opening: boolean, background = false): Promise<void> => {
     wantedSeed = seed;
     building = true;
     worldBuilds++;
@@ -1270,7 +1367,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     botPending = false;
     botAskedFor = null;
     if (botWanted) document.body.dataset.botGhost = 'idle';
-    loading.hidden = false;
+    loading.hidden = background;
     ref('loadingText').textContent = 'Raising a new island…';
     document.body.dataset.worldReady = 'false';
     const url = new URL(window.location.href);
@@ -1343,10 +1440,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       document.body.dataset.worldVersion = String(result.generatorVersion);
       document.body.dataset.worldMs = ms.toFixed(0);
       loading.hidden = true;
-      // A new island comes in on the title card (M4.4).
+      // A new island comes in on the title card (M4.4); behind a card that stayed up, the camera circles close round its track.
       if (screen.name === 'loading') act('loaded');
+      else if (background) frameTrack(result);
       document.body.dataset.worldReady = 'true';
       await buildSim(result);
+      // In a room (M8.7c): the room is told once its island is built, and the lobby names it.
+      if (shown === result && wantedSeed === seed) islandIn();
     } catch (error) {
       if (wantedSeed === seed) building = false;
       if (wantedSeed === seed) ref('loadingText').textContent = error instanceof Error ? error.message : String(error);
@@ -1392,7 +1492,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     if (problem !== null || !parsed) return;
     seedInput.value = '';
     seedInput.blur();
-    act('enterSeed', parsed.seed);
+    // In the host's lobby (M8.7c) the seed typed is the room's island.
+    if (screen.name === 'lobby') {
+      setRoomIsland(parsed.seed);
+      setChoice(choice);
+    } else act('enterSeed', parsed.seed);
   });
   // Esc in the box goes back to the choices, as the other keys there are the box's own.
   seedInput.addEventListener('keydown', (event) => {
@@ -1413,6 +1517,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // The time slider takes its own arrow keys.
     if (event.target instanceof HTMLInputElement) return;
     const key = event.key.toLowerCase();
+    // A key held in the lobby (M8.7c) steps once: each step is a message to the room, which cuts off a game sending
+    // over 40 a second.
+    if (event.repeat && screen.name === 'lobby' && (key === 'enter' || key === 'arrowleft' || key === 'arrowright' || key === 'c')) {
+      event.preventDefault();
+      return;
+    }
     // The menu cards and the pause (M4.4): Esc goes back, up and down choose, Enter picks; on the Favourites card X or
     // Delete removes the favourite chosen (M5.5b).
     const count = choiceCount();
@@ -1427,8 +1537,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       event.preventDefault();
       return;
     }
-    if ((screen.name === 'settings' || screen.name === 'raceSetup') && (key === 'arrowleft' || key === 'arrowright')) {
+    if ((screen.name === 'settings' || screen.name === 'raceSetup' || screen.name === 'lobby') && (key === 'arrowleft' || key === 'arrowright')) {
       stepSetting(key === 'arrowleft' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
+    // C copies the room's link in its lobby (M8.7c).
+    if (key === 'c' && screen.name === 'lobby') {
+      copyLink();
       event.preventDefault();
       return;
     }
@@ -1471,16 +1587,27 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * counts every favourite, then Back, though only 8 rows are drawn at once.
    */
   let choice = 0;
-  /** The choices' buttons on the card in the middle, in order: a favourite's ✕ is clicked, never chosen. */
-  const choiceButtons = (): HTMLButtonElement[] => [...ref('menuChoices').querySelectorAll<HTMLButtonElement>('button:not(.world-favourite-remove):not(.world-setting-step)')];
+  /**
+   * The choices on the card in the middle, in order: its buttons, and the boxes typed in (M8.7c: your name, a room's
+   * code). A favourite's ✕, a setting's ◀ ▶ and a box's own button are clicked, never chosen.
+   */
+  const choiceButtons = (): HTMLElement[] => [
+    ...ref('menuChoices').querySelectorAll<HTMLElement>('button:not(.world-favourite-remove):not(.world-setting-step):not(.world-typed-go), input[data-choice]'),
+  ];
+  /** The room as the lobby shows it (M8.7c): the room as last heard and your slot, once welcomed. */
+  const lobbyRoom = (): LobbyRoom | null => {
+    const view = room?.view() ?? null;
+    const slot = room?.slot() ?? null;
+    return view && slot !== null ? { view, slot } : null;
+  };
   /** How many choices the card in the middle has: none while it is hidden. */
   const choiceCount = (): number => {
     if (screen.name === 'favourites') return favouriteChoices().length;
     if (screen.name === 'settings') return settingRows(settings).length;
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) return rows.length;
     if (screen.name === 'controls') return 1;
-    return menuFor(screen, starredNow()).length;
+    return menuFor(screen, starredNow(), menuOptions).length;
   };
   /** Picks the choice shown as chosen. */
   /** The choice on a card moved up (-1) or down (1). */
@@ -1497,19 +1624,39 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       act('back');
       return;
     }
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) {
       const row = rows[choice];
-      if (row?.setting) changeSettings(changeSetting(settings, row.setting, 1));
-      else if (row?.move) act(row.move);
+      if (row) pickRow(row, choice);
       return;
     }
     if (screen.name !== 'favourites') {
-      const picked = menuFor(screen, starredNow())[choice];
+      const picked = menuFor(screen, starredNow(), menuOptions)[choice];
       if (picked) act(picked.move);
       return;
     }
     pickFavouriteChoice(favouriteChoices()[choice]);
+  };
+  /**
+   * A row of a card that lists its own picked: a setting stepped on, a move made; online (M8.7c) a box typed in taken
+   * up (a code already typed joins its room), the host's Island row a new island and the Racers and Skill rows a step on,
+   * Host a room, Join, Start race.
+   */
+  const pickRow = (row: SingleRow, index: number): void => {
+    if (row.typed === 'code' && codeDraft.trim() !== '') joinByCode(codeDraft);
+    else if (row.typed) typedBox(index)?.focus();
+    else if (row.room === 'island') setRoomIsland(randomSeed());
+    else if (row.room) stepRoomSetting(row.room, 1);
+    else if (row.setting) changeSettings(changeSetting(settings, row.setting, 1));
+    else if (row.move === 'host') hostRoom();
+    else if (row.move === 'join' && screen.name === 'yourName') joinRoom(screen.code);
+    else if (row.move === 'startOnline') startOnlineRace();
+    else if (row.move) act(row.move);
+  };
+  /** The box typed in on the row at `index` of the card shown, if it has one. */
+  const typedBox = (index: number): HTMLInputElement | null => {
+    const chosen = choiceButtons()[index];
+    return chosen instanceof HTMLInputElement ? chosen : null;
   };
   /** A choice of the Favourites card picked: the island shown added, a favourite raced, or back to the title. */
   const pickFavouriteChoice = (picked: CardChoice | undefined): void => {
@@ -1517,15 +1664,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (picked?.kind === 'row') raceFavourite(picked.favourite);
     else if (picked?.kind === 'back') act('quit');
   };
-  const setChoice = (index: number): void => {
+  /** The choice at `index` shown as chosen, and given the focus unless `focus` is false (M8.7c: a box typed in keeps it). */
+  const setChoice = (index: number, focus = true): void => {
     choice = index;
     if (screen.name === 'favourites') {
       renderFavouriteChoices();
       return;
     }
     const buttons = choiceButtons();
-    buttons.forEach((button, k) => button.classList.toggle('chosen', k === index));
-    buttons[index]?.focus();
+    markChosen(buttons, buttons[index]);
+    if (focus) buttons[index]?.focus();
+  };
+  /** One choice shown as chosen; a box typed in shows it on its whole row (M8.7c). */
+  const markChosen = (choices: readonly HTMLElement[], chosen: HTMLElement | undefined): void => {
+    for (const element of choices) {
+      element.classList.toggle('chosen', element === chosen);
+      element.closest('.world-typed')?.classList.toggle('chosen', element === chosen);
+    }
   };
   /** A line of text on the menu card. */
   const line = (text: string, className = '', testId = ''): HTMLElement => {
@@ -1543,7 +1698,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     button.addEventListener('click', pick);
     button.addEventListener('focus', () => {
       choice = index;
-      choiceButtons().forEach((other) => other.classList.toggle('chosen', other === button));
+      markChosen(choiceButtons(), button);
     });
     return button;
   };
@@ -1638,10 +1793,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   }
   /** Left (-1) or right (1) on the settings card: the setting chosen changed. */
   const stepSetting = (step: 1 | -1): void => {
-    const rows = cardRows(screen, settings);
+    const rows = cardRows(screen, settings, lobbyRoom());
     if (rows) {
       const row = rows[choice];
       if (row?.setting) changeSettings(changeSetting(settings, row.setting, step));
+      // The host's lobby (M8.7c): the room's island, racers or skill.
+      else if (row?.room) stepRoomSetting(row.room, step);
       return;
     }
     const row = settingRows(settings)[choice];
@@ -1653,8 +1810,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     else if (row === 'back') act('back');
     else changeSettings(changeSetting(settings, row, 1));
   };
-  /** ◀ or ▶ beside a setting's row, to click: a step of the setting, with the choice moved onto its row. */
-  const settingStep = (index: number, row: SettingRow, label: string, by: 1 | -1): HTMLButtonElement => {
+  /** ◀ or ▶ beside a setting's row, to click: a step of the setting (`change`), with the choice moved onto its row. */
+  const settingStep = (index: number, label: string, by: 1 | -1, change: (by: 1 | -1) => void): HTMLButtonElement => {
     const arrow = document.createElement('button');
     arrow.type = 'button';
     arrow.className = 'world-setting-step';
@@ -1665,49 +1822,140 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     arrow.setAttribute('aria-label', `${by < 0 ? 'Less' : 'More'} ${label}`);
     arrow.addEventListener('click', () => {
       choice = index;
-      changeSettings(changeSetting(settings, row, by));
+      change(by);
     });
     return arrow;
   };
+  /** ◀ or ▶ beside a row of the player's own settings. */
+  const ownStep = (index: number, row: SettingRow, label: string, by: 1 | -1): HTMLButtonElement =>
+    settingStep(index, label, by, (step) => changeSettings(changeSetting(settings, row, step)));
   /**
    * The rows of the Single player card (M7.5a; since M7.7a its three modes, each larger with what it is under it, and
    * Back) or the Race card (M7.7a: the Racers and Skill settings with their values and ◀ ▶ to click, Start, Back); then
-   * the card's keys.
+   * the card's keys. Online (M8.7c) the same for the Multiplayer card, the name card and the lobby: a box to type in on
+   * its row (your name, a room's code), and the host's Island, Racers and Skill rows as settings with ◀ ▶.
    */
   const renderCardRows = (rows: readonly SingleRow[], keys: string): HTMLElement[] => {
     const list = document.createElement('div');
     list.className = 'world-settings world-single';
     rows.forEach((row, index) => {
+      if (row.typed) {
+        list.append(typedRow(row, index));
+        return;
+      }
+      const setting = row.setting !== null || row.room !== undefined;
       const button = choiceButton(
         index,
         () => {
           choice = index;
           pickChoice();
         },
-        row.setting ? 'single-setting' : 'menu-choice',
+        row.room ? 'room-row' : row.setting ? 'single-setting' : 'menu-choice',
       );
-      button.className = row.setting ? 'world-setting' : row.mode ? 'world-single-choice world-single-mode' : 'world-single-choice';
+      button.className = setting ? 'world-setting' : row.mode ? 'world-single-choice world-single-mode' : 'world-single-choice';
       const label = document.createElement('span');
       label.className = 'world-setting-label';
       label.textContent = row.label;
       button.append(label);
       if (row.note) {
         const note = document.createElement('span');
-        note.className = row.setting ? 'world-setting-value' : 'world-single-note';
-        if (row.setting) note.dataset.testid = 'setting-value';
+        note.className = setting ? 'world-setting-value' : 'world-single-note';
+        if (setting) note.dataset.testid = row.room ? 'room-row-value' : 'setting-value';
         note.textContent = row.note;
         button.append(note);
       }
-      if (!row.setting) {
+      if (!setting) {
         list.append(button);
         return;
       }
       const holder = document.createElement('div');
       holder.className = 'world-setting-row';
-      holder.append(settingStep(index, row.setting, row.label, -1), button, settingStep(index, row.setting, row.label, 1));
+      const step = (by: 1 | -1): HTMLButtonElement =>
+        row.room ? settingStep(index, row.label, by, (s) => stepRoomSetting(row.room!, s)) : ownStep(index, row.setting!, row.label, by);
+      holder.append(step(-1), button, step(1));
       list.append(holder);
     });
     return [list, line(keys, 'world-menu-quiet world-settings-keys', 'single-keys')];
+  };
+  /**
+   * A row with a box to type in (M8.7c): your name, kept as it is typed (Enter, or leaving the box), or a room's code
+   * with a Join button to click; Enter in it joins the room. Up and down leave the box for the row above or below; Esc
+   * only cancels the typing (the box as it was), and a second Esc goes back as on any card.
+   */
+  const typedRow = (row: SingleRow, index: number): HTMLElement => {
+    const holder = document.createElement('div');
+    holder.className = 'world-typed-row';
+    const box = document.createElement('label');
+    box.className = 'world-typed';
+    box.dataset.testid = `${row.typed}-row`;
+    const label = document.createElement('span');
+    label.className = 'world-setting-label';
+    label.textContent = row.label;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.choice = '';
+    input.dataset.testid = `${row.typed}-input`;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const name = row.typed === 'name';
+    input.value = name ? playerName() : codeDraft;
+    input.maxLength = name ? config.online.nameMax : 12;
+    input.placeholder = name ? 'Type it' : 'Code';
+    input.setAttribute('aria-label', name ? 'Your name' : 'The room’s code');
+    if (!name) input.classList.add('world-typed-code');
+    /** The box as it was when it was last taken up: Esc puts it back. */
+    let before = input.value;
+    input.addEventListener('focus', () => {
+      before = input.value;
+      choice = index;
+      markChosen(choiceButtons(), input);
+    });
+    if (name) input.addEventListener('change', () => keepName(input));
+    else input.addEventListener('input', () => (codeDraft = input.value));
+    input.addEventListener('keydown', (event) => {
+      const key = event.key;
+      if (key === 'Escape') {
+        event.preventDefault();
+        input.value = before;
+        if (!name) codeDraft = before;
+        input.blur();
+        markChosen(choiceButtons(), input);
+      } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+        event.preventDefault();
+        if (name) keepName(input);
+        moveChoice(key === 'ArrowUp' ? -1 : 1);
+      } else if (key === 'Enter') {
+        event.preventDefault();
+        if (!name) joinByCode(input.value);
+        else {
+          keepName(input);
+          // On the card a room's link opened, the name is all it waits for.
+          if (screen.name === 'yourName') joinRoom(screen.code);
+          else setChoice(choiceAfter(index, choiceCount(), 1));
+        }
+      }
+    });
+    box.append(label, input);
+    holder.append(box);
+    if (!name) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'world-typed-go';
+      go.dataset.testid = 'code-go';
+      go.textContent = 'Join';
+      // Clicked, never chosen with the keys (Enter in the box joins): out of the Tab order.
+      go.tabIndex = -1;
+      go.addEventListener('click', () => joinByCode(input.value));
+      holder.append(go);
+    }
+    return holder;
+  };
+  /** Your name as typed, kept (cleaned as the server would) for every visit after; this visit's `name=` no longer counts. */
+  const keepName = (input: HTMLInputElement): void => {
+    visitName = null;
+    const next = setName(settings, input.value);
+    if (next.name !== settings.name) changeSettings(next);
+    input.value = next.name;
   };
   /** The settings card's rows (M6.6b): each setting with its value and ◀ ▶ to click, then Controls and Back, then its keys. */
   const renderSettingRows = (): HTMLElement[] => {
@@ -1739,7 +1987,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       button.append(value);
       const holder = document.createElement('div');
       holder.className = 'world-setting-row';
-      holder.append(settingStep(index, row.row, row.label, -1), button, settingStep(index, row.row, row.label, 1));
+      holder.append(ownStep(index, row.row, row.label, -1), button, ownStep(index, row.row, row.label, 1));
       list.append(holder);
     });
     parts.push(list);
@@ -1781,17 +2029,29 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const renderScreen = (keepChoice = false): void => {
     document.body.dataset.screen = screen.name;
-    const menu = menuFor(screen, starredNow());
+    const menu = menuFor(screen, starredNow(), menuOptions);
     const favourites = screen.name === 'favourites';
-    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single' || screen.name === 'raceSetup';
+    const online = onlineCard(screen);
+    const ownCard = screen.name === 'settings' || screen.name === 'controls' || screen.name === 'single' || screen.name === 'raceSetup' || online;
     ref('menu').hidden = menu.length === 0 && !favourites && !ownCard;
     ref('menu').classList.toggle('world-menu-wide', favourites || screen.name === 'controls');
     // On the title, the Favourites card and the settings the card in the middle says it all, so the corner card stands aside.
     ref('titleCard').hidden = screen.name === 'title' || favourites || ownCard;
-    // A seed or share code is typed on the title only; what was wrong with the last one goes with it.
-    ref('seedForm').hidden = screen.name !== 'title';
+    // A seed or share code is typed on the title, and in the host's lobby for the room's island (M8.7c); what was wrong
+    // with the last one goes with it. A box being typed in is left as it is while the lobby is written again.
+    const seedBox = screen.name === 'title' || (screen.name === 'lobby' && room?.host() === true);
+    const typing = document.activeElement === seedInput;
+    ref('seedForm').hidden = !seedBox;
+    if (!typing) seedProblem.hidden = true;
+    // Why a room could not be made, joined or kept, on the Multiplayer card (M8.7c).
+    const problemShown = onlineProblemText !== '' && (screen.name === 'multiplayer' || screen.name === 'yourName');
+    ref('onlineProblem').hidden = !problemShown;
+    ref('onlineProblem').textContent = problemShown ? onlineProblemText : '';
     renderGhostNote();
-    seedProblem.hidden = true;
+    if (online) {
+      renderOnlineCard(keepChoice, typing);
+      return;
+    }
     if (favourites) {
       ref('menuHeading').textContent = 'Favourites';
       ref('menuBody').replaceChildren(
@@ -1841,6 +2101,19 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else if (screen.name === 'paused') {
       ref('menuHeading').textContent = 'Paused';
       body.push(line(name, 'world-menu-quiet'));
+    } else if (screen.name === 'leaveRoom') {
+      // Esc in the lobby asks first (M8.7a), Stay chosen.
+      ref('menuHeading').textContent = 'Leave room?';
+      body.push(line(roomCode ? `Room ${roomCode}` : '', 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'onlineMenu') {
+      // Esc in an online race (M8.7a): the race goes on underneath. M8.7d draws the race itself.
+      ref('menuHeading').textContent = roomCode ? `Room ${roomCode}` : 'Online';
+      body.push(line(name, 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'onlineResults') {
+      // The server's results, plainly, until M8.7d gives them their card.
+      ref('menuHeading').textContent = 'Results';
+      body.push(line(name, 'world-menu-quiet', 'menu-name'));
+      (room?.results() ?? []).forEach((result, k) => body.push(line(`${ordinal(k + 1)}  ${result.name || racerName(result.slot - 1)}`, '', 'results-row')));
     } else {
       // The results say which island this was, with the code to share it by (M4.5).
       ref('menuHeading').textContent = 'Finished';
@@ -1881,6 +2154,316 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     );
     setChoice(keepChoice ? Math.min(choice, menu.length - 1) : 0);
   };
+
+  // ---------------------------------------------------------------- Online (M8.7c): the Multiplayer card and the lobby
+
+  /** How many rows the online card had when last written: a card that grew (the room's first news) starts on its first choice. */
+  let onlineRowsShown = -1;
+  /**
+   * The online cards that list their own rows (M8.7c): the Multiplayer card (your name, Host a room, Join a room by its
+   * code), the name card a room's link opens, and the lobby (`lobbyBody`); and the race's card until M8.7d builds it.
+   */
+  const renderOnlineCard = (keepChoice: boolean, typing: boolean): void => {
+    const island = shown?.track.name ?? GAME_NAME;
+    if (screen.name === 'online' || screen.name === 'watching') {
+      ref('menuHeading').textContent = screen.name === 'online' ? 'Race starting…' : 'Watching the race…';
+      ref('menuBody').replaceChildren(line(island, 'world-menu-quiet', 'menu-name'), line(roomCode ? `Room ${roomCode}` : '', 'world-menu-quiet'));
+      ref('menuChoices').replaceChildren();
+      onlineRowsShown = 0;
+      return;
+    }
+    const lobby = lobbyRoom();
+    const rows = cardRows(screen, settings, lobby) ?? [];
+    let keys = MULTIPLAYER_KEYS;
+    if (screen.name === 'multiplayer') {
+      ref('menuHeading').textContent = 'Multiplayer';
+      ref('menuBody').replaceChildren(line(island, 'world-menu-quiet', 'menu-name'));
+    } else if (screen.name === 'yourName') {
+      ref('menuHeading').textContent = `Room ${screen.code}`;
+      ref('menuBody').replaceChildren(line('Your name, as the others in the room will see it', 'world-menu-quiet'));
+      keys = NAME_KEYS;
+    } else {
+      ref('menuHeading').textContent = roomCode ? `Room ${roomCode}` : 'Room';
+      ref('menuBody').replaceChildren(...lobbyBody(lobby));
+      keys = lobby && room?.host() ? HOST_KEYS : GUEST_KEYS;
+    }
+    // The host's Island row says the island by its name once it is known.
+    const named = rows.map((row) => (row.room === 'island' && lobby ? { ...row, note: islandLine(lobby.view.settings, islandName(lobby.view.settings.seed)) } : row));
+    ref('menuChoices').replaceChildren(...renderCardRows(named, keys));
+    const same = keepChoice && rows.length === onlineRowsShown;
+    onlineRowsShown = rows.length;
+    const retry = screen.name === 'multiplayer' && joinAgain ? rows.findIndex((row) => row.typed === 'code') : -1;
+    joinAgain = false;
+    const first = retry >= 0 ? retry : firstChoice(screen, { ...settings, name: playerName() }, lobby);
+    setChoice(same ? Math.min(choice, rows.length - 1) : first, !typing);
+  };
+  /**
+   * The lobby's lines over its rows (M8.7c): while the link opens, what it is doing; then the room's link with whether
+   * it was copied, what the room is doing when not in its lobby, the players (each with their slot's colour, the host and
+   * you marked, and how far they are), and to everyone but the host the room's island, racers and skill and who they wait for.
+   */
+  const lobbyBody = (lobby: LobbyRoom | null): HTMLElement[] => {
+    const joining = joiningLine(roomCode, room?.status() ?? { state: 'connecting' }, room?.welcomed() ?? false);
+    if (!lobby) return [line(joining, 'world-menu-quiet', 'room-joining')];
+    const { view, slot } = lobby;
+    const parts: HTMLElement[] = [
+      line(roomLink(window.location.href, view.code), 'world-lobby-link', 'room-link'),
+      line(copyLine(copied), copied === 'copied' ? 'world-race-accent world-lobby-copy' : 'world-menu-quiet world-lobby-copy', 'room-copy'),
+    ];
+    const note = joining || phaseLine(view);
+    if (note) parts.push(line(note, 'world-menu-quiet', 'room-phase'));
+    const list = document.createElement('div');
+    list.className = 'world-lobby';
+    list.append(line(playersLine(view), 'world-lobby-count', 'room-players'));
+    for (const player of lobbyPlayers(view, slot)) {
+      const row = document.createElement('p');
+      row.className = `world-lobby-player${player.you ? ' world-lobby-you' : ''}`;
+      row.dataset.testid = 'lobby-player';
+      row.dataset.slot = String(player.slot);
+      const dot = document.createElement('span');
+      dot.className = 'world-lobby-dot';
+      dot.dataset.testid = 'lobby-dot';
+      dot.style.backgroundColor = slotCss(player.slot);
+      const cell = (text: string, part: string): HTMLSpanElement => {
+        const span = document.createElement('span');
+        span.className = `world-lobby-${part}`;
+        span.dataset.testid = `lobby-${part}`;
+        span.textContent = text;
+        return span;
+      };
+      row.append(dot, cell(player.you ? `${player.name} (you)` : player.name, 'name'), cell(player.host ? 'host' : '', 'role'), cell(player.status, 'status'));
+      list.append(row);
+    }
+    parts.push(list);
+    if (!room?.host()) {
+      const lines = document.createElement('div');
+      lines.className = 'world-lobby-settings';
+      for (const setting of roomSettingLines(view)) {
+        const row = document.createElement('p');
+        row.className = 'world-lobby-setting';
+        row.dataset.testid = 'room-setting';
+        const label = document.createElement('span');
+        label.textContent = setting.label;
+        const value = document.createElement('span');
+        value.dataset.testid = 'room-setting-value';
+        value.textContent = setting.label === 'Island' ? islandLine(view.settings, islandName(view.settings.seed)) : setting.value;
+        row.append(label, value);
+        lines.append(row);
+      }
+      parts.push(lines);
+      const waiting = waitingFor(view, slot);
+      if (waiting) parts.push(line(waiting, 'world-lobby-waiting', 'room-waiting'));
+    }
+    return parts;
+  };
+  /** An island's name, when this page knows it: the island shown, or a favourite of this generator. */
+  const islandName = (seed: number): string | null => {
+    if (shown && shown.seed === seed && shown.generatorVersion === GENERATOR_VERSION) return shown.track.name;
+    return favouriteList.find((f) => f.seed === seed && f.generator === GENERATOR_VERSION)?.name ?? null;
+  };
+  /** The Multiplayer card's line, written without writing the card again (a box may be being typed in). */
+  const showOnlineProblem = (): void => {
+    ref('onlineProblem').textContent = onlineProblemText;
+    ref('onlineProblem').hidden = onlineProblemText === '';
+  };
+  /** Host a room: into the lobby at once ("Making a room…"), the room made by the server, then joined over its link. */
+  const hostRoom = (): void => {
+    const address = server;
+    if (!address) return;
+    act('host');
+    if (screen.name !== 'lobby') return;
+    hosting = true;
+    madeHere = true;
+    const attempt = ++roomAttempt;
+    void createRoom(address).then((made) => {
+      if (attempt !== roomAttempt || screen.name !== 'lobby') return;
+      if ('problem' in made) {
+        onlineProblemText = made.problem;
+        act('lost');
+        return;
+      }
+      connectRoom(made.code);
+    });
+  };
+  /** Join a room by a code typed (any case, spaces read as the server reads them), or say why it cannot be one. */
+  const joinByCode = (text: string): void => {
+    const problem = codeProblem(text);
+    const code = normaliseCode(text);
+    if (problem !== null || code === null) {
+      onlineProblemText = problem ?? '';
+      showOnlineProblem();
+      return;
+    }
+    codeDraft = '';
+    joinRoom(code);
+  };
+  /** Into a room's lobby, joined over its link. */
+  const joinRoom = (code: string): void => {
+    if (!server) return;
+    act('join');
+    madeHere = false;
+    if (screen.name === 'lobby') connectRoom(code);
+  };
+  /**
+   * The link to room `code` (M8.6b), followed (`followRoom`): the address names the room (`room=`), so a reload comes
+   * back into it with the token the link keeps, in the same slot. Pongs go to a new shared clock, kept for the race (M8.7d).
+   */
+  const connectRoom = (code: string): void => {
+    if (!server) return;
+    const attempt = ++roomAttempt;
+    roomCode = code;
+    copied = null;
+    loadedKey = null;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    window.history.replaceState(null, '', url);
+    document.body.dataset.room = code;
+    const clock = createClock();
+    roomClock = clock;
+    const wire = createServerLink(server, code, playerName(), config.online, { fastPings: () => !clock.settled });
+    roomWire = wire;
+    // The link says how it stands at once, before `room` is set: `roomChanged` waits for it.
+    room = null;
+    const followed = followRoom(wire, clock, {
+      changed: () => {
+        if (attempt === roomAttempt) roomChanged();
+      },
+      move: (m) => {
+        if (attempt === roomAttempt) act(m);
+      },
+      welcomed: (first) => {
+        if (attempt === roomAttempt) roomWelcomed(first);
+      },
+    });
+    if (attempt !== roomAttempt) return;
+    room = followed;
+    roomChanged();
+  };
+  /** The room changed: the island it names built (the newest only), the room told once it is, the lobby written again. */
+  const roomChanged = (): void => {
+    if (!room) return;
+    const view = room.view();
+    // A room just made holds placeholder settings until its host's own come (`roomWelcomed`).
+    if (view && !hosting) wantIsland(view.settings.seed);
+    sendLoaded();
+    document.body.dataset.roomSlot = String(room.slot() ?? '');
+    document.body.dataset.roomStatus = room.status().state;
+    if (screen.name === 'lobby') renderScreen(true);
+  };
+  /**
+   * Welcomed into the room: the server forgets what was loaded on every connection, so it is told again. The room this
+   * page made is given its settings (the island shown, the player's racers and skill) and its link is copied.
+   */
+  const roomWelcomed = (first: boolean): void => {
+    if (!room) return;
+    loadedKey = null;
+    const view = room.view();
+    if (first && hosting && view && room.host()) {
+      room.setSettings(hostSettings(wantedSeed >= 0 ? wantedSeed : randomSeed(), GENERATOR_VERSION, settings, view));
+      copyLink();
+    }
+    hosting = false;
+    const now = room.view();
+    if (now) wantIsland(now.settings.seed);
+    sendLoaded();
+    if (screen.name === 'lobby') renderScreen(true);
+  };
+  /**
+   * The room's island built here, behind the card, if it is not the one shown or being built. A newer one asked for
+   * while one is being built takes its place (`show` drops the older when it comes): only the newest is loaded.
+   */
+  const wantIsland = (seed: number): void => {
+    if (seed === wantedSeed) return;
+    islandsAsked.push(seed);
+    void show(seed, false, true);
+  };
+  /** Tells the room the island is built (`loadedToSend`): only its own island, once it and its simulation are in. */
+  const sendLoaded = (): void => {
+    const view = room?.view();
+    if (!view || !roomWire || room?.status().state !== 'open') return;
+    const built =
+      shown && sim && !building && shown.seed === wantedSeed
+        ? { seed: shown.seed, version: shown.generatorVersion, lapLength: shown.track.candidates[shown.track.winnerIndex]!.line.length }
+        : null;
+    const out = loadedToSend(view.settings, built, loadedKey);
+    if (!out) return;
+    roomWire.send(out.message);
+    loadedKey = out.key;
+    loadedSent.push(out.key);
+  };
+  /** An island and its simulation just built (`show`): the room told, the lobby naming it. */
+  function islandIn(): void {
+    if (!room) return;
+    sendLoaded();
+    if (screen.name === 'lobby') renderScreen(true);
+  }
+  /** Copies the room's link (C, and once when the room is made): "Link copied ✓", or a line saying to copy it by hand. */
+  const copyLink = (): void => {
+    if (!roomCode) return;
+    const link = roomLink(window.location.href, roomCode);
+    const written = navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject(new Error('No clipboard'));
+    written
+      .then(
+        () => (copied = 'copied'),
+        () => (copied = 'failed'),
+      )
+      .finally(() => {
+        if (screen.name === 'lobby') renderScreen(true);
+      });
+  };
+  /** Left (-1) or right (1) on a row of the host's lobby: a favourite as the island, or the racers or skill a step. */
+  const stepRoomSetting = (row: RoomRow, step: 1 | -1): void => {
+    const lobby = lobbyRoom();
+    if (!lobby || !room?.host() || lobby.view.phase !== 'lobby') return;
+    const now = lobby.view.settings;
+    if (row === 'island') {
+      const seed = islandAfter(favouriteList, now.seed, step, GENERATOR_VERSION);
+      if (seed !== null) setRoomIsland(seed);
+      return;
+    }
+    sendRoomSettings(changeRoomSetting(now, row, step, lobbyPlayers(lobby.view, lobby.slot).length));
+  };
+  /** The host's island for the room: a new one (Enter on Island), a favourite, or a seed typed. */
+  function setRoomIsland(seed: number): void {
+    const lobby = lobbyRoom();
+    if (!lobby || !room?.host() || lobby.view.phase !== 'lobby') return;
+    sendRoomSettings({ ...lobby.view.settings, seed, version: GENERATOR_VERSION });
+  }
+  /** The host's settings sent to the room, unless they are the room's already (a step past the end, the same seed typed). */
+  const sendRoomSettings = (next: RoomSettings): void => {
+    const now = room?.view()?.settings;
+    if (!room || !now) return;
+    if (now.seed === next.seed && now.version === next.version && now.racers === next.racers && now.skill === next.skill) return;
+    room.setSettings(next);
+  };
+  /** The host's Start race: the server starts the race once everyone has the island (or after 15 s) and says "go". */
+  const startOnlineRace = (): void => {
+    if (!room?.host() || !roomWire) return;
+    roomWire.send({ type: 'start' });
+    act('startOnline');
+  };
+  /**
+   * Out of the room (M8.7c): Leave room (or Leave on the online card) says so to the server; a link lost is closed
+   * already. The page is never left this way on a reload, so a reload comes back into the room.
+   */
+  const endRoom = (m: Move): void => {
+    roomAttempt++;
+    if (m !== 'lost') roomWire?.close();
+    roomWire = null;
+    room = null;
+    roomCode = null;
+    roomClock = null;
+    hosting = false;
+    copied = null;
+    loadedKey = null;
+    onlineRowsShown = -1;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url);
+    delete document.body.dataset.room;
+    delete document.body.dataset.roomSlot;
+    delete document.body.dataset.roomStatus;
+  };
   /** The results' standings as last written, so they are written again only when they change. */
   let standingsShown = '';
   /**
@@ -1917,7 +2500,16 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const next = move(screen, m);
     if (!next) return;
     const before = screen;
+    // Online (M8.7c): the Multiplayer card says why a room was lost, until the player tries again or goes back.
+    if (m === 'lost') onlineProblemText = room?.problem() ?? onlineProblemText;
+    // A room joined and lost: its code back in the box, chosen, so Enter tries again.
+    if (m === 'lost' && roomCode && !madeHere) {
+      codeDraft = roomCode;
+      joinAgain = true;
+    }
+    if (m === 'host' || m === 'join' || m === 'multiplayer' || (m === 'back' && (before.name === 'multiplayer' || before.name === 'yourName'))) onlineProblemText = '';
     screen = next;
+    if (inRoom(before) && !inRoom(screen)) endRoom(m);
     // A race against the racers keeps its own racers, skill and place; Race on the Single player card draws a new one (M7.5a).
     raceSetup = setupAfter(m, before, raceSetup, settings, drawSlot);
     if (m === 'back' && before.name === 'controls') {
@@ -1947,6 +2539,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else if (m === 'raceSeed') {
       // A favourite of another island: built, then raced (`loaded` above).
       if (seed !== undefined) void show(seed, false);
+    } else if (m === 'go' || m === 'watch') {
+      // Until M8.7d races on the page: the island behind a plain "Race starting…" card, the camera circling it.
+      if (shown) frameTrack(shown);
+      setMode('orbit');
     } else if (m === 'pause') {
       devices.release();
     } else if (m === 'quit' || m === 'finished' || m === 'loaded') {
@@ -1972,7 +2568,15 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Whether the camera circles the island behind a card: the title, the results, the favourites and the settings opened from the title. */
   function behindCards(): boolean {
     if (screen.name === 'settings' || screen.name === 'controls') return screen.from.name === 'title';
+    if (onlineCard(screen) || inRoom(screen)) return true;
     return screen.name === 'title' || screen.name === 'single' || screen.name === 'raceSetup' || screen.name === 'results' || screen.name === 'favourites';
+  }
+  /**
+   * The online cards that list their own rows (M8.7c): the Multiplayer card, the name card, the lobby, and the race's
+   * card until M8.7d draws the race.
+   */
+  function onlineCard(s: Screen): boolean {
+    return s.name === 'multiplayer' || s.name === 'yourName' || s.name === 'lobby' || s.name === 'online' || s.name === 'watching';
   }
   /** "Finished" has shown for its two seconds: on to the results (M4.4). */
   const checkFinished = (): void => {
@@ -1988,7 +2592,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   renderControls();
   renderScreen();
   const fromUrl = parseSeedInput(params.get('seed') ?? '');
-  void show(Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed())), true);
+  // A room's link (M8.7c) opens on its card at once, the island built behind it.
+  void show(Math.min(MAX_SEED, Math.max(0, fromUrl ? fromUrl.seed : randomSeed())), true, onlineCard(screen));
+  if (screen.name === 'lobby' && onlineAsked.room) connectRoom(onlineAsked.room);
 
   return {
     stats: () => view.stats(),
@@ -2078,6 +2684,21 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     },
     settings: {
       now: () => ({ ...settings }),
+    },
+    online: {
+      state: () => ({
+        server,
+        code: roomCode,
+        link: roomCode ? roomLink(window.location.href, roomCode) : null,
+        slot: room?.slot() ?? null,
+        host: room?.host() ?? false,
+        status: room ? room.status().state : null,
+        room: room?.view() ?? null,
+        problem: onlineProblemText,
+        clockSettled: roomClock?.settled ?? false,
+      }),
+      islandsAsked: () => [...islandsAsked],
+      loadedSent: () => [...loadedSent],
     },
   };
 }
