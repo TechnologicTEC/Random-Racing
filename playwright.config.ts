@@ -19,11 +19,22 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:5173',
     viewport: { width: 1280, height: 800 },
   },
-  webServer: {
-    command: 'npm run dev',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: 'npm run dev',
+      url: 'http://127.0.0.1:5173',
+      reuseExistingServer: true,
+    },
+    // The game server (M8.3), for the online specs (M8.7c, `e2e/online.spec.ts`): `wrangler dev` on 8787, the address
+    // the page talks to in development. Its own spec (`npm run server:test`) runs another on 8788.
+    {
+      command: 'npm run server -- --show-interactive-dev-session=false',
+      url: 'http://127.0.0.1:8787/',
+      reuseExistingServer: true,
+      timeout: 60_000,
+      env: { WRANGLER_SEND_METRICS: 'false', X_LOCAL_OBSERVABILITY: 'false', WRANGLER_HIDE_BANNER: 'true' },
+    },
+  ],
   // The car's sound (M6.4b) starts on the first key in a test: Playwright's Chromium is muted already, and Firefox is
   // turned down to nothing, so a run of the suite is silent. Tests read what the sound is set to, never what is heard.
   projects: [
