@@ -80,8 +80,10 @@ export interface SectorRow {
 export interface RaceCard {
   /** "Lap 2/3", or "Finished". */
   lap: string;
-  /** This lap's time so far, or the whole race's once finished. */
+  /** This lap's time so far (online, the race's since "go"), or the whole race's once finished. */
   time: string;
+  /** Online only, under the race's time: "This lap 0:25.000"; null once finished and off the online card. */
+  thisLap: string | null;
   finished: boolean;
   /** The last lap finished and the best so far; null before the first. */
   last: string | null;
@@ -92,8 +94,11 @@ export interface RaceCard {
   laps: Array<{ time: string; best: boolean }>;
 }
 
-/** The race card for a race as it is now. */
-export function raceCard(race: RaceState, cfg: RaceConfig, stepsPerSecond: number): RaceCard {
+/**
+ * The race card for a race as it is now. With `raceTime` (an online race; Tane at the M8 preview) the big time is the
+ * race's since "go", the same for everyone, with this lap's under it; otherwise this lap's, as since M4.3.
+ */
+export function raceCard(race: RaceState, cfg: RaceConfig, stepsPerSecond: number, options: { raceTime?: boolean } = {}): RaceCard {
   const show = (steps: number): string => formatRaceTime(steps, stepsPerSecond);
   const finished = race.phase === 'finished';
   const best = race.laps.length > 0 ? Math.min(...race.laps) : null;
@@ -116,9 +121,12 @@ export function raceCard(race: RaceState, cfg: RaceConfig, stepsPerSecond: numbe
   }
 
   const running = race.phase === 'racing' ? race.clock - race.lapStart : 0;
+  const sinceGo = race.phase === 'racing' ? race.clock : 0;
+  const raceTime = options.raceTime === true;
   return {
     lap: finished ? 'Finished' : `Lap ${race.lap}/${cfg.laps}`,
-    time: show(finished ? race.total : running),
+    time: show(finished ? race.total : raceTime ? sinceGo : running),
+    thisLap: raceTime && !finished ? `This lap ${show(running)}` : null,
     finished,
     last: race.laps.length > 0 ? show(race.laps[race.laps.length - 1]!) : null,
     best: best === null ? null : show(best),

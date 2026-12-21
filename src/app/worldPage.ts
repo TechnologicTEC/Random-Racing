@@ -295,6 +295,7 @@ const TEMPLATE = `
       <p class="world-race-place" data-ref="racePlace" data-testid="race-place" hidden></p>
       <p class="world-race-lap" data-ref="raceLap" data-testid="race-lap"></p>
       <p class="world-race-time" data-ref="raceTime" data-testid="race-time"></p>
+      <p class="world-race-this-lap" data-ref="raceThisLap" data-testid="race-this-lap" hidden></p>
       <p class="world-race-ends" data-ref="raceEnds" data-testid="race-ends" hidden></p>
       <div class="world-race-rows" data-ref="raceRows"></div>
       <div class="world-race-ghosts" data-ref="raceGhosts" hidden>
@@ -772,9 +773,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const endsCard = ref('raceEnds');
     endsCard.hidden = ends === '';
     if (endsCard.textContent !== ends) endsCard.textContent = ends;
-    const view = raceCard(race, tuned.sim.race, sps);
+    // Online the big time is the race's since "go", the same for everyone, with this lap's under it (Tane, M8 preview).
+    const view = raceCard(race, tuned.sim.race, sps, { raceTime: online !== null });
     if (ref('raceLap').textContent !== view.lap) ref('raceLap').textContent = view.lap;
     if (ref('raceTime').textContent !== view.time) ref('raceTime').textContent = view.time;
+    const thisLap = ref('raceThisLap');
+    thisLap.hidden = view.thisLap === null;
+    if (view.thisLap !== null && thisLap.textContent !== view.thisLap) thisLap.textContent = view.thisLap;
     const rows = raceRows(view);
     if (rows !== raceRowsShown) {
       ref('raceRows').innerHTML = rows;

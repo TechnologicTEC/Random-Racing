@@ -700,6 +700,9 @@ test.describe('the race on the page (M8.7d)', () => {
     const clock = await guest.evaluate(() => window.seedCircuit.drive!.state()!.race!.clock);
     expect(clock).toBeGreaterThan(60);
     await expect(guest.getByTestId('race-time')).not.toHaveText('0:00.000');
+    // Online the big time is the race's since "go", with this lap's under it (Tane, M8 preview).
+    await expect(guest.getByTestId('race-this-lap')).toBeVisible();
+    await expect(guest.getByTestId('race-this-lap')).toHaveText(/^This lap \d+:\d\d\.\d{3}$/);
     await guest.keyboard.press('Escape');
     await expect(body(guest)).toHaveAttribute('data-screen', 'online');
 

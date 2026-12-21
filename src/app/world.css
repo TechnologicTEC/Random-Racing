@@ -461,6 +461,18 @@ body,
   font-size: 12px;
 }
 
+/* Online (Tane, M8 preview), this lap's time under the race's: smaller, in the muted grey. */
+.world-race-this-lap {
+  margin-top: 2px !important;
+  color: #4c665f;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.world-race-this-lap[hidden] {
+  display: none;
+}
+
 /* Online (M8.7d), the clock to the race's end once the first player has finished: under the time, in the accent. */
 .world-race-ends {
   margin-top: 2px !important;
