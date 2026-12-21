@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PROTOCOL, encodeMessage } from '../src/net/protocol';
-import { startTimeTrial } from './menus';
+import { openMultiplayer, startTimeTrial } from './menus';
 
 /**
  * The game as it is hosted (M6.9b, Tane 2026-12-02: GitHub Pages, at `/Random-Racing/` under the site). Run with
@@ -115,4 +115,120 @@ test('the hosted game makes a room on its game server and is let in (M8.8)', asy
   expect(joined.code).toMatch(/^[A-Z]{4}$/);
   expect(joined.first.type).toBe('welcome');
   expect(joined.first.slot).toBe(1);
+});
+
+// ---------------------------------------------------------------- A race of two on the hosted game (M8.8)
+
+/**
+ * Two players' pages, both on the hosted game, race one room to the end: the host makes the room, the guest joins by
+ * its link (under `/Random-Racing/` too), and each kart is driven by a stand-in racer (`standin=`, developer mode: an
+ * online race is stepped by the shared clock, so it cannot be fed inputs at once). Seed 42, a shorter race than any of seeds 1
+ * to 28 (the bot's ghost 1:54), with no computer racers: the race ends as soon as both players are in. Drawn light, on the
+ * graphics card (this config's flags), so both pages step their karts at full speed.
+ */
+const RACE_SEED = 42;
+const LIGHT_RACE = 'quality=low&still=1&dev=1&decor=off&grass=off&water=off&shadows=off';
+const onlineState = (page: Page) => page.evaluate(() => window.seedCircuit.view!.online.state());
+const raceState = (page: Page) => page.evaluate(() => window.seedCircuit.view!.online.race());
+
+/** The results' rows as a page lists them: each kart's slot, name (without "(you)") and time, in place order. */
+async function resultRows(page: Page): Promise<{ slot: string; name: string; time: string }[]> {
+  const rows = page.getByTestId('results-row');
+  const out: { slot: string; name: string; time: string }[] = [];
+  for (let k = 0; k < (await rows.count()); k++) {
+    const row = rows.nth(k);
+    out.push({
+      slot: (await row.getAttribute('data-slot'))!,
+      name: (await row.locator('.world-results-name').textContent())!.replace(/ \(you\)$/, ''),
+      time: (await row.locator('.world-results-time').textContent())!,
+    });
+  }
+  return out;
+}
+
+test('a race of two: the host and a guest who joined by the link race the hosted game to the end and see the same results (M8.8)', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const started = Date.now();
+  const say = (what: string) => console.log(`${((Date.now() - started) / 1000).toFixed(0)} s: ${what}`);
+  const errors: string[] = [];
+  const player = async (): Promise<Page> => {
+    const page = await (await browser.newContext()).newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    return page;
+  };
+  const host = await player();
+  const guest = await player();
+
+  // The host: Multiplayer, Host a room (the name given), then no racers.
+  await openTitle(host, `seed=${RACE_SEED}&${LIGHT_RACE}&name=Tane&standin=hard`);
+  await openMultiplayer(host);
+  await expect(host.getByTestId('menu-choice').filter({ hasText: 'Host a room' })).toBeFocused();
+  await host.keyboard.press('Enter');
+  await expect(body(host)).toHaveAttribute('data-screen', 'lobby');
+  await expect.poll(async () => (await onlineState(host)).status, { timeout: 15_000 }).toBe('open');
+  await expect(host.getByTestId('menu-choice').filter({ hasText: 'Start race' })).toBeFocused();
+  await host.keyboard.press('ArrowUp');
+  await host.keyboard.press('ArrowUp');
+  // Down to 0 a step at a time, each once the room's racers have stayed the same for half a second (as `online.spec.ts`
+  // does: the server cuts off a flood of settings, and an older room message may show the step before for a moment).
+  const settledRacers = async (): Promise<number> => {
+    let last = (await onlineState(host)).room!.settings.racers;
+    for (;;) {
+      await host.waitForTimeout(500);
+      const now = (await onlineState(host)).room!.settings.racers;
+      if (now === last) return now;
+      last = now;
+    }
+  };
+  for (let k = 0; k < 12 && (await settledRacers()) > 0; k++) await host.keyboard.press('ArrowLeft');
+  expect(await settledRacers()).toBe(0);
+  await host.keyboard.press('ArrowDown');
+  await host.keyboard.press('ArrowDown');
+  await expect(host.getByTestId('menu-choice').filter({ hasText: 'Start race' })).toBeFocused();
+  await expect(host.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${RACE_SEED}$`), '0', /.+/]);
+  const { link } = await onlineState(host);
+  // The room's link is the hosted game's own address.
+  expect(link).toMatch(new RegExp(`^${SERVER}${BASE.replace(/\//g, '\\/')}\\?room=[A-Z]{4}$`));
+  say('the room made');
+
+  // The guest: the link, straight into the lobby (the name given), welcomed in slot 2; it builds the island and is ready.
+  await guest.goto(`${link}&${LIGHT_RACE}&name=Sam&standin=hard`);
+  await expect(body(guest)).toHaveAttribute('data-screen', 'lobby', { timeout: 60_000 });
+  await expect.poll(async () => (await onlineState(guest)).slot, { timeout: 15_000 }).toBe(2);
+  expect(new URL(guest.url()).pathname).toBe(BASE);
+  await expect(host.getByTestId('lobby-name')).toHaveText(['Tane (you)', 'Sam'], { timeout: 15_000 });
+  await expect(host.getByTestId('lobby-player').nth(1).getByTestId('lobby-status')).toHaveText('ready', { timeout: 60_000 });
+  say('the guest ready');
+
+  // Start race: both pages race the same two karts.
+  await host.keyboard.press('Enter');
+  for (const page of [host, guest]) {
+    await expect(body(page)).toHaveAttribute('data-screen', 'online', { timeout: 20_000 });
+    await expect(body(page)).toHaveAttribute('data-online-race', 'racing', { timeout: 30_000 });
+  }
+  const hostRace = (await raceState(host))!;
+  const guestRace = (await raceState(guest))!;
+  expect(hostRace.slots).toEqual([1, 2]);
+  expect(guestRace.slots).toEqual(hostRace.slots);
+  expect(hostRace.slots[hostRace.yours]).toBe(1);
+  expect(guestRace.slots[guestRace.yours]).toBe(2);
+  say('racing');
+
+  // To the end: the server's results on both pages, the same two players in the same order, each with a time.
+  for (const page of [host, guest]) {
+    await expect(body(page)).toHaveAttribute('data-screen', 'onlineResults', { timeout: 180_000 });
+    await expect(body(page)).toHaveAttribute('data-results-over', 'true', { timeout: 30_000 });
+  }
+  say('the results');
+  const rows = await resultRows(host);
+  expect(rows.map((row) => row.name).sort()).toEqual(['Sam', 'Tane']);
+  for (const row of rows) expect(row.time).toMatch(/^\d:\d\d\.\d\d\d$/);
+  expect(await resultRows(guest)).toEqual(rows);
+  console.log(`results ${JSON.stringify(rows)}`);
+
+  // Then both are back in the room's lobby.
+  for (const page of [host, guest]) await expect(body(page)).toHaveAttribute('data-screen', 'lobby', { timeout: 30_000 });
+  expect(errors).toEqual([]);
+  await host.context().close();
+  await guest.context().close();
 });
