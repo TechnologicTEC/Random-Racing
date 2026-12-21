@@ -1,5 +1,6 @@
-import type { ChaseConfig, SettingsConfig, SoundConfig, WorldConfig } from '../config';
+import type { ChaseConfig, OnlineConfig, SettingsConfig, SoundConfig, WorldConfig } from '../config';
 import { config } from '../config';
+import { cleanName } from '../net/protocol';
 import type { QualityLevel } from '../render/quality';
 import type { Skill } from '../sim/racers';
 
@@ -7,8 +8,8 @@ import type { Skill } from '../sim/racers';
  * The player's settings (M6.6a), pure: the record kept in `localStorage`, the settings card's rows and what each
  * change makes, and what the settings do to the sound, the chase camera and the time of day. **Drawing and sound
  * only**, but for the racers and their skill (M7.5a), which the page reads when a race against the racers starts from
- * the Single player card: nothing here reaches the time trial's simulation or the generator, so ghosts, seeds and the
- * bot never change.
+ * the Single player card, and your name online (M8.7a): nothing here reaches the time trial's simulation or the
+ * generator, so ghosts, seeds and the bot never change.
  */
 
 /** How far behind the car the chase camera stands (Tane, 2026-12-01: three steps, the middle today's camera). */
@@ -47,12 +48,30 @@ export interface Settings {
   /** How many computer racers a race from the Single player card has, 1 to 7 (M7.5a), and how well they drive. */
   racers: number;
   skill: Skill;
+  /**
+   * Your name online (M8.7a), as the room shows it (`cleanName`, up to `online.nameMax` characters); '' until one is
+   * typed, when the Multiplayer card asks for it first. Typed on the Multiplayer card, not on the settings card.
+   */
+  name: string;
 }
 
 /** The most computer racers a race has (Tane, M7.0: 8 karts a race, counting yours). */
 export const MOST_RACERS = 7;
 
-export const DEFAULT_SETTINGS: Readonly<Settings> = { quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: MOST_RACERS, skill: 'normal' };
+export const DEFAULT_SETTINGS: Readonly<Settings> = {
+  quality: 'high',
+  music: 100,
+  effects: 100,
+  muted: false,
+  time: null,
+  camera: 'middle',
+  racers: MOST_RACERS,
+  skill: 'normal',
+  name: '',
+};
+
+/** What reading and keeping the settings takes from the config. */
+type SettingsReading = { settings: SettingsConfig; world: Pick<WorldConfig, 'sky'>; online: Pick<OnlineConfig, 'nameMax'> };
 
 /** Where the settings are kept, as JSON. */
 export const SETTINGS_KEY = 'seedCircuit.settings';
@@ -76,7 +95,7 @@ type Storing = Pick<Storage, 'getItem' | 'setItem'> | null;
  * out of its range, gets its default and the rest are kept. With no record yet, the quality level kept before M6.6 is
  * used. A storage the browser refused reads as the defaults.
  */
-export function readSettings(storage: Storing, cfg: { settings: SettingsConfig; world: Pick<WorldConfig, 'sky'> } = config): Settings {
+export function readSettings(storage: Storing, cfg: SettingsReading = config): Settings {
   let text: string | null = null;
   let oldQuality: string | null = null;
   try {
@@ -106,7 +125,14 @@ export function readSettings(storage: Storing, cfg: { settings: SettingsConfig; 
     // A record kept before M7.5a has neither: 7 racers at Normal.
     racers: typeof r.racers === 'number' && Number.isInteger(r.racers) && r.racers >= 1 && r.racers <= MOST_RACERS ? r.racers : DEFAULT_SETTINGS.racers,
     skill: SKILLS.includes(r.skill as Skill) ? (r.skill as Skill) : DEFAULT_SETTINGS.skill,
+    // A record kept before M8 has none: the Multiplayer card asks for it on first use.
+    name: typeof r.name === 'string' ? cleanName(r.name, cfg.online.nameMax) : DEFAULT_SETTINGS.name,
   };
+}
+
+/** The settings with a typed name kept as the room shows it (M8.7a): cleaned and cut. The record given is never changed. */
+export function setName(settings: Settings, typed: string, cfg: { online: Pick<OnlineConfig, 'nameMax'> } = config): Settings {
+  return { ...settings, name: cleanName(typed, cfg.online.nameMax) };
 }
 
 /**
