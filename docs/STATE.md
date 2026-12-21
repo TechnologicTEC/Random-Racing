@@ -10,8 +10,8 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Version 1.1.0 released (2026-12-20):** `v1.1.0`, computer racers ([the release](https://github.com/TechnologicTEC/Random-Racing/releases/tag/v1.1.0)). Milestone 7 merged and signed off (PR #23); issue #15 closed
 - **Version 2 planned with Tane (2026-12-18):** racing other people. Computer racers, online with friends, power-ups, kart choice and paint, a cup, night on every island, new places (city, desert, snow, weather), replays, in that order, Milestones 7 to 14 (`docs/GAME_BRIEF.md`, "Version 2"; issues #15 to #22). Each goes live when merged
 - **Branch:** `milestone-8-online` (issue #16). `main` is protected by a GitHub ruleset (no force pushes, no deletion, pull request required); one branch and pull request per milestone, merged after Tane signs off. Milestone 8's parts are built on branches of their own (`m8/...`) and merged into it by the lead session
-- **Last finished part:** M8.7d, the race on the page (2026-12-21)
-- **Next:** the whole unit and browser suites on wave 4; then M8.10: version 1.2.0, the pull request, Tane's sign-off (`docs/plan/M8-online.md`)
+- **Last finished part:** M8.9 and M8.8 (2026-12-22); the whole unit and browser suites run on wave 4; version 1.2.0
+- **Next:** M8.10: pull request #25 is open for Tane's sign-off; after the merge, the live site checked with two browsers, the `v1.2.0` release, issue #16 closed (`docs/plan/M8-online.md`)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest; Opus 5.5 builds from there
 
 ## Milestone 8: online with friends (planned 2026-12-18)
