@@ -13,7 +13,7 @@ import { rotate } from './quat';
 import { launching, raceSteps, startRace, stepRace, type RacePhase, type RaceState } from './race';
 import { NO_RESPAWN, RESPAWN_REASONS, respawnSteps, watchCar, type RespawnState } from './respawn';
 import { checkpointPose, type Pose } from './start';
-import { checkpointAt, checkpointCount, startProgress, stepProgress, type ProgressState } from './track/progress';
+import { checkpointAt, checkpointCount, placeOnLap, startProgress, stepProgress, type ProgressState } from './track/progress';
 
 /**
  * The race of several karts on one island (M7.1b): one physics world, and for each kart its own car, place on the lap,
@@ -40,8 +40,41 @@ export interface Field {
   snapshot(): FieldSnapshot;
   /** Goes back to a saved moment, from this field or another of the same island, config and number of karts. */
   restore(saved: FieldSnapshot): void;
+  /**
+   * Says where a kart from the network (M8.4a) is at the end of the next step, as its own computer last sent it (moved on
+   * to now): its motion, whether it is passing through the other karts (just put back on its computer, M7.2), and its
+   * race there. It is a kinematic body: solid to the karts driven here, never pushed by them. Its place on the lap is
+   * worked out here from where it is, as a driven kart's is; its race is the one given. A driven kart told where it is
+   * becomes a remote one (racers handed to another computer).
+   */
+  moveRemote(k: number, motion: BodyMotion, passing: boolean, race: RaceTakeover): void;
+  /**
+   * Turns a remote kart into one driven here (M8.4a: a new host's racers, or your own kart after the page is reloaded),
+   * from its motion and its race; `clock` is the race's steps since "go" (before it, negative), as its race's clock.
+   */
+  takeOver(k: number, from: { motion: BodyMotion; race: RaceTakeover; clock: number }): void;
   /** Hands the physics engine's memory back. The field cannot be used afterwards. */
   free(): void;
+}
+
+/**
+ * A kart's race as its own computer sends it (M8.4a): as much as places are worked out from and a kart is taken over
+ * with. The same shape as `KartRace` in `src/net/types.ts`, which `src/sim` may not import, so one can be passed in.
+ */
+export interface RaceTakeover {
+  phase: RacePhase;
+  /** Whether it has crossed the start line since "go". */
+  started: boolean;
+  /** Whether it went past its next line without going through it. */
+  missed: boolean;
+  /** Laps finished. */
+  laps: number;
+  /** The line to go through next: 0 the start line, then the lap gates in order. */
+  next: number;
+  /** Metres along the lap from the start line, as its own computer had it. */
+  along: number;
+  /** The whole race's time in steps (with fractions) once finished; 0 until then. */
+  total: number;
 }
 
 /**
@@ -72,6 +105,11 @@ export interface FieldOptions {
    * coast once it has finished. Only on an island, which has a lap.
    */
   race?: boolean;
+  /**
+   * Which karts are moved from outside (M8.4a: karts from the network), one flag a kart, none if not given. Each stands
+   * at its start until `moveRemote` says where it is.
+   */
+  remote?: readonly boolean[];
 }
 
 /** How a field is started on any course: as on an island, and where each kart goes back to before it has passed a checkpoint. */
@@ -98,6 +136,15 @@ export interface KartSnapshot {
   passLeft?: number;
   /** Steps since the body last touched another kart (M7.2); absent in a time trial's snapshot, which has no other kart. */
   sinceKart?: number;
+  /** For a kart from the network (M8.4a), what it was last told; absent for a kart driven here. */
+  remote?: RemoteKart;
+}
+
+/** What a kart from the network was last told (M8.4a). */
+export interface RemoteKart {
+  motion: BodyMotion;
+  passing: boolean;
+  race: RaceTakeover;
 }
 
 /** A saved moment of a field. */
@@ -141,6 +188,8 @@ interface Kart {
   passLeft: number;
   /** Physics steps since the body last touched another kart, up to the bump's hold and one more (M7.2). */
   sinceKart: number;
+  /** A kart from the network (M8.4a): what it was last told; null for a kart driven here. */
+  remote: RemoteKart | null;
 }
 
 /**
@@ -162,6 +211,7 @@ export function createField(rapier: Rapier, world: WorldResult, cfg: PhysicsConf
 export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig, options: FieldOnOptions): Field {
   const { starts } = options;
   if (options.homes && options.homes.length !== starts.length) throw new Error('A field needs one home for each kart');
+  if (options.remote && options.remote.length !== starts.length) throw new Error('A field needs one remote flag for each kart');
   const physics = createFieldPhysics(rapier, course, cfg, starts);
   const ground = course.kind === 'island' ? { field: course.world.ground, cover: course.world.cover } : null;
   const surfaceOf = surfaceFinder(physics.colliders, ground);
@@ -209,8 +259,16 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     wasAlong: 0,
     passLeft: 0,
     sinceKart: NO_KART,
+    remote: null,
   }));
   let step = 0;
+  // Karts from the network (M8.4a) stand still at their starts until told where they are.
+  karts.forEach((kart, k) => {
+    if (!options.remote?.[k]) return;
+    const still = { ...kart.physics.motion(), velocity: { x: 0, y: 0, z: 0 }, spin: { x: 0, y: 0, z: 0 } };
+    const race = kart.race && { phase: kart.race.phase, started: false, missed: false, laps: 0, next: 0, along: kart.progress?.along ?? 0, total: 0 };
+    makeRemote(kart, still, false, race ?? NO_RACE);
+  });
 
   /**
    * Puts a kart at the last checkpoint it passed, or home before any: still, remembering nothing, its place on the lap
@@ -329,6 +387,45 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     }
   }
 
+  /**
+   * Makes a kart one from the network (M8.4a), told where it is: a body moved from outside, its car remembering nothing,
+   * never waiting to be put back nor passing through on its own count (it passes through as it is told).
+   */
+  function makeRemote(kart: Kart, motion: BodyMotion, passing: boolean, race: RaceTakeover): void {
+    if (!kart.remote) {
+      kart.physics.setKinematic(true);
+      kart.car.clear();
+      kart.touch = null;
+      kart.input = NEUTRAL_INPUT;
+      kart.respawn = { ...NO_RESPAWN, placedAt: kart.respawn.placedAt, respawns: kart.respawn.respawns };
+      kart.passLeft = 0;
+      kart.sinceKart = NO_KART;
+    }
+    kart.remote = { motion: copyMotion(motion), passing, race: { ...race } };
+    kart.physics.setNext(motion);
+    kart.physics.passThrough(passing);
+  }
+
+  /** A remote kart's step before the physics moves on: nothing it presses acts, and it is never held or put back. */
+  function beforeRemote(kart: Kart): void {
+    kart.input = NEUTRAL_INPUT;
+    kart.driven = NEUTRAL_INPUT;
+    kart.waiting = false;
+    kart.wasAlong = kart.progress?.along ?? 0;
+  }
+
+  /** A remote kart after the physics step: what it is against, and its place on the lap worked out from where it is. */
+  function afterRemote(kart: Kart): void {
+    kart.touch = kart.physics.touching();
+    if (lap && kart.progress) {
+      const { position } = kart.physics.motion();
+      kart.progress = stepProgress(kart.progress, lap.line, lap.width, position.x, position.z, cfg.sim.progress);
+    }
+  }
+
+  /** The race's steps since "go" by the field's own count (negative before it). */
+  const raceClock = (): number => step - raceTimes.countdown;
+
   /** Mixes in one kart's numbers, in the order the time trial's fingerprint always had them. */
   function hashKart(hasher: Hasher, kart: Kart): void {
     const { position, rotation, velocity, spin } = kart.physics.motion();
@@ -360,28 +457,62 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     step(inputs) {
       if (inputs.length !== karts.length) throw new Error(`A field of ${karts.length} karts needs ${karts.length} inputs, not ${inputs.length}`);
       // Every kart's reset and pushes in kart order, from where it is now; then the physics moves everything on at once.
-      karts.forEach((kart, k) => before(kart, inputs[k]!));
+      // A remote kart's input is ignored (M8.4a).
+      karts.forEach((kart, k) => (kart.remote ? beforeRemote(kart) : before(kart, inputs[k]!)));
       physics.step();
-      for (const kart of karts) after(kart);
+      for (const kart of karts) (kart.remote ? afterRemote : after)(kart);
       step++;
     },
     states: () =>
-      karts.map((kart) => ({
-        ...kart.physics.motion(),
-        ...kart.car.read(),
-        step,
-        input: kart.input,
-        touch: kart.touch?.thing ?? null,
-        progress: kart.progress && { ...kart.progress },
-        respawn: { ...kart.respawn },
-        race: copyRace(kart.race),
-      })),
+      karts.map((kart) => {
+        const reading = kart.car.read();
+        if (!kart.remote) {
+          return {
+            ...kart.physics.motion(),
+            ...reading,
+            step,
+            input: kart.input,
+            touch: kart.touch?.thing ?? null,
+            progress: kart.progress && { ...kart.progress },
+            respawn: { ...kart.respawn },
+            race: copyRace(kart.race),
+          };
+        }
+        // A remote kart is where its body is, moving as it was told; its speed along itself read from that.
+        const { position, rotation } = kart.physics.motion();
+        const { velocity, spin } = copyMotion(kart.remote.motion);
+        const forward = rotate(rotation, FORWARD);
+        const speed = velocity.x * forward.x + velocity.y * forward.y + velocity.z * forward.z;
+        return {
+          position,
+          rotation,
+          velocity,
+          spin,
+          ...reading,
+          speed,
+          step,
+          input: kart.input,
+          touch: kart.touch?.thing ?? null,
+          progress: kart.progress && { ...kart.progress },
+          respawn: { ...kart.respawn },
+          race: copyRace(kart.race),
+        };
+      }),
     hash() {
       // The step is mixed in once, ahead of kart 0's input, as the time trial's fingerprint always had it.
       const hasher = createHasher().numbers([step]);
       for (const kart of karts) hashKart(hasher, kart);
       // What only karts racing together remember (M7.2), after every kart's own numbers, so a field of one is unchanged.
       if (several) hasher.numbers(karts.flatMap((kart) => [kart.passLeft, kart.sinceKart]));
+      // What remote karts were told (M8.4a), last, so a field with none is unchanged.
+      karts.forEach((kart, k) => {
+        if (!kart.remote) return;
+        const { motion, passing, race } = kart.remote;
+        const { position: p, rotation: r, velocity: v, spin: s } = motion;
+        hasher
+          .numbers([k, p.x, p.y, p.z, r.x, r.y, r.z, r.w, v.x, v.y, v.z, s.x, s.y, s.z, passing ? 1 : 0])
+          .numbers([RACE_PHASES.indexOf(race.phase), race.started ? 1 : 0, race.missed ? 1 : 0, race.laps, race.next, race.along, race.total]);
+      });
       return hasher.digest();
     },
     snapshot: () => ({
@@ -395,6 +526,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
         respawn: { ...kart.respawn },
         race: copyRace(kart.race),
         ...(several ? { passLeft: kart.passLeft, sinceKart: kart.sinceKart } : {}),
+        ...(kart.remote ? { remote: copyRemote(kart.remote) } : {}),
       })),
     }),
     restore(saved) {
@@ -411,11 +543,84 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
         // Whether it passes through the others is the physics' own, restored with it.
         kart.passLeft = own.passLeft ?? 0;
         kart.sinceKart = own.sinceKart ?? NO_KART;
+        // Whether it is moved from outside is the physics' own too (M8.4a); what it was told is the field's.
+        kart.remote = own.remote ? copyRemote(own.remote) : null;
       });
       step = saved.step;
     },
+    moveRemote(k, motion, passing, race) {
+      const kart = karts[k];
+      if (!kart) throw new Error(`A field of ${karts.length} karts has no kart ${k}`);
+      makeRemote(kart, motion, passing, race);
+      if (kart.race) kart.race = raceFrom(race, raceClock(), cfg.sim.race.laps);
+    },
+    takeOver(k, from) {
+      const kart = karts[k];
+      if (!kart) throw new Error(`A field of ${karts.length} karts has no kart ${k}`);
+      if (!kart.remote) throw new Error(`Kart ${k} is driven here already`);
+      const passing = kart.remote.passing;
+      kart.remote = null;
+      kart.physics.setKinematic(false);
+      kart.physics.setMotion(from.motion);
+      kart.car.clear();
+      kart.touch = null;
+      kart.input = NEUTRAL_INPUT;
+      kart.sinceKart = NO_KART;
+      // Passing through when taken over: on until it is clear of every other kart (M7.2), so none is flung.
+      kart.passLeft = several && passing ? 1 : 0;
+      if (kart.passLeft === 0) kart.physics.passThrough(false);
+      // Its place on the lap where it is, the next checkpoint the first ahead of it, and, once it has crossed the start
+      // line, at least one passed, so a respawn puts it at the last checkpoint behind it and not on its grid slot.
+      if (lap && kart.progress) {
+        const { x, z } = from.motion.position;
+        const place = placeOnLap(lap.line, x, z, kart.progress.near, cfg.sim.progress);
+        const count = checkpointCount(lap.line, cfg.sim.progress);
+        let next = 0;
+        while (next < count && checkpointAt(lap.line, next, cfg.sim.progress) < place.along) next++;
+        kart.progress = { ...place, next: next % count, passed: Math.max(kart.progress.passed, from.race.started ? 1 : 0) };
+      }
+      if (kart.race) kart.race = raceFrom(from.race, from.clock, cfg.sim.race.laps);
+    },
     free: () => physics.free(),
   };
+}
+
+const NO_RACE: RaceTakeover = Object.freeze({ phase: 'countdown', started: false, missed: false, laps: 0, next: 0, along: 0, total: 0 });
+/** A car's front, in its own frame. */
+const FORWARD = { x: 0, y: 0, z: -1 };
+
+/**
+ * A race state from a kart's race as its own computer sent it (M8.4a), `clock` steps since "go" (negative before it).
+ * What is not sent is left plain: the laps done count as 0 steps each, and the lap and sector under way as begun now.
+ */
+function raceFrom(told: RaceTakeover, clock: number, laps: number): RaceState {
+  const counting = told.phase === 'countdown';
+  const since = counting ? 0 : Math.max(0, clock);
+  return {
+    phase: told.phase,
+    countdownLeft: counting ? Math.max(1, -clock) : 0,
+    pressedOn: 0,
+    startBoost: false,
+    clock: since,
+    lap: Math.min(told.laps + 1, laps),
+    started: told.started,
+    next: told.next,
+    missed: told.missed,
+    lapStart: since,
+    sectorStart: since,
+    laps: Array.from({ length: told.laps }, () => 0),
+    splits: [],
+    total: told.total,
+    finishedSteps: 0,
+  };
+}
+
+function copyMotion(motion: BodyMotion): BodyMotion {
+  return { position: { ...motion.position }, rotation: { ...motion.rotation }, velocity: { ...motion.velocity }, spin: { ...motion.spin } };
+}
+
+function copyRemote(remote: RemoteKart): RemoteKart {
+  return { motion: copyMotion(remote.motion), passing: remote.passing, race: { ...remote.race } };
 }
 
 /** A race's state with its own lists, so nothing outside can change the field's. */
