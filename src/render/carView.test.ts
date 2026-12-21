@@ -135,6 +135,22 @@ describe('the car view', () => {
     for (const mesh of lit(car)) expect(mesh.receiveShadow).toBe(true);
     car.dispose();
   });
+
+  it('is solid until told otherwise, see-through as a kart from the network fades, and solid again after (M8.7b)', () => {
+    const car = createCarView(config.render.car, undefined, RACER_COLOURS[2]);
+    const material = () => lit(car)[0]!.material as THREE.MeshStandardMaterial;
+    expect(material().transparent).toBe(false);
+    expect(material().opacity).toBe(1);
+    car.setOpacity(0.4);
+    expect(material().transparent).toBe(true);
+    expect(material().opacity).toBe(0.4);
+    // Its own far side does not show through its near side.
+    expect(material().depthWrite).toBe(true);
+    car.setOpacity(1);
+    expect(material().transparent).toBe(false);
+    expect(material().opacity).toBe(1);
+    car.dispose();
+  });
 });
 
 describe('the ghost view (M5.3; white since the check-in after M5.4)', () => {

@@ -4,6 +4,7 @@ import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues'
 import { musicChoice } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
+import { watchFrame, type Watching } from '../camera/watch';
 import { createFlyPath, type FlyPath } from '../camera/flyAlong';
 import { dragOrbit, orbitEye, zoomOrbit, type Orbit } from '../camera/orbit';
 import { clearOrbit, titleOrbit } from '../camera/orbitFit';
@@ -20,6 +21,7 @@ import { easeShare, effectShare, fadeSprites, ghostPose, kartPose, packShare, sl
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
+import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
 import { createDevices } from '../input/devices';
@@ -304,6 +306,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const hints = hintsFor(dev);
   const menuHint = dev ? `${MENU_HINT} L opens the lab.` : MENU_HINT;
   const look = params.get('look') ?? '';
+  // M8.7b's test address, with `dev=1` only: `look=pack` (`names=1`, `fade=N`, `watch=N`), made-up karts from the network.
+  const pack = packAddress(params, dev);
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
   const askedTime = parseClock(params.get('time') ?? '');
@@ -634,6 +638,22 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       return share;
     });
   };
+  /** The made-up pack round your kart (M8.7b, `look=pack` with `dev=1`), drawn as karts from the network with their tags. */
+  let packMade: { world: WorldResult; pack: MadeUpPack } | null = null;
+  const drawPack = (): void => {
+    if (!pack || !shown || !restingKart) return;
+    if (packMade?.world !== shown) packMade = { world: shown, pack: madeUpPack(shown, tuned, pack) };
+    view.setKarts(packShown(packMade.pack, restingKart, tuned, shownEye));
+    view.setNames(packMade.pack.tags, config.online.tagRange);
+  };
+  /** The watching camera on the made-up kart `watch=N` names, or null. */
+  let packWatching: Watching | null = null;
+  const packWatch = (): ChaseView | null => {
+    const kart = pack?.watch && packMade ? packMade.pack.karts.find((made) => made.slot === pack.watch) : undefined;
+    if (!kart) return null;
+    packWatching = watchFrame(packWatching, kart.slot, kart, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
+    return packWatching.view;
+  };
   /** Draws the car, or hides it, and writes the readout. */
   const drawCar = (): void => {
     const state = sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
@@ -642,6 +662,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const pose = state ? thinSmoke(kartPose(state, tuned, driving.recent(), driving.moment() ?? state.step), smoke[0] ?? 1) : null;
     view.setCar(pose && !shownParts.effects ? { ...pose, sprites: [] } : pose);
     drawRacers(others, smoke);
+    drawPack();
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
     if (document.body.dataset.effectSprites !== effectSprites) document.body.dataset.effectSprites = effectSprites;
@@ -848,7 +869,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /** Where the camera was last put, for checks. */
   let shownEye = { x: 0, y: 0, z: 0 };
   const aimCamera = (): void => {
-    const chase = mode === 'chase' ? (driving.view() ?? waitingView) : null;
+    const chase = mode === 'chase' ? (packWatch() ?? driving.view() ?? waitingView) : null;
     if (chase) {
       shownEye = chase.eye;
       view.setCamera(chase.eye, chase.look);
