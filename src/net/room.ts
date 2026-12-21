@@ -95,6 +95,8 @@ export interface RoomState {
   finishes: { slot: number; total: number }[];
   /** The race's players who left it, by slot: kept apart from the members, as a late joiner may take such a slot. */
   raceLeft: number[];
+  /** The race's players' names as they were at "go", for the results (a late joiner may take a leaver's slot). */
+  raceNames: { slot: number; name: string }[];
   /** When the race ends whatever happens: `online.endAfter` after the first player finished. */
   endsAt: number | null;
   /** While showing the results: when the room goes back to its lobby. */
@@ -120,6 +122,7 @@ export function createRoom(code: string, now: number): RoomState {
     records: [],
     finishes: [],
     raceLeft: [],
+    raceNames: [],
     endsAt: null,
     resultsUntil: null,
     emptySince: now,
@@ -192,7 +195,7 @@ export function stepRoom(room: RoomState, event: RoomEvent, now: number, random:
         tick(step);
         break;
       }
-      if (event.type !== 'unreadable') heard(m, step);
+      if (event.type !== 'unreadable') heard(m, step, event.type === 'karts');
       tick(step);
       if (event.type === 'message') message(step, m, event.message);
       else if (event.type === 'karts') karts(step, m, event.records);
@@ -248,7 +251,11 @@ function tick(step: Step): void {
     }
   }
   for (const m of r.members) {
-    if (m.presence === 'gone' && m.goneAt !== null && now - m.goneAt >= ms(o.rejoinWithin)) leaves(r, m);
+    if (m.presence === 'gone' && m.goneAt !== null && now - m.goneAt >= ms(o.rejoinWithin)) {
+      // A connection still open (a laptop asleep, a tab hidden) is no longer wanted: closed.
+      if (m.conn !== null) step.send.push({ kind: 'close', conn: m.conn, why: 'closed' });
+      leaves(r, m);
+    }
   }
   if (r.phase === 'racing' && r.endsAt !== null && now >= r.endsAt) endRace(step);
   settle(step);
@@ -256,9 +263,14 @@ function tick(step: Step): void {
   if (!r.closed && r.emptySince !== null && !connected(r).length && now - r.emptySince >= ms(o.idleClose)) r.closed = true;
 }
 
-/** What follows from the room as it now is: the race over once every player is in or gone for good, members who left let go, a host, and whether anyone is connected. */
+/**
+ * What follows from the room as it now is: "go" once everyone still here has loaded (so one still loading who drops out
+ * holds no one up), the race over once every player is in or gone for good, members who left let go, a host, and
+ * whether anyone is connected.
+ */
 function settle(step: Step): void {
   const r = step.room;
+  if (r.phase === 'loading') goIfLoaded(step);
   if (r.phase === 'racing' && r.race) {
     const finished = r.finishes.map((f) => f.slot);
     if (r.race.players.every((slot) => finished.includes(slot) || r.raceLeft.includes(slot))) endRace(step);
@@ -288,9 +300,12 @@ function join(step: Step, conn: ConnId, hello: Extract<ClientMessage, { type: 'h
   // Coming back: a token of someone not yet left takes their slot again, with their name.
   const back = hello.token === undefined ? undefined : r.members.find((m) => m.token === hello.token && m.presence !== 'left');
   if (back) {
+    // Its old connection, if still open (a tab duplicated with its session), is no longer wanted.
+    if (back.conn !== null) step.send.push({ kind: 'close', conn: back.conn, why: 'closed' });
     back.conn = conn;
     back.presence = 'here';
     back.goneAt = null;
+    back.heardAt = step.now;
     back.loaded = null;
     startCounting(back, step.now);
     const record = r.phase === 'racing' ? (r.records.find((rec) => rec.slot === back.slot) ?? null) : null;
@@ -417,10 +432,12 @@ function go(step: Step): void {
   r.records = [];
   r.finishes = [];
   r.raceLeft = [];
+  r.raceNames = ready.map((m) => ({ slot: m.slot, name: m.name })).sort((a, b) => a.slot - b.slot);
   r.endsAt = null;
   r.resultsUntil = null;
   for (const m of r.members) m.racing = players.includes(m.slot);
-  for (const m of ready) m.heardAt = step.now;
+  // Silence is measured from kart records while racing; the karts run from the countdown's start, startLead from now.
+  for (const m of ready) m.heardAt = step.now + ms(o.startLead);
   const everyone = connected(r);
   if (everyone.length) step.send.push({ kind: 'send', to: everyone, message: { type: 'go', race: copy(r.race) } });
 }
@@ -460,6 +477,7 @@ function resultsOf(r: RoomState): ResultLine[] {
   const order = karts.map((slot, k) => ({ slot, place: places[k]! })).sort((a, b) => a.place - b.place);
   return order.map(({ slot }) => ({
     slot,
+    name: r.raceNames.find((n) => n.slot === slot)?.name ?? '',
     total: r.finishes.find((f) => f.slot === slot)?.total ?? null,
     left: r.raceLeft.includes(slot),
   }));
@@ -507,8 +525,13 @@ function disconnect(step: Step, m: RoomMember): void {
   }
 }
 
-/** Something heard from a member: it counts as heard, and one gone silent is back. */
-function heard(m: RoomMember, step: Step): void {
+/**
+ * Something heard from a member: it counts as heard, and one gone silent is back. While racing, a player is heard only
+ * through its kart records: a hidden tab keeps its timers and would go on pinging with its kart stopped. Anywhere else,
+ * and from a watcher, any message counts.
+ */
+function heard(m: RoomMember, step: Step, kartRecords: boolean): void {
+  if (step.room.phase === 'racing' && m.racing && !kartRecords) return;
   if (m.presence === 'gone' && m.goneAt !== null && step.now - m.goneAt < ms(step.cfg.online.rejoinWithin)) {
     m.presence = 'here';
     m.goneAt = null;

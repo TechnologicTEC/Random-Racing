@@ -41,11 +41,18 @@ class Harness {
     return this;
   }
 
-  /** Lets whole seconds pass, each of the connections given pinging once a second. */
+  /**
+   * Lets whole seconds pass, each of the connections given heard from once a second: a player racing sends its kart
+   * (its last record again, so nothing about it changes), anyone else pings.
+   */
   pass(seconds: number, conns: string[]): this {
     for (let k = 0; k < seconds; k++) {
       this.wait(1);
-      for (const conn of conns) this.say(conn, { type: 'ping', t: k });
+      for (const conn of conns) {
+        const m = this.room.members.find((x) => x.conn === conn);
+        if (this.room.phase === 'racing' && m?.racing) this.karts(conn, [this.room.records.find((r) => r.slot === m.slot) ?? kart(m.slot)]);
+        else this.say(conn, { type: 'ping', t: k });
+      }
     }
     return this;
   }
@@ -423,7 +430,9 @@ describe('a friend joining a race full of racers', () => {
     }
     const order = ofType(end, 'late', 'results')[0]!.order;
     expect(order).toHaveLength(8);
-    expect(order[7]).toEqual({ slot: 3, total: null, left: true });
+    // The leaver's name, though the slot is now the late joiner's.
+    expect(h.view().players.find((p) => p.slot === 3)?.name).toBe('late');
+    expect(order[7]).toEqual({ slot: 3, name: 'c', total: null, left: true });
   });
 });
 
@@ -481,9 +490,9 @@ describe("the race's end", () => {
     const end = h.toAlarm();
     expect(h.room.phase).toBe('results');
     expect(ofType(end, 'b', 'results')[0]?.order).toEqual([
-      { slot: 3, total: 2900, left: false },
-      { slot: 1, total: 3000, left: false },
-      { slot: 2, total: null, left: false },
+      { slot: 3, name: '', total: 2900, left: false },
+      { slot: 1, name: 'a', total: 3000, left: false },
+      { slot: 2, name: 'b', total: null, left: false },
     ]);
   });
 
@@ -495,9 +504,9 @@ describe("the race's end", () => {
     const sent = h.wait(1).karts('a', [kart(1, { phase: 'finished', total: 2460 }), kart(3, { laps: 2 })]);
     expect(h.room.phase).toBe('results');
     expect(ofType(sent, 'a', 'results')[0]?.order).toEqual([
-      { slot: 2, total: 2400, left: false },
-      { slot: 1, total: 2460, left: false },
-      { slot: 3, total: null, left: false },
+      { slot: 2, name: 'b', total: 2400, left: false },
+      { slot: 1, name: 'a', total: 2460, left: false },
+      { slot: 3, name: '', total: null, left: false },
     ]);
   });
 
@@ -520,8 +529,8 @@ describe("the race's end", () => {
     const sent = h.toAlarm();
     const order = ofType(sent, 'a', 'results')[0]!.order;
     expect(order.slice(0, 2)).toEqual([
-      { slot: 2, total: 4800, left: false },
-      { slot: 1, total: 5000, left: false },
+      { slot: 2, name: 'b', total: 4800, left: false },
+      { slot: 1, name: 'a', total: 5000, left: false },
     ]);
     // The rest exactly as placesOf orders them.
     const rest = [3, 4, 5, 6, 7];
@@ -561,7 +570,7 @@ describe('drop-outs and coming back', () => {
     h.pass(10, ['a', 'b']);
     h.karts('b', [record]);
     const lastHeard = h.now;
-    for (let k = 0; k < 3; k++) h.wait(1.5).say('a', { type: 'ping', t: k });
+    for (let k = 0; k < 3; k++) h.wait(1.5).karts('a', [kart(1)]);
     expect(h.status(2)).toBe('racing');
     // The alarm comes at 5 s of silence.
     expect(h.last.alarm).toBe(lastHeard + cfg.online.fadeAfter * S);
@@ -586,8 +595,8 @@ describe('drop-outs and coming back', () => {
     const closedAt = h.now;
     expect(h.status(2)).toBe('gone');
     for (let k = 0; k < 15; k++) {
-      h.wait(2).say('a', { type: 'ping', t: k });
-      h.say('c', { type: 'ping', t: k });
+      h.wait(2).karts('a', [kart(1)]);
+      h.karts('c', [kart(3)]);
     }
     expect(h.status(2)).toBe('left');
     expect(h.now - closedAt).toBe(30 * S);
@@ -603,6 +612,8 @@ describe('drop-outs and coming back', () => {
     const token = h.room.members.find((m) => m.slot === 2)!.token;
     const sent = h.wait(1).join('b-again', 'b', token);
     expect(ofType(sent, 'b-again', 'welcome')[0]?.slot).toBe(2);
+    // The old connection (a tab duplicated, say) is no longer wanted: it is closed.
+    expect(closes(sent)).toEqual([{ conn: 'b', why: 'closed' }]);
     expect(relays(h.karts('b-again', [kart(2)]))[0]?.to).toEqual(['a']);
     // The old connection closing later changes nothing.
     h.close('b');
@@ -662,9 +673,9 @@ describe('drop-outs and coming back', () => {
     const sent = h.say('b', { type: 'leave' });
     expect(h.room.phase).toBe('results');
     expect(ofType(sent, 'w', 'results')[0]?.order).toEqual([
-      { slot: 3, total: null, left: false },
-      { slot: 1, total: null, left: true },
-      { slot: 2, total: null, left: true },
+      { slot: 3, name: '', total: null, left: false },
+      { slot: 1, name: 'a', total: null, left: true },
+      { slot: 2, name: 'b', total: null, left: true },
     ]);
   });
 
@@ -679,6 +690,77 @@ describe('drop-outs and coming back', () => {
     const sent = h.toAlarm();
     expect(h.room.phase).toBe('results');
     expect(ofType(sent, 'w', 'results')[0]?.order.map((l) => l.left)).toEqual([true, true]);
+  });
+});
+
+describe("the review's fixes", () => {
+  it('counts a player back with their token as heard, so the next event does not mark them gone again', () => {
+    const h = racingOf(2, 0);
+    const token = h.room.members.find((m) => m.slot === 2)!.token;
+    h.pass(5, ['a', 'b']);
+    h.close('b');
+    const dropped = h.now;
+    h.pass(25, ['a']);
+    h.join('b2', 'b', token);
+    h.pass(1, ['a']);
+    expect(h.now - dropped).toBe(26 * S);
+    expect(h.status(2)).toBe('racing');
+    h.pass(9, ['a']);
+    expect(h.status(2)).not.toBe('left');
+  });
+
+  it('closes a connection still open once its player has left (a laptop asleep a minute)', () => {
+    const h = racingOf(3, 0);
+    h.pass(2, ['a', 'b', 'c']);
+    h.pass(34, ['a', 'c']);
+    expect(h.status(2)).toBe('gone');
+    const sent = h.wait(1).karts('a', [kart(1)]);
+    expect(h.status(2)).toBe('left');
+    expect(closes(sent)).toEqual([{ conn: 'b', why: 'closed' }]);
+  });
+
+  it('hands on a racing host that only pings for 2 s, its kart records stopped (a hidden tab)', () => {
+    const h = racingOf(2, 0);
+    h.wait(1).karts('a', [kart(1)]);
+    h.karts('b', [kart(2)]);
+    for (let k = 0; k < 4; k++) {
+      h.wait(0.5).say('a', { type: 'ping', t: k });
+      h.karts('b', [kart(2)]);
+    }
+    expect(h.view().players.find((p) => p.host)?.slot).toBe(2);
+  });
+
+  it('marks a racing player that only pings gone after 5 s', () => {
+    const h = racingOf(2, 0);
+    h.wait(1).karts('a', [kart(1)]);
+    h.karts('b', [kart(2)]);
+    for (let k = 0; k < 10; k++) {
+      h.wait(0.5).say('b', { type: 'ping', t: k });
+      h.karts('a', [kart(1)]);
+    }
+    expect(h.status(2)).toBe('gone');
+    // Its kart records again bring it back.
+    h.karts('b', [kart(2)]);
+    expect(h.status(2)).toBe('racing');
+  });
+
+  it('counts any message as heard in the lobby', () => {
+    const h = lobbyOf(2);
+    h.wait(20).say('b', { type: 'ping', t: 1 });
+    expect(h.room.members.find((m) => m.slot === 2)?.heardAt).toBe(h.now);
+  });
+
+  it('goes at once when the only player still loading disconnects', () => {
+    const h = new Harness();
+    for (const n of ['a', 'b', 'c']) h.join(n);
+    h.settings('a', { seed: 7, version: 1, racers: 0 });
+    h.loaded('a');
+    h.loaded('b');
+    h.say('a', { type: 'start' });
+    expect(h.room.phase).toBe('loading');
+    const sent = h.wait(3).close('c');
+    expect(h.room.phase).toBe('racing');
+    expect(ofType(sent, 'a', 'go')[0]?.race.players).toEqual([1, 2]);
   });
 });
 
@@ -763,7 +845,7 @@ describe('the clock and the alarm', () => {
 
   it('asks for the earliest pending timer', () => {
     const h = racingOf(2, 0);
-    // The race is on: 5 s of silence from either player, 2 s from the host.
-    expect(h.last.alarm).toBe(h.now + cfg.online.takeOverAfter * S);
+    // The race is on: silence counts from the countdown's start, startLead after "go" is sent; 2 s from the host.
+    expect(h.last.alarm).toBe(h.now + (cfg.online.startLead + cfg.online.takeOverAfter) * S);
   });
 });
