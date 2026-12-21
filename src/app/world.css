@@ -461,6 +461,41 @@ body,
   font-size: 12px;
 }
 
+/* Online (M8.7d), the clock to the race's end once the first player has finished: under the time, in the accent. */
+.world-race-ends {
+  margin-top: 2px !important;
+  color: #1a7d77;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.world-race-ends[hidden] {
+  display: none;
+}
+
+/* Watching an online race (M8.7d): whose kart the camera is on, then every kart in its place, with its colour. */
+.world-watch-name {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.world-race-row.world-watch-row {
+  grid-template-columns: 2.2rem 0.75rem 1fr;
+  align-items: center;
+}
+
+.world-race-row.world-watch-row > span:nth-child(2) {
+  text-align: left;
+}
+
+.world-watch-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Quicker than the best (a sector), or the best (a lap): the accent. */
 .world-race-accent {
   color: #1a7d77;
@@ -523,6 +558,16 @@ body,
 
 .world-results-time {
   text-align: right;
+}
+
+/* The online results (M8.7d): a dot in each kart's colour between its place and its name. */
+.world-menu-body .world-results-online p.world-results-row {
+  grid-template-columns: 2.2rem 0.75rem 1fr 5.6rem;
+  align-items: center;
+}
+
+.world-results-online {
+  max-width: 18rem;
 }
 
 /* Still racing behind the card, or placed by distance with no time. */
