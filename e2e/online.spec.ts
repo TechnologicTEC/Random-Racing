@@ -1099,15 +1099,16 @@ test.describe('the race on the page (M8.7d)', () => {
             const at = items!.shown.things.find((thing) => thing.key === `${owner}:${id}`)?.position;
             const kart = race!.drawn.find(({ slot }) => slot === race!.slots[owner]);
             if (!at || !kart) return null;
-            const { x, z } = kart.velocity;
-            return { away: Math.hypot(at.x - kart.position.x, at.z - kart.position.z), speed: Math.hypot(x, z) };
+            const inRace = race!.karts[owner]!.position;
+            const from = (to: { x: number; z: number }): number => Math.hypot(at.x - to.x, at.z - to.z);
+            return { drawn: from(kart.position), inRace: from(inRace) };
           },
           undefined,
           { timeout: 90_000, polling: 'raf' },
         );
-        const { away, speed } = (await blast.jsonValue())!;
-        console.log(`a friend's Conch: ${away.toFixed(2)} m from its kart, at ${speed.toFixed(0)} m/s`);
-        expect(away).toBeLessThan(1);
+        const away = (await blast.jsonValue())!;
+        console.log(`a friend's Conch: ${away.drawn.toFixed(2)} m from its kart as drawn, ${away.inRace.toFixed(2)} m from where it is in the race`);
+        expect(away.drawn).toBeLessThan(1);
       } else {
         expect(await itemsOf(page)).toBeNull();
         expect(await itemsDrawn(page)).toBe(0);
