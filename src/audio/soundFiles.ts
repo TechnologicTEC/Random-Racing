@@ -11,7 +11,7 @@ export interface SoundFile {
   sha256: string;
   title: string;
   author: string;
-  licence: 'CC0' | 'CC-BY 3.0' | 'OGA-BY 3.0';
+  licence: 'CC0' | 'CC-BY 3.0' | 'CC-BY 4.0' | 'OGA-BY 3.0';
   source: string;
 }
 
@@ -50,10 +50,12 @@ export interface ItemSoundFile extends SoundFile {
   from: number;
   /** Its peak, 1 the most a file can hold: it is played at 1 / peak times its gain, so a quiet file is as loud as another. */
   peak: number;
+  /** For a recording that runs on past the sound wanted: played for `length` seconds, faded out over the last `fade` (M9.16). */
+  part?: { length: number; fade: number };
 }
 
 /**
- * The items' sounds (M9.8), picked by Tane by ear (2027-01-01). To play another file, change its row
+ * The items' sounds (M9.8), picked by Tane by ear (2027-01-01); the last six (M9.16) are first choices, until he picks. To play another file, change its row
  * here and in `public/sounds/LICENSE.md`; nothing else knows which file it is.
  */
 export const ITEM_SOUNDS = {
@@ -116,6 +118,71 @@ export const ITEM_SOUNDS = {
     source: 'https://github.com/zuujis-cc0/opengameart-sound-effect-11/blob/a9b33a0416afc42cff1f4fbbe86b80396819818d/3-pop-sounds/3pops/3pops/pop1.ogg',
     from: 0.137,
     peak: 0.31,
+  },
+  crab: {
+    path: 'items/crab.ogg',
+    sha256: 'b3ed00cd0113912a28b65f56488ecf66002ab7f3dba68a675eca81684f9b10d5',
+    title: 'wood_falling_05, 100 CC0 metal and wood SFX',
+    author: 'rubberduck',
+    licence: 'CC0',
+    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/100-CC0-wood-metal-SFX/wood_falling_05.ogg',
+    from: 0.014,
+    peak: 1.01,
+  },
+  conch: {
+    path: 'items/conch.mp3',
+    sha256: '8752aa80854dc8d7b589ce88504008ef30c18c59f920d6bc0bf60c568b2dc9a4',
+    title: 'French horn, sustained C, loudest layer (MOHorn_sus_C3_v4_1), VS Chamber Orchestra: Community Edition',
+    author: 'Versilian Studios (Sam Gossner, Simon Dalzell)',
+    licence: 'CC0',
+    source: 'https://github.com/nhNet/smr-samples/blob/eef9930eb85931781e9c19e4c782f3238fef0e00/vsco2/MOHorn_sus_C3_v4_1.mp3',
+    // A French horn: one note held for 8 s.
+    from: 0,
+    peak: 0.26,
+    part: { length: 1, fade: 0.3 },
+  },
+  parrot: {
+    path: 'items/parrot.ogg',
+    sha256: '8870a2036758011c97fda822cbca85cd4e491456e943cf32e64418876b894639',
+    title: 'Perruche',
+    author: 'Bubulcus',
+    licence: 'CC-BY 3.0',
+    source: 'https://commons.wikimedia.org/wiki/File:Perruche.ogg',
+    // The first two squawks of a run of them.
+    from: 0.19,
+    peak: 0.88,
+    part: { length: 0.52, fade: 0.05 },
+  },
+  wave: {
+    path: 'items/wave.ogg',
+    sha256: 'ca521a2bacb31f4c92f853ea1b2e812407c252632451439cac8076ec78c6cfd0',
+    title: 'ocean-wave-1, plinkfx',
+    author: 'Maximilian Feix',
+    licence: 'CC0',
+    source: 'https://github.com/Robj1925/free-sfx-library/blob/813cc8a0956de622a273504a2d173e1462894e3b/sounds/plinkfx/nature/ocean-wave-1.ogg',
+    // Begun part way up its swell, so it breaks half a second in.
+    from: 0.2,
+    peak: 0.64,
+  },
+  tick: {
+    path: 'items/tick.ogg',
+    sha256: 'b24e6d3fd46107dbd8863b882ccfcda6780587671e32c7f68823afba68018e3d',
+    title: 'hover-1, plinkfx',
+    author: 'Maximilian Feix',
+    licence: 'CC0',
+    source: 'https://github.com/Robj1925/free-sfx-library/blob/813cc8a0956de622a273504a2d173e1462894e3b/sounds/plinkfx/ui/hover-1.ogg',
+    from: 0,
+    peak: 0.85,
+  },
+  land: {
+    path: 'items/land.ogg',
+    sha256: 'd81f848c21504e2b9f1383f942ede62335488f39a8edbc4a248ed38831544c84',
+    title: 'UIClick_CasualMusicalConfirm_OS_01',
+    author: 'Oculus VR, LLC',
+    licence: 'CC-BY 4.0',
+    source: 'https://github.com/facebookincubator/Meta-open-sound/blob/a35af6ccc89efbb119778d41d12db03ecafb3889/corpora/oculus-audio-pack/ogg/UIClick_CasualMusicalConfirm_OS_01.ogg',
+    from: 0,
+    peak: 0.88,
   },
 } as const satisfies Record<string, ItemSoundFile>;
 

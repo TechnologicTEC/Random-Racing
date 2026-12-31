@@ -2292,12 +2292,19 @@ export interface SoundConfig {
    * The items' sounds (M9.8, `src/audio/itemSounds.ts`), recorded files each brought to the same peak first
    * (`ITEM_SOUNDS`), so a gain here means the same whichever file is picked. `gains`: your own box taken, Gust, Gale,
    * Seaweed, Coconut or Gull used, the `warning` cry of a gull nearly at you, a hit by seaweed (`squelch`), a coconut
-   * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Another kart's hits and pops are at
-   * `others` of those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or
-   * more is heard, nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.
+   * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Since M9.16: a `tick` with each
+   * picture as your item rolls and `land` as it stops; your Crab dropped, Conch blown, Parrot or Wave let go; a hit by a
+   * Crab (`nip` and `knock`), a Conch (`blast` and `knock`) or a Wave (`crash` and `knock`); your item taken by a Parrot (`robbed`),
+   * one `brought` by yours; and the `roar` of a Wave nearly at you. Another kart's hits and pops are at `others` of
+   * those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or more is heard,
+   * nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.
    */
   items: {
-    gains: Record<'box' | 'gust' | 'gale' | 'seaweed' | 'coconut' | 'gull' | 'warning' | 'squelch' | 'knock' | 'cry' | 'pop', number>;
+    gains: Record<
+      | 'box' | 'gust' | 'gale' | 'seaweed' | 'coconut' | 'gull' | 'warning' | 'squelch' | 'knock' | 'cry' | 'pop'
+      | 'tick' | 'land' | 'crab' | 'nip' | 'conch' | 'blast' | 'parrot' | 'robbed' | 'brought' | 'wave' | 'crash' | 'roar',
+      number
+    >;
     others: number;
     full: number;
     none: number;
@@ -3350,7 +3357,11 @@ export const config: GameConfig = {
     files: { countdown: 0.6, finish: 0.6 },
     // M9.8, Claude's starting values, for Tane to judge by ear: all under the countdown's 0.6, a hit the loudest.
     items: {
-      gains: { box: 0.25, gust: 0.25, gale: 0.4, seaweed: 0.15, coconut: 0.2, gull: 0.2, warning: 0.35, squelch: 0.45, knock: 0.5, cry: 0.3, pop: 0.35 },
+      gains: {
+        box: 0.25, gust: 0.25, gale: 0.4, seaweed: 0.15, coconut: 0.2, gull: 0.2, warning: 0.35, squelch: 0.45, knock: 0.5, cry: 0.3, pop: 0.35,
+        // M9.16: 17 ticks in two seconds, so each barely there. A Conch is loud enough to be a horn.
+        tick: 0.08, land: 0.25, crab: 0.15, nip: 0.35, conch: 0.35, blast: 0.45, parrot: 0.2, robbed: 0.4, brought: 0.3, wave: 0.25, crash: 0.5, roar: 0.35,
+      },
       others: 0.6,
       full: 15,
       none: 60,
@@ -3371,17 +3382,17 @@ export const config: GameConfig = {
   // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
   // M9.1, Claude's starting values, for Tane to judge at the check-in. A row every 450 m: 3 to 6 a lap of 1.4 to 3 km. Boxes
   // 4 m apart, three of the five in the racers' lanes (`racers.lanes`), 2 m inside the road's edges. Tane: the leader mostly
-  // Seaweed and Bubble, the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
+  // drops things and shields itself, from six items since M9.14; the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
   items: {
     rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
     back: 6,
     roll: 2,
-    // The four new items are given from M9.14 on, with their rules.
+    // M9.14: the table approved in plan mode (Tane, 2027-01-01). First place draws six items; a kart never the one it used last.
     deal: {
       backShare: 1 / 3,
-      front: { gust: 10, seaweed: 50, bubble: 40, coconut: 0, gull: 0, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
-      middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
-      back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35, crab: 0, conch: 0, parrot: 0, wave: 0 },
+      front: { gust: 10, seaweed: 22, bubble: 20, coconut: 0, gull: 0, gale: 0, crab: 20, conch: 16, parrot: 12, wave: 0 },
+      middle: { gust: 22, seaweed: 6, bubble: 6, coconut: 22, gull: 12, gale: 0, crab: 6, conch: 12, parrot: 14, wave: 0 },
+      back: { gust: 22, seaweed: 0, bubble: 0, coconut: 0, gull: 25, gale: 27, crab: 0, conch: 0, parrot: 10, wave: 16 },
     },
     // 2 s gains 0.34 s from top speed (1.5 s, the plan's, 0.27 s; its range is 0.3 to 0.6); a gale gains 1.1 s (M9.3).
     gust: { top: 1.15, accel: 20, time: 2 },

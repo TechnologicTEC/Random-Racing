@@ -429,10 +429,11 @@ describe('when a racer uses the four new items (M9.18)', () => {
     expect(parrot('hard', READY, { ahead: 300, holds: 'gust' })).toBe(true);
     // The leader robs behind it.
     expect(parrot('hard', READY, { ahead: -300, holds: 'gust' })).toBe(true);
+    // Another Parrot too, with nothing else to take (`rob.ts`).
+    expect(parrot('hard', READY, { ahead: 300, holds: 'parrot' })).toBe(true);
     for (const skill of SKILLS) {
       for (const after of [READY, USE[skill].longest + 0.1, 100]) {
         expect(parrot(skill, after, { ahead: 300 }), `${skill} ${after}`).toBe(false);
-        expect(parrot(skill, after, { ahead: 300, holds: 'parrot' }), `${skill} ${after}`).toBe(false);
         expect(parrot(skill, after, { ahead: 300, holds: 'gust', acting: { readyAt: 1e6 } }), `${skill} ${after}`).toBe(false);
       }
       expect(parrot(skill, USE[skill].longest + 0.1, { ahead: 300, holds: 'gust' }), skill).toBe(true);

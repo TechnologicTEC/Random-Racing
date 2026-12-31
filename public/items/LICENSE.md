@@ -1,8 +1,8 @@
 # Item models and icons
 
-The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Tane picked them on 2027-01-01; the Seaweed's, Bubble's and Coconut's icons are Claude's choices, which Tane left as they were.
+The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Tane picked them on 2027-01-01; the Seaweed's, Bubble's and Coconut's icons are Claude's choices, which Tane left as they were. The Crab's, Conch's, Parrot's and Big Wave's icons (M9.16) are Claude's first choices, until Tane picks.
 
-Every file is pinned by its SHA-256 (`e2e/itemsView.spec.ts` checks them, with their credits here). They are copied unchanged from their sources, but for the Crab, the Conch and the Parrot (M9.15; Claude's first choices, until Tane has picked): those are cut down to what the game reads by `tools/cutModel.mjs`, and their rows give the SHA-256 of the file each was cut from and what was changed. The Big Wave is built in the game's own code. As the game draws them, the models are turned and sized, the kelp is laid flat, and each triangle's colour is read once from the file's material or picture: no picture of theirs is drawn.
+Every file is pinned by its SHA-256 (`e2e/itemsView.spec.ts` checks them, with their credits here). They are copied unchanged from their sources, but for the Crab, the Conch and the Parrot (M9.15; Claude's choices, which Tane kept on 2027-01-01): those are cut down to what the game reads by `tools/cutModel.mjs`, and their rows give the SHA-256 of the file each was cut from and what was changed. The Big Wave is built in the game's own code. As the game draws them, the models are turned and sized, the kelp is laid flat, and each triangle's colour is read once from the file's material or picture: no picture of theirs is drawn.
 
 ## Models
 
@@ -29,6 +29,10 @@ White shapes on a black square: the square is each file's first path, to be hidd
 | `icons/coconuts.svg` | the Coconut | coconuts | Delapouite | CC-BY 3.0 | https://game-icons.net/1x1/delapouite/coconuts.html | `2dc82cc2debb4f8d97b39fa38ab7cd9beeb34fe79d71f831bc4d7bbdaf90505a` |
 | `icons/seagull.svg` | the Gull | seagull | Delapouite | CC-BY 3.0 | https://game-icons.net/1x1/delapouite/seagull.html | `eeeb9ac3a0a86e6db5c20f807fc9991b612fa1703da7490c358851a7f1ff7cc4` |
 | `icons/whirlwind.svg` | the Gale | whirlwind | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/whirlwind.html | `5ae969795fd335cd06c0de9cbeb2887895358ac072053142288ce1993ef11eef` |
+| `icons/sad-crab.svg` | the Crab | sad-crab | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/sad-crab.html | `8bc73295d5ea5cb5dce968618d3f7153d2264efdf332e354934f532f81cd0f5d` |
+| `icons/spiral-shell.svg` | the Conch | spiral-shell | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/spiral-shell.html | `525dd5545061cc613df40f0f45f5bcd4892c976f2f3bdddbb848f3767cfd4ff4` |
+| `icons/parrot-head.svg` | the Parrot | parrot-head | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/parrot-head.html | `93ec5284238184155e398b9896fd377255d98cd73ae4679cf5a026908419cddb` |
+| `icons/big-wave.svg` | the Big Wave | big-wave | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/big-wave.html | `057e4a61208d62defeed10a27a3c4d01f56e7a98a0c2b0ea0bfab68a30cc197e` |
 
 ## Credits
 
@@ -36,7 +40,7 @@ These need their authors named (here, and in the game's `README.md`):
 
 - **"Flying seagull"** and **"Kelp"** by **Poly by Google**, https://poly.pizza/m/6Tpj_vcWP3f and https://poly.pizza/m/4cFllH6Iazk, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
 - **"Seashell"** and **"Parrot"** by **Poly by Google**, https://poly.pizza/m/5ovn4mnRejL and https://poly.pizza/m/dpl7B31PqWX, and **"Crab"** by **jeremy**, https://poly.pizza/m/bmZ6-LnPmp0, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). All three were changed: cut down, as their rows above say.
-- **"wind-slap"**, **"bubbles"** and **"whirlwind"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, https://game-icons.net, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+- **"wind-slap"**, **"bubbles"**, **"whirlwind"**, **"sad-crab"**, **"spiral-shell"**, **"parrot-head"** and **"big-wave"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, https://game-icons.net, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
 
 ## The licences
 

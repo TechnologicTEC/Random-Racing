@@ -19,7 +19,7 @@ export const ITEM_CARD_MARKUP = `
 /** Writes an item card out, each part only when it changes; hides it for null. */
 export interface ItemCardView {
   show(card: ItemCard | null): void;
-  /** Fetches the items' pictures, so the first item taken has its own at once. */
+  /** Fetches the items' pictures, all ten, so the first roll has each at once. */
   loadIcons(): void;
 }
 
@@ -35,20 +35,44 @@ export function createItemCardView(box: HTMLElement, base: string): ItemCardView
     element.hidden = text === '';
   };
   let iconShown = '';
+  /** Which picture of a roll was shown last, 0 for none. */
+  let countShown = 0;
+  /** Kept, so the browser keeps the pictures ready to draw: one that came late would leave a gap in the roll. */
+  const pictures: HTMLImageElement[] = [];
+  /**
+   * The picture's small movement (M9.16), its look in the style sheet: a step for each new one of a roll, two of a kind
+   * in turn since a movement named again does not start again; a bounce as it lands. None for a card that was away
+   * meanwhile, nor left behind for the next item.
+   */
+  const move = (card: ItemCard): void => {
+    const count = card.rolling?.count ?? 0;
+    if (count > 0) {
+      if (count !== countShown) icon.dataset.move = icon.dataset.move === 'step' ? 'step-again' : 'step';
+    } else if (!card.held) delete icon.dataset.move;
+    else if (countShown > 0) icon.dataset.move = 'land';
+    countShown = count;
+  };
   return {
     show(card) {
       box.hidden = !card?.shown;
-      if (!card?.shown) return;
-      write(alert, card.alert);
-      held.hidden = card.held === null;
-      if (card.held) {
-        // The pictures are white on a black square: used as a mask by their brightness, in the card's own teal.
-        if (iconShown !== card.held.icon) icon.style.maskImage = `url("${address(card.held.icon)}")`;
-        iconShown = card.held.icon;
-        write(name, card.held.name);
-        write(key, card.held.key);
-        write(hint, card.held.hint);
+      if (!card?.shown) {
+        delete icon.dataset.move;
+        countShown = 0;
+        return;
       }
+      write(alert, card.alert);
+      const picture = card.rolling ?? card.held;
+      held.hidden = picture === null;
+      held.toggleAttribute('data-rolling', card.rolling !== null);
+      if (picture) {
+        // The pictures are white on a black square: used as a mask by their brightness, in the card's own teal.
+        if (iconShown !== picture.icon) icon.style.maskImage = `url("${address(picture.icon)}")`;
+        iconShown = picture.icon;
+        write(name, card.held?.name ?? '');
+        write(key, card.held?.key ?? '');
+        write(hint, card.held?.hint ?? '');
+      }
+      move(card);
       for (const row of acting) {
         const now = card.acting.find((item) => item.kind === row.dataset.acting);
         row.hidden = !now;
@@ -59,11 +83,13 @@ export function createItemCardView(box: HTMLElement, base: string): ItemCardView
       }
     },
     loadIcons() {
+      if (pictures.length > 0) return;
       for (const file of Object.values(ITEM_ICONS)) {
         const picture = new Image();
         // As a mask is fetched, so the browser keeps the one copy for both.
         picture.crossOrigin = 'anonymous';
         picture.src = address(file);
+        pictures.push(picture);
       }
     },
   };

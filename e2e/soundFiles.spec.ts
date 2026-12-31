@@ -14,9 +14,9 @@ const readme = readFileSync(new URL('../../README.md', root), 'utf8');
 
 test.describe('the sound files (M6.4g)', () => {
   test('are the countdown, the gravel, the finish, the six of the items, the six tracks of music and the results loop', () => {
-    expect(ALL_SOUND_FILES).toHaveLength(16);
-    expect(new Set(ALL_SOUND_FILES.map((file) => file.path)).size).toBe(16);
-    expect(ALL_SOUND_FILES.filter((file) => file.path.startsWith('items/'))).toHaveLength(6);
+    expect(ALL_SOUND_FILES).toHaveLength(22);
+    expect(new Set(ALL_SOUND_FILES.map((file) => file.path)).size).toBe(22);
+    expect(ALL_SOUND_FILES.filter((file) => file.path.startsWith('items/'))).toHaveLength(12);
   });
 
   test('are each in public/sounds, unchanged: their SHA-256 as listed', () => {
@@ -38,7 +38,7 @@ test.describe('the sound files (M6.4g)', () => {
 
   test('are each free to use, and credited in public/sounds/LICENSE.md with their author, licence and source', () => {
     for (const file of ALL_SOUND_FILES) {
-      expect(['CC0', 'CC-BY 3.0', 'OGA-BY 3.0']).toContain(file.licence);
+      expect(['CC0', 'CC-BY 3.0', 'CC-BY 4.0', 'OGA-BY 3.0']).toContain(file.licence);
       for (const part of [file.path, file.author, file.licence, file.source, file.sha256]) expect(licence, `${file.path}: ${part}`).toContain(part);
     }
   });

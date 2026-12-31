@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { config, GENERATOR_VERSION } from './config';
-import { ITEM_KINDS } from './sim/items/types';
+import { ITEM_KINDS, type ItemKind } from './sim/items/types';
 import { hashHandling } from './sim/record';
 
 describe('config', () => {
@@ -250,16 +250,18 @@ describe('config.items (M9.1)', () => {
     expect(hashHandling(changed)).toBe(hashHandling(config));
   });
 
-  it('gives each band the items Tane chose: the front traps and shields, the back the Gull and the Gale', () => {
+  it('gives each band the items Tane chose: the front six, mostly what guards a lead, the back what wins places (M9.14)', () => {
     const { front, middle, back } = config.items.deal;
     const total = (band: Record<string, number>): number => Object.values(band).reduce((a, b) => a + b, 0);
     for (const band of [front, middle, back]) {
       expect(Object.keys(band).sort()).toEqual([...ITEM_KINDS].sort());
       expect(total(band)).toBe(100);
     }
-    expect(front.seaweed + front.bubble).toBeGreaterThanOrEqual(80);
-    expect(back.gull + back.gale).toBeGreaterThanOrEqual(60);
-    expect([front.gale, front.gull, front.coconut, middle.gale, back.seaweed, back.bubble]).toEqual([0, 0, 0, 0, 0, 0]);
+    // The table in docs/plan/M9-power-ups.md, "What a box gives", in the order of ITEM_KINDS.
+    const row = (band: Readonly<Record<ItemKind, number>>): number[] => ITEM_KINDS.map((kind) => band[kind]);
+    expect(row(front)).toEqual([10, 22, 20, 0, 0, 0, 20, 16, 12, 0]);
+    expect(row(middle)).toEqual([22, 6, 6, 22, 12, 0, 6, 12, 14, 0]);
+    expect(row(back)).toEqual([22, 0, 0, 0, 25, 27, 0, 0, 10, 16]);
   });
 
   it('puts five boxes across the road, inside its edges', () => {

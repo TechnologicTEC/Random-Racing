@@ -28,7 +28,15 @@ describe('who a Parrot robs (M9.13)', () => {
     expect(robTarget(0, ...race(['parrot', null, null]), CLOCK)).toBe(-1);
   });
 
-  it('is not a kart whose item still rolls, nor one that holds a Parrot', () => {
+  it('is a kart that holds a Parrot only when nobody that way holds anything else: two with a Parrot each would be stuck', () => {
+    expect(robTarget(0, ...race(['parrot', 'parrot']), CLOCK)).toBe(1);
+    expect(robTarget(1, ...race(['parrot', 'parrot']), CLOCK)).toBe(0);
+    expect(robTarget(3, ...race(['gust', 'parrot', 'parrot', 'parrot']), CLOCK)).toBe(0);
+    expect(robTarget(3, ...race([null, 'parrot', 'parrot', 'parrot']), CLOCK)).toBe(2);
+    expect(robTarget(1, ...race(['parrot', 'parrot'], {}, { 0: CLOCK + 1 }), CLOCK)).toBe(-1);
+  });
+
+  it('is not a kart whose item still rolls, and passes over one that holds a Parrot for one with another item', () => {
     expect(robTarget(2, ...race(['gust', 'gull', 'parrot'], {}, { 1: CLOCK + 1 }), CLOCK)).toBe(0);
     expect(robTarget(2, ...race(['gust', 'gull', 'parrot'], {}, { 1: CLOCK }), CLOCK)).toBe(1);
     expect(robTarget(2, ...race(['gust', 'parrot', 'parrot']), CLOCK)).toBe(0);

@@ -1,23 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../config';
 import { createCarSound, type CarSound } from './carSound';
-import { ITEM_SOUNDS, SOUND_FILES, type ItemSoundName } from './soundFiles';
+import { ITEM_SOUNDS, SOUND_FILES, type ItemSoundFile, type ItemSoundName } from './soundFiles';
 
 /**
  * The recorded files as the page plays them (M9.8), on a made-up Web Audio that only writes down what was started: which
- * file, from where in it, and at what gain. What is heard is for the browser and the ear.
+ * file, from where in it, at what gain, and when it is stopped if it is not left to its end. What is heard is for the browser and the ear.
  */
 interface Started {
   file: string;
   from: number;
   gain: number;
+  /** When it stops, and the loudness it is taken to on the way, each with its time. */
+  until?: number;
+  fade?: [number, number][];
 }
 
 const ITEMS = Object.keys(ITEM_SOUNDS) as ItemSoundName[];
 
 /** A made-up audio context: every node connects to the next, and a file played once is written down with its gain. */
 function fakeContext(started: Started[]): AudioContext {
-  const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const param = () => {
+    const moves: [number, number][] = [];
+    const note = (value: number, at: number): void => void moves.push([value, at]);
+    return { value: 0, moves, setTargetAtTime() {}, setValueAtTime: note, linearRampToValueAtTime: note, exponentialRampToValueAtTime() {} };
+  };
   const node = () => {
     const made = {
       gain: param(),
@@ -26,14 +33,19 @@ function fakeContext(started: Started[]): AudioContext {
       playbackRate: param(),
       buffer: null as { file?: string } | null,
       loop: false,
-      next: null as { gain: { value: number } } | null,
-      connect(to: { gain: { value: number } }) {
+      next: null as { gain: ReturnType<typeof param> } | null,
+      written: null as Started | null,
+      connect(to: { gain: ReturnType<typeof param> }) {
         made.next = to;
       },
       start(_when = 0, from = 0) {
-        if (made.buffer?.file !== undefined && !made.loop) started.push({ file: made.buffer.file, from, gain: made.next!.gain.value });
+        if (made.buffer?.file === undefined || made.loop) return;
+        made.written = { file: made.buffer.file, from, gain: made.next!.gain.value };
+        started.push(made.written);
       },
-      stop() {},
+      stop(at = 0) {
+        if (made.written) Object.assign(made.written, { until: at, fade: made.next!.gain.moves });
+      },
     };
     return made;
   };
@@ -93,19 +105,30 @@ describe('the items sound files on the page (M9.8)', () => {
     expect(sound.status().files).toEqual({ countdown: 'ready', gravel: 'ready', finish: 'ready' });
     sound.playFile('gull');
     expect(sound.status().played).toEqual({ countdown: 0, finish: 0 });
-    expect(sound.status().items.played).toEqual({ box: 0, gust: 0, seaweed: 0, coconut: 0, gull: 1, bubble: 0 });
+    expect(sound.status().items.played).toEqual({ box: 0, gust: 0, seaweed: 0, coconut: 0, gull: 1, bubble: 0, crab: 0, conch: 0, parrot: 0, wave: 0, tick: 0, land: 0 });
   });
 
   it('play past the silence they begin with, brought to one loudness, times the gain asked for', async () => {
     const sound = make();
     await loaded(sound);
     for (const name of ITEMS) {
-      const { path, from, peak } = ITEM_SOUNDS[name];
+      const { path, from, peak, part }: ItemSoundFile = ITEM_SOUNDS[name];
       started.length = 0;
       expect(sound.playFile(name, undefined, 0.25), name).toBe(true);
-      expect(started, name).toEqual([{ file: `/there/sounds/${path}`, from, gain: 0.25 / peak }]);
+      const ends = part && { until: part.length, fade: [[0.25 / peak, part.length - part.fade], [0, part.length]] };
+      expect(started, name).toEqual([{ file: `/there/sounds/${path}`, from, gain: 0.25 / peak, ...ends }]);
     }
     expect(ITEM_SOUNDS.bubble.from).toBeGreaterThan(0.13);
+  });
+
+  it('stop part way, faded out, where a recording runs on past the sound wanted: the horn and the parakeet (M9.16)', () => {
+    const parts = ITEMS.filter((name) => (ITEM_SOUNDS[name] as ItemSoundFile).part);
+    expect(parts).toEqual(['conch', 'parrot']);
+    for (const name of parts) {
+      const { part }: ItemSoundFile = ITEM_SOUNDS[name];
+      expect(part!.length, name).toBeLessThanOrEqual(1.2);
+      expect(part!.fade, name).toBeLessThan(part!.length);
+    }
   });
 
   it('take a gain from 0 to 1 only', async () => {
@@ -159,6 +182,11 @@ describe('config.sound.items: on the restrained side (M9.8)', () => {
     expect(gains.squelch).toBeGreaterThan(gains.seaweed);
     expect(gains.knock).toBeGreaterThan(gains.coconut);
     expect(gains.cry).toBeGreaterThan(gains.gull);
+    // The four of M9.16: losing an item is louder than gaining one.
+    expect(gains.nip).toBeGreaterThan(gains.crab);
+    expect(gains.blast).toBeGreaterThan(gains.conch);
+    expect(gains.crash).toBeGreaterThan(gains.wave);
+    expect(gains.robbed).toBeGreaterThan(gains.brought);
     expect(others).toBeLessThan(1);
   });
 

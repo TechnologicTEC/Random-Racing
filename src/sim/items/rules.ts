@@ -3,6 +3,7 @@ import type { Hasher } from '../../core/hash';
 import { clamp, smoothstep } from '../../core/scalar';
 import { bandOf, dealItem } from './deal';
 import type { RoadWorld } from './road';
+import { robTarget } from './rob';
 import { placeBoxes, type RowsWorld } from './rows';
 import { EFFECT, itemNumber, THING_KINDS, type BoxSpot, type ItemAsk, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type ItemStep, type KartAid, type KartItems, type Thing, type ThingKind } from './types';
 
@@ -18,6 +19,8 @@ import { EFFECT, itemNumber, THING_KINDS, type BoxSpot, type ItemAsk, type ItemK
 /** The items' times in whole steps, worked out once. */
 export interface ItemSteps {
   back: number;
+  /** What a box gave cannot be used before this. */
+  roll: number;
   gust: number;
   gale: number;
   /** After a Gale: held to the road while it slows. */
@@ -28,11 +31,16 @@ export interface ItemSteps {
   seaweed: number;
   coconut: number;
   gull: number;
+  /** A Crab cannot hit its owner before `crabArm`. */
+  crabArm: number;
   crab: number;
   conch: number;
-  /** Its flight, and the wait for word of what it found. */
+  /** A Parrot is at its target after `flight`, and gone after `parrot`: its flight, and the wait for word of what it found. */
+  flight: number;
   parrot: number;
   wave: number;
+  /** A Wave does not hit a kart whose Bubble took a hit within this: it is still going by. */
+  passing: number;
   /** A hit: spun out for `spin`, then nothing hits the kart for `safe` more. */
   spin: number;
   safe: number;
@@ -69,6 +77,12 @@ const MOST_STEPS = 6;
 const MOST_THINGS = 16;
 const NEWS_AHEAD = 2;
 
+/**
+ * How long a Wave may take to go by a kart, in seconds: over twice what one at top speed needs. A state says when a
+ * Bubble last popped but not on what, so within this a Wave spares the kart, whatever took the Bubble.
+ */
+const PASSING = 0.5;
+
 export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConfig, 'items' | 'sim'>, seed: number): ItemRules {
   const { items } = cfg;
   const steps = (seconds: number): number => Math.round(seconds * cfg.sim.stepsPerSecond);
@@ -77,6 +91,7 @@ export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConf
     boxes: placeBoxes(world, cfg),
     steps: {
       back: steps(items.back),
+      roll: steps(items.roll),
       gust: steps(items.gust.time),
       gale: steps(items.gale.time),
       settle: steps(items.gale.settle.time),
@@ -85,10 +100,13 @@ export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConf
       seaweed: steps(items.seaweed.time),
       coconut: steps(items.coconut.time),
       gull: steps(items.gull.time),
+      crabArm: steps(items.crab.arm),
       crab: steps(items.crab.time),
       conch: steps(items.conch.time),
+      flight: steps(items.parrot.time),
       parrot: steps(items.parrot.time + items.parrot.wait),
       wave: steps(items.wave.time),
+      passing: steps(PASSING),
       spin: steps(items.hit.time),
       safe: steps(items.hit.safe),
       ahead: steps(NEWS_AHEAD),
@@ -130,8 +148,9 @@ export function startItems(rules: ItemRules, count: number): ItemsState {
  * Moves a race's items on to `ask.clock`. The state given is left as it was.
  *
  * In order: the news heard; what has run out; then for the karts judged here, the items used, the boxes reached, and
- * the things that meet them. An item is used before a box is reached, so one hand serves for both on one step. A clock
- * that stands still or is put back takes no time: only the news counts, and the state's clock stays.
+ * the things that meet them. An item is used before a box is reached, so one hand serves for both on one step, and before
+ * a Parrot comes for it. A clock that stands still or is put back takes no time: only the news counts, and the state's
+ * clock stays.
  */
 export function stepItems(state: ItemsState, ask: ItemAsk, rules: ItemRules): ItemStep {
   const clock = Math.max(state.clock, ask.clock);
@@ -161,44 +180,67 @@ export function stepItems(state: ItemsState, ask: ItemAsk, rules: ItemRules): It
   if (clock > state.clock) {
     next.karts.forEach((kart, k) => {
       const { press, racing, gone } = karts[k]!;
-      // A press while spun out is lost, as one before "go" is: a hit costs its whole second.
+      // A press while spun out is lost, as one before "go" is: a hit costs its whole second. So is one while the item rolls.
       const free = racing && !gone && !(effectOf(kart, clock, rules) & EFFECT.spun);
-      if (judged[k] && free && press && !kart.pressed && kart.held !== null) decide(useOf(k, kart.held, clock, karts, rules));
+      if (judged[k] && free && press && !kart.pressed && usable(kart, clock)) {
+        const news = useOf(k, kart.held!, next, karts, rules);
+        if (news) decide(news);
+      }
       kart.pressed = press;
     });
     next.karts.forEach((kart, k) => {
       const at = karts[k]!;
       if (!judged[k] || !at.racing || at.gone || at.away || kart.held !== null) return;
+      // Its hand is kept free for what its Parrot brings.
+      if (next.things.some((thing) => thing.kind === 'parrot' && thing.owner === k)) return;
       const box = rules.boxes.findIndex((spot, b) => standsAt(next.boxes[b]!.backAt, clock, rules) && reachesBox(at, spot, clock - from, rules));
       if (box < 0) return;
       // Its place, the leader and the number racing are those of the karts still in the race.
       const still = karts.filter((other) => !other.gone).sort((a, b) => a.place - b.place);
-      const item = dealItem(rules.seed, k, box, clock, bandOf(still.indexOf(at) + 1, still.length, rules), still[0]!.metres - at.metres, rules);
+      const item = dealItem(rules.seed, k, box, clock, bandOf(still.indexOf(at) + 1, still.length, rules), still[0]!.metres - at.metres, rules, kart.used);
       decide({ type: 'take', kart: k, clock, item, id: box, along: 0, off: 0, other: -1 });
     });
   }
+  const blasts = next.things.filter((thing) => thing.kind === 'conch' && judged[thing.owner]);
   for (const thing of [...next.things]) {
     // A thing first heard of just now has been on its way since it was let go: it is judged from then.
     const since = before.has(thing) || jumped ? Math.max(from, thing.bornAt) : thing.bornAt;
-    const news = meeting(thing, since, next, ask, rules);
-    if (news) decide(news);
+    // A Conch clears what is in its blast before that can meet its owner. What meets another kart on this step does.
+    const clearers = goesOn(thing.kind) ? [] : blasts.map((blast) => blast.owner).filter((owner) => blasted(thingPlace(thing, clock, karts, rules), karts[owner]!, 0, rules) !== null);
+    const met = meetings(thing, since, next, ask, clearers, rules);
+    met.forEach(decide);
+    if (met.length === 0 && clearers.length > 0) decide({ type: 'block', kart: clearers[0]!, clock, item: thing.kind, id: thing.id, along: 0, off: 0, other: thing.owner });
   }
 
   const struck = new Set(told.filter((news) => news.type === 'hit').map((news) => news.kart));
   return { state: next, told, aids: next.karts.map((kart, k) => (judged[k] ? aidOf(kart, clock, struck.has(k), rules) : null)) };
 }
 
-/** The news of a kart using its item. */
-function useOf(k: number, item: ItemKind, clock: number, karts: readonly ItemKart[], rules: ItemRules): ItemNews {
+/** Whether a kart holds an item it can use now: not one still rolling, nor one that news dated ahead of this clock brought it. */
+function usable({ held, readyAt, tookAt }: KartItems, clock: number): boolean {
+  return held !== null && clock >= readyAt && clock > tookAt;
+}
+
+/** The news of a kart using its item; null for a Parrot with nobody to rob, which is kept. */
+function useOf(k: number, item: ItemKind, { clock, karts: held }: ItemsState, karts: readonly ItemKart[], rules: ItemRules): ItemNews | null {
   const at = karts[k]!;
-  const along = wrap(item === 'seaweed' ? at.along - rules.items.seaweed.drop : at.along, rules.length);
-  // Seaweed and a coconut are held to the road, for a kart beside it; a gull flies from where the kart is.
-  const half = rules.half[Math.floor(along / rules.spacing) % rules.half.length]!;
-  const off = item === 'seaweed' || item === 'coconut' ? clamp(at.off, -half, half) : at.off;
-  const ahead = item === 'gull' ? nextAhead(at, karts) : -1;
+  const target = item === 'gull' ? nextAhead(at, karts) : item === 'parrot' ? robTarget(k, karts, held, clock) : -1;
+  if (item === 'parrot' && target < 0) return null;
+  const along = wrap(item === 'seaweed' || item === 'crab' ? at.along - rules.items[item].drop : at.along, rules.length);
   // Rounded as the message carries them, so a thing is in exactly the same place on every computer.
-  const start = isThing(item) ? { id: clock & 0xffff, along: Math.fround(along), off: Math.fround(off) } : { id: 0, along: 0, off: 0 };
-  return { type: 'use', kart: k, clock, item, ...start, other: ahead };
+  const start = isThing(item) ? { id: clock & 0xffff, along: Math.fround(along), off: Math.fround(startOff(item, at.off, along, rules)) } : { id: 0, along: 0, off: 0 };
+  return { type: 'use', kart: k, clock, item, ...start, other: target };
+}
+
+/**
+ * How far across a thing starts, its kart at `off`. Seaweed, a coconut and a crab are held to the road, for a kart beside
+ * it, a crab inside where it turns; a Wave is the road's whole width; the rest start where the kart is.
+ */
+function startOff(kind: ThingKind, off: number, along: number, rules: ItemRules): number {
+  if (kind === 'wave') return 0;
+  if (kind === 'crab') return clamp(off, -turnsAt(along, rules), turnsAt(along, rules));
+  const half = halfAt(along, rules);
+  return kind === 'seaweed' || kind === 'coconut' ? clamp(off, -half, half) : off;
 }
 
 /** The kart a gull let go now flies to: the next one ahead still in the race; -1 when there is none, or it has finished. */
@@ -225,44 +267,120 @@ function reachesBox(kart: ItemKart, box: BoxSpot, steps: number, rules: ItemRule
 }
 
 /**
- * Whether a thing meets a kart judged here between step `since` and now, and what comes of it; null if it meets none.
+ * What comes of a thing meeting the karts judged here between step `since` and now; empty if it meets none. `clearers`
+ * are the karts whose Conch clears it on this step, so it does not meet them.
  *
- * Seaweed and coconuts hit the first kart they reach, but pass one that nothing can hit and stay. A gull has its target
- * alone: reaching it is the end of the gull, whatever comes of it, but a target that has finished, or gone from the race,
- * lets it fly on. A Bubble takes the hit.
+ * Seaweed, crabs and coconuts hit the first kart they reach, but pass one that nothing can hit and stay. A gull has its
+ * target alone: reaching it is the end of the gull, whatever comes of it, but a target that has finished, or gone from
+ * the race, lets it fly on. A Conch's blast and a Wave hit every kart they reach, each once, and go on. A Bubble takes
+ * the hit.
  */
-function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged }: ItemAsk, rules: ItemRules): ItemNews | null {
+function meetings(thing: Thing, since: number, state: ItemsState, ask: ItemAsk, clearers: readonly number[], rules: ItemRules): ItemNews[] {
+  const { karts, judged } = ask;
   const { clock } = state;
-  // The four of M9.13 do nothing yet: their rules are M9.14's, and no box gives them before.
-  if (thing.kind === 'crab' || thing.kind === 'conch' || thing.kind === 'parrot' || thing.kind === 'wave') return null;
+  if (thing.kind === 'parrot') return clearers.includes(thing.target) ? [] : robbery(thing, state, ask, rules);
   const gull = thing.kind === 'gull';
-  const here = thingAlong(thing, clock, rules);
-  let met = -1;
+  const lies = thing.kind === 'seaweed' || thing.kind === 'crab';
+  const arm = thing.kind === 'crab' ? rules.steps.crabArm : rules.steps.arm;
+  let met: number[] = [];
   let soonest = Infinity;
   for (const [k, kart] of karts.entries()) {
-    if (!judged[k] || !kart.racing || kart.gone) continue;
-    if (gull ? k !== thing.target : k === thing.owner && thing.kind === 'coconut') continue;
-    if (!gull && (kart.away || shielded(state.karts[k]!, clock))) continue;
-    if (thing.kind !== 'gull' && Math.abs(kart.off - thing.off) > rules.items[thing.kind].reach) continue;
-    const start = k === thing.owner ? Math.max(since, thing.bornAt + rules.steps.arm) : since;
+    const items = state.karts[k]!;
+    if (!judged[k] || !kart.racing || kart.gone || clearers.includes(k)) continue;
+    if (gull ? k !== thing.target : k === thing.owner && !lies) continue;
+    if (!gull && (kart.away || shielded(items, clock))) continue;
+    if (goesOn(thing.kind) && spared(thing, items, clock, rules)) continue;
+    const start = k === thing.owner ? Math.max(since, thing.bornAt + arm) : since;
     if (start >= clock) continue;
-    // How far ahead of the thing the kart is, and by how much that changed since `start`. Where the kart was then is
-    // worked back from its speed: the rules are told only where it is.
-    const ahead = shortWay(kart.along - here, rules.length);
-    const change = (kart.speed - speedOf(thing.kind, rules)) * (clock - start) * rules.dt;
-    // A gull strikes as it comes level; a step of its flight past that makes up for what the kart's speed does not say.
-    const [behind, before] = thing.kind === 'gull' ? [-rules.items.gull.speed * rules.dt, 0] : [-rules.items[thing.kind].reach, rules.items[thing.kind].reach];
-    const when = entered(ahead, change, behind, before);
-    if (when === null) continue;
-    // As a step of the clock, so karts judged from different steps compare.
-    const at = start + when * (clock - start);
-    if (at < soonest) [met, soonest] = [k, at];
+    const at = reaches(thing, kart, start, clock, karts, rules);
+    if (at === null) continue;
+    if (goesOn(thing.kind)) met.push(k);
+    else if (at < soonest) [met, soonest] = [[k], at];
   }
-  if (met < 0) return null;
-  const items = state.karts[met]!;
-  // What nothing can hit needs no Bubble, and keeps it.
-  const type = karts[met]!.away || shielded(items, clock) ? 'block' : clock < items.bubbleUntil ? 'pop' : 'hit';
-  return { type, kart: met, clock, item: thing.kind, id: thing.id, along: 0, off: 0, other: thing.owner };
+  return met.map((k) => {
+    const items = state.karts[k]!;
+    // What nothing can hit needs no Bubble, and keeps it.
+    const type = karts[k]!.away || shielded(items, clock) ? 'block' : clock < items.bubbleUntil ? 'pop' : 'hit';
+    return { type, kart: k, clock, item: thing.kind, id: thing.id, along: 0, off: 0, other: thing.owner };
+  });
+}
+
+/**
+ * When a thing first reached a kart between step `start` and now, as a step of the clock, so karts judged from different
+ * steps compare; null if it did not. Where the kart was at `start` is worked back from its speed: the rules are told only
+ * where it is.
+ */
+function reaches(thing: Thing, kart: ItemKart, start: number, clock: number, karts: readonly ItemKart[], rules: ItemRules): number | null {
+  const time = (clock - start) * rules.dt;
+  /** From when the kart is `low` to `high` metres ahead of the thing. */
+  const comes = (low: number, high: number): number | null =>
+    entered(shortWay(kart.along - thingAlong(thing, clock, rules), rules.length), (kart.speed - speedOf(thing.kind, rules)) * time, low, high);
+  let when: number | null = null;
+  switch (thing.kind) {
+    case 'seaweed':
+    case 'coconut': {
+      const { reach } = rules.items[thing.kind];
+      if (Math.abs(kart.off - thing.off) <= reach) when = comes(-reach, reach);
+      break;
+    }
+    case 'gull':
+      // It strikes as it comes level; a step of its flight past that makes up for what the kart's speed does not say.
+      when = comes(-rules.items.gull.speed * rules.dt, 0);
+      break;
+    case 'wave':
+      if (onRoad(kart, rules)) when = comes(-rules.items.wave.reach, rules.items.wave.reach);
+      break;
+    case 'conch':
+      when = blasted(kart, karts[thing.owner]!, (kart.speed - karts[thing.owner]!.speed) * time, rules);
+      break;
+    case 'crab':
+      return crabReaches(thing, kart, start, clock, rules);
+    case 'parrot':
+      return null;
+  }
+  return when === null ? null : start + when * (clock - start);
+}
+
+/**
+ * When something came into a Conch's blast, as `entered` says it: `place` now, its way along from the kart that blew it
+ * having changed by `change`. The blast is round that kart, wherever it goes.
+ */
+function blasted(place: { along: number; off: number }, owner: ItemKart, change: number, rules: ItemRules): number | null {
+  const across = place.off - owner.off;
+  const { radius } = rules.items.conch;
+  if (Math.abs(across) > radius) return null;
+  const most = Math.sqrt(radius * radius - across * across);
+  return entered(shortWay(place.along - owner.along, rules.length), change, -most, most);
+}
+
+/** As `reaches`, for a Crab: it goes across while the kart goes by, so each step asks for both ways at the same moment. */
+function crabReaches(thing: Thing, kart: ItemKart, start: number, clock: number, rules: ItemRules): number | null {
+  const { reach } = rules.items.crab;
+  const ahead = shortWay(kart.along - thing.along, rules.length);
+  const moved = kart.speed * rules.dt;
+  for (let step = start + 1; step <= clock; step++) {
+    const along = inside(ahead - moved * (clock - step), moved, -reach, reach);
+    if (!along) continue;
+    const off = crabOff(thing, step, rules);
+    const across = inside(kart.off - off, crabOff(thing, step - 1, rules) - off, -reach, reach);
+    if (across && Math.max(along[0], across[0]) <= Math.min(along[1], across[1])) return step - 1 + Math.max(along[0], across[0]);
+  }
+  return null;
+}
+
+/**
+ * What a Parrot found, once it is at its target, on the computer that drives that: the item it takes (`rob`), or that
+ * there was none to take (`block`). It is no hit, so nothing that stops one stops it. An owner that has finished or gone
+ * has no use for the item, and its target keeps it.
+ */
+function robbery(thing: Thing, state: ItemsState, { karts, judged }: ItemAsk, rules: ItemRules): ItemNews[] {
+  const { clock } = state;
+  const [target, owner] = [karts[thing.target], karts[thing.owner]];
+  if (!target || !owner || !judged[thing.target] || clock < thing.bornAt + rules.steps.flight) return [];
+  const items = state.karts[thing.target]!;
+  const racing = target.racing && !target.gone && owner.racing && !owner.gone;
+  const loot = racing && usable(items, clock) ? items.held : null;
+  return [{ type: loot ? 'rob' : 'block', kart: thing.target, clock, item: loot ?? 'parrot', id: thing.id, along: 0, off: 0, other: thing.owner }];
 }
 
 /**
@@ -276,9 +394,24 @@ function entered(now: number, change: number, low: number, high: number): number
   return now >= low ? (low - then) / change : null;
 }
 
+/** As `entered`, but from when to when; for the last stretch, the same looked at backwards. */
+function inside(now: number, change: number, low: number, high: number): [number, number] | null {
+  const first = entered(now, change, low, high);
+  const last = entered(now - change, -change, low, high);
+  return first === null || last === null ? null : [first, 1 - last];
+}
+
 /** Whether nothing can hit a kart: in a Gale, or safe after a hit. */
 function shielded(kart: KartItems, clock: number): boolean {
   return clock < kart.galeUntil || clock < kart.safeUntil;
+}
+
+/**
+ * Whether a kart's Bubble has just taken the hit of a blast or a Wave that goes on, which does not hit it again. One hit
+ * without a Bubble is safe for longer than either lasts beside it.
+ */
+function spared(thing: Thing, { poppedAt }: KartItems, clock: number, rules: ItemRules): boolean {
+  return poppedAt >= thing.bornAt && (thing.kind === 'conch' || clock - poppedAt < rules.steps.passing);
 }
 
 /**
@@ -299,9 +432,7 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
       const box = state.boxes[news.id];
       if (box) box.backAt = Math.max(box.backAt, clock + steps.back);
       if (clock < kart.tookAt) return;
-      kart.tookAt = clock;
-      // On one step an item is used before another is taken.
-      if (clock >= kart.usedAt) kart.held = item;
+      takes(kart, item, clock, clock + steps.roll);
       return;
     }
     case 'use': {
@@ -315,7 +446,10 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
       if (item === 'gust' && clock > kart.hitAt) kart.gustUntil = Math.max(kart.gustUntil, clock + steps.gust);
       if (item === 'gale') kart.galeUntil = Math.max(kart.galeUntil, clock + steps.gale);
       if (item === 'bubble' && clock > kart.poppedAt) kart.bubbleUntil = Math.max(kart.bubbleUntil, clock + steps.bubble);
-      if (isThing(item) && !again) addThing(state, { id: news.id, kind: item, owner: news.kart, bornAt: clock, along: news.along, off: news.off, target: item === 'gull' ? news.other : -1 }, rules);
+      // A kart takes nothing while its Parrot is out, so one that has since is heard of again, or late: it is over.
+      const over = item === 'parrot' && kart.tookAt > clock;
+      const target = item === 'gull' || item === 'parrot' ? news.other : -1;
+      if (isThing(item) && !again && !over) addThing(state, { id: news.id, kind: item, owner: news.kart, bornAt: clock, along: news.along, off: news.off, target }, rules);
       return;
     }
     case 'hit':
@@ -332,7 +466,23 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
     case 'block':
       removeThing(state, news);
       return;
+    case 'rob': {
+      removeThing(state, news);
+      kart.robbedAt = Math.max(kart.robbedAt, clock);
+      if (kart.tookAt < clock) kart.held = null;
+      // Its new owner may have taken a box since the Parrot was given up; on the same step the box counts, on every computer.
+      const owner = state.karts[news.other];
+      if (owner && clock > owner.tookAt) takes(owner, item, clock, clock);
+      return;
+    }
   }
+}
+
+/** Puts an item in a kart's hand, unless it has used or lost one since. On one step an item is used, or stolen, before another is taken. */
+function takes(kart: KartItems, item: ItemKind, clock: number, readyAt: number): void {
+  kart.tookAt = clock;
+  kart.readyAt = readyAt;
+  if (clock >= kart.usedAt && clock >= kart.robbedAt) kart.held = item;
 }
 
 /**
@@ -351,9 +501,9 @@ function addThing(state: ItemsState, thing: Thing, rules: ItemRules): void {
   state.things = things;
 }
 
-/** Takes away the thing that a hit, a pop or a block names. */
+/** Takes away the thing that a hit, a pop, a block or a rob names, but for a blast or a Wave: those go on. */
 function removeThing(state: ItemsState, { id, other }: ItemNews): void {
-  state.things = state.things.filter((thing) => thing.owner !== other || thing.id !== id);
+  state.things = state.things.filter((thing) => thing.owner !== other || thing.id !== id || goesOn(thing.kind));
 }
 
 /** What acts on a kart this step, for the field; null for nothing. */
@@ -376,18 +526,53 @@ export function effectOf(kart: KartItems, clock: number, rules: ItemRules): numb
 }
 
 /**
- * Where a thing is at a step: for judging and for drawing. How far along comes from its launch and the clock alone, so
- * it is the same on every computer. Seaweed lies still and a coconut keeps its lane; a gull eases across to its target,
- * the whole way there as it arrives, by the share of the way to it that it has flown.
+ * Where a thing is at a step: for judging and for drawing. All but a blast and a parrot go along by their launch and the
+ * clock alone, so they are in the same place on every computer. Seaweed lies still, a coconut keeps its lane, a crab goes
+ * from edge to edge and a Wave has the whole road. A gull eases across to its target, the whole way there as it arrives,
+ * by the share of the way to it that it has flown. A blast is at its owner, and a parrot on its way from its owner to its
+ * target, and there once its flight is over.
  */
 export function thingPlace(thing: Thing, clock: number, karts: readonly ItemKart[], rules: ItemRules): { along: number; off: number } {
   const along = thingAlong(thing, clock, rules);
+  const owner = karts[thing.owner] ?? thing;
   const target = karts[thing.target];
-  if (!target) return { along, off: thing.off };
-  const flown = speedOf(thing.kind, rules) * Math.max(0, clock - thing.bornAt) * rules.dt;
-  const left = Math.abs(shortWay(target.along - along, rules.length));
-  const share = flown > 0 ? smoothstep(0, 1, flown / (flown + left)) : 0;
-  return { along, off: thing.off + (target.off - thing.off) * share };
+  switch (thing.kind) {
+    case 'seaweed':
+    case 'coconut':
+      return { along, off: thing.off };
+    case 'crab':
+      return { along, off: crabOff(thing, clock, rules) };
+    case 'wave':
+      return { along, off: 0 };
+    case 'conch':
+      return { along: owner.along, off: owner.off };
+    case 'gull': {
+      if (!target) return { along, off: thing.off };
+      const flown = speedOf(thing.kind, rules) * Math.max(0, clock - thing.bornAt) * rules.dt;
+      const left = Math.abs(shortWay(target.along - along, rules.length));
+      const share = flown > 0 ? smoothstep(0, 1, flown / (flown + left)) : 0;
+      return { along, off: thing.off + (target.off - thing.off) * share };
+    }
+    case 'parrot': {
+      if (!target) return { along: owner.along, off: owner.off };
+      const share = smoothstep(0, 1, (clock - thing.bornAt) / rules.steps.flight);
+      return { along: wrap(owner.along + shortWay(target.along - owner.along, rules.length) * share, rules.length), off: owner.off + (target.off - owner.off) * share };
+    }
+  }
+}
+
+/**
+ * How far across a Crab is at a step: from where it was left towards the edge further off, then from edge to edge, turning
+ * `edge` short of each. By plain sums from its launch, so the same in every browser.
+ */
+function crabOff(thing: Thing, clock: number, rules: ItemRules): number {
+  const end = turnsAt(thing.along, rules);
+  if (end === 0) return 0;
+  const from = clamp(thing.off, -end, end);
+  // Its way there and back is 4 `end` long, counted from the left turn: out to the right one for the first half, back for the second.
+  const begun = from > 0 ? 3 * end - from : from + end;
+  const gone = (begun + rules.items.crab.speed * Math.max(0, clock - thing.bornAt) * rules.dt) % (4 * end);
+  return gone <= 2 * end ? gone - end : 3 * end - gone;
 }
 
 /**
@@ -395,16 +580,26 @@ export function thingPlace(thing: Thing, clock: number, karts: readonly ItemKart
  * soonest of several, and null when none is coming or none will get there in its time.
  */
 export function gullArrives(state: ItemsState, kart: number, karts: readonly ItemKart[], rules: ItemRules): number | null {
-  const target = karts[kart];
-  if (!target?.racing || target.gone) return null;
+  return arrives('gull', 0, (thing) => thing.target === kart, state, karts[kart], rules);
+}
+
+/** The same for a Wave's crest (M9.14): null too for the kart that sent it, and for one off the road, which it misses. */
+export function waveArrives(state: ItemsState, kart: number, karts: readonly ItemKart[], rules: ItemRules): number | null {
+  const at = karts[kart];
+  return at && onRoad(at, rules) ? arrives('wave', rules.items.wave.reach, (thing) => thing.owner !== kart, state, at, rules) : null;
+}
+
+/** How long until the soonest thing of a kind that is `coming` is within `reach` of a kart; null when none will be in its time. */
+function arrives(kind: 'gull' | 'wave', reach: number, coming: (thing: Thing) => boolean, state: ItemsState, at: ItemKart | undefined, rules: ItemRules): number | null {
+  if (!at?.racing || at.gone) return null;
   let soonest: number | null = null;
   for (const thing of state.things) {
-    if (thing.kind !== 'gull' || thing.target !== kart) continue;
-    const ahead = shortWay(target.along - thingAlong(thing, state.clock, rules), rules.length);
-    const closing = rules.items.gull.speed - target.speed;
+    if (thing.kind !== kind || !coming(thing)) continue;
+    const ahead = shortWay(at.along - thingAlong(thing, state.clock, rules), rules.length) - reach;
+    const closing = rules.items[kind].speed - at.speed;
     if (ahead < 0 || closing <= 0) continue;
     const seconds = ahead / closing;
-    if (seconds >= (thing.bornAt + rules.steps.gull - state.clock) * rules.dt) continue;
+    if (seconds >= (thing.bornAt + rules.steps[kind] - state.clock) * rules.dt) continue;
     if (soonest === null || seconds < soonest) soonest = seconds;
   }
   return soonest;
@@ -421,6 +616,14 @@ export function hashItems(hasher: Hasher, state: ItemsState): void {
 }
 
 const isThing = (item: ItemKind): item is ThingKind => (THING_KINDS as readonly ItemKind[]).includes(item);
+
+/** Whether a thing is not used up by the karts it hits: a Conch's blast and a Wave. */
+const goesOn = (kind: ThingKind): boolean => kind === 'conch' || kind === 'wave';
+
+/** Half the road's width at a place on the lap, how far from its middle a Crab turns there, and whether a kart is on it. */
+const halfAt = (along: number, rules: ItemRules): number => rules.half[Math.floor(along / rules.spacing) % rules.half.length]!;
+const turnsAt = (along: number, rules: ItemRules): number => Math.max(0, halfAt(along, rules) - rules.items.crab.edge);
+const onRoad = (kart: ItemKart, rules: ItemRules): boolean => Math.abs(kart.off) <= halfAt(kart.along, rules);
 
 /** How fast a thing goes along the lap, in metres per second. */
 const speedOf = (kind: ThingKind, rules: ItemRules): number => (kind === 'coconut' || kind === 'gull' || kind === 'wave' ? rules.items[kind].speed : 0);
