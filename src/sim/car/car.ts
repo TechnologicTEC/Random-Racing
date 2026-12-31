@@ -1,12 +1,13 @@
 import type { CarConfig, PhysicsConfig } from '../../config';
 import { dcos, dsin } from '../../core/dmath';
 import { inputFractions, type InputRecord } from '../input';
+import type { KartAid } from '../items/types';
 import type { BodyMotion, KartPhysics, Touch } from '../physics/carBody';
 import { rotate, type Vec3 } from '../quat';
 import { add, cross, dot, scale, sub, unit } from '../vec';
 import { bounces, pushDirection, wallPush, wallTurn } from './bump';
 import { driftSteps, NO_DRIFT, pathCurve, stepDrift, tierOf, type DriftEnd, type DriftPhase, type DriftState } from './drift';
-import { speedChange } from './drive';
+import { slowChange, speedChange } from './drive';
 import { sideGrip, turnGrip } from './grip';
 import { steadyNormals } from './normals';
 import { twistFor, uprightChange } from './stability';
@@ -54,7 +55,10 @@ export interface CarReading {
   /** The car's speed along itself, in metres per second: negative when it rolls backwards. */
   speed: number;
   drift: DriftView;
-  /** The top speed for the wheels as they are now, in metres per second: lower off the road (step 7a), higher while a boost runs. */
+  /**
+   * The top speed for the wheels as they are now, in metres per second: lower off the road (step 7a), higher while a boost
+   * runs or if an item pushed the car on the last step (M9.3; just after a `load` that push is not known until the next step).
+   */
   top: number;
 }
 
@@ -84,8 +88,10 @@ export interface Car {
    * @param touch what the body touched on the last physics step, and the contact's slope (`KartPhysics.touching`)
    * @param launch a boosted race start's push for this step, in m/s², or null (`race.launch`): the race decides it, so
    *   the car remembers nothing of it
+   * @param aid what an item does to the car for this step (M9.3), or null: a gust's or a gale's push, a hit and the
+   *   slowing after it. The items' rules decide it, so the car remembers nothing of it either
    */
-  step(input: InputRecord, touch?: Touch | null, launch?: number | null): void;
+  step(input: InputRecord, touch?: Touch | null, launch?: number | null, aid?: KartAid | null): void;
   /**
    * Straight after a physics step: if the body touched a wall, the gate, a tree or a rock in it, or did within
    * `bump.hold` before it, holds the body's turning to `bump.spin` (Tane, 7c and 10a-6), so a hit never spins the car
@@ -143,6 +149,8 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
   /** One more than the hold: nothing held. */
   const NO_HIT = holdSteps + 1;
   let sinceHit = NO_HIT;
+  /** The last step's push from an item, only for `read`'s top speed: the car's own sums never read it, so it is not in `save`. */
+  let pushed: KartAid['push'] = null;
 
   /** Feels for the ground under each wheel: a ball cast from the spring's mount, straight down in the car's own directions. */
   function feel(motion: BodyMotion): Array<WheelState & { normal: Vec3 }> {
@@ -172,10 +180,14 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
   }
 
   const speedOf = (motion: BodyMotion): number => dot(motion.velocity, rotate(motion.rotation, FORWARD));
-  /** The top speed with these wheels down and this drift: off the road it is lower, and a boost raises it. */
-  const topFor = (wheels: ReadonlyArray<{ surface: Surface | null }>, state: DriftState): number => {
-    const top = car.engine.topSpeed * surfaceShare(wheels, car);
-    return state.boostLeft > 0 ? top * car.boost.speed : top;
+  /**
+   * The top speed with these wheels down, this drift and this push from an item: off the road it is lower (not in a gale),
+   * and a boost or a push raises it, the higher of the two.
+   */
+  const topFor = (wheels: ReadonlyArray<{ surface: Surface | null }>, state: DriftState, push: KartAid['push']): number => {
+    const top = push?.anyGround ? car.engine.topSpeed : car.engine.topSpeed * surfaceShare(wheels, car);
+    const boosted = state.boostLeft > 0 ? top * car.boost.speed : top;
+    return push ? Math.max(boosted, top * push.top) : boosted;
   };
 
   const view = (): DriftView => ({
@@ -194,7 +206,7 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
     read() {
       const motion = physics.motion();
       const wheels = feel(motion).map(({ touching, squash, surface, at }) => ({ touching, squash, surface, at }));
-      return { wheels, speed: speedOf(motion), drift: view(), top: topFor(wheels, drift) };
+      return { wheels, speed: speedOf(motion), drift: view(), top: topFor(wheels, drift, pushed) };
     },
     settle(touch) {
       sinceHit = touch !== null ? 0 : Math.min(NO_HIT, sinceHit + 1);
@@ -206,6 +218,7 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
       if (motion.velocity.y > car.bump.lift) physics.push({ x: 0, y: car.mass * (car.bump.lift - motion.velocity.y), z: 0 });
     },
     halt() {
+      pushed = null;
       // A slide ended by the wait counts as a respawn's end. One let go on this same step is already counted, but it was
       // the wait that took its boost, so that is what the readout says.
       const sliding = drift.phase === 'slide';
@@ -213,6 +226,7 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
       drift = { ...drift, phase: 'none', charge: 0, hopLeft: 0, boostLeft: 0, boostTier: 0, ended, ends: sliding ? drift.ends + 1 : drift.ends };
     },
     clear() {
+      pushed = null;
       drift = NO_DRIFT;
       sinceWall = again;
       odd = [...NONE_ODD];
@@ -224,16 +238,21 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
     },
     save: () => ({ drift, sinceWall, odd: [...odd], sinceHit }),
     load(memory) {
+      pushed = null;
       drift = { ...memory.drift };
       sinceWall = memory.sinceWall;
       odd = [...memory.odd];
       sinceHit = memory.sinceHit;
     },
 
-    step(input, touch = null, launch = null) {
+    step(input, touch = null, launch = null, aid = null) {
       const hit = touch?.thing ?? null;
       // A wall or the gate (7b): it turns the nose along it while touching, and a new hit sends the car off it.
       const wall = touch !== null && bounces(touch.thing) ? touch : null;
+      // Spun out by an item, nothing pushes the car.
+      const slow = aid?.slow ?? null;
+      const push = slow ? null : (aid?.push ?? null);
+      pushed = push;
       const pedals = inputFractions(input);
       const motion = physics.motion();
       const wheels = feel(motion);
@@ -241,7 +260,7 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
       const facing = rotate(motion.rotation, FORWARD);
       /** Changes the body's spin by `change`, in radians per second. */
       const spinBy = (change: Vec3): void => physics.twist(twistFor(change, motion.rotation, car));
-      const ask = (speed: number, wheelsDown: number) => ({ button: input.drift === 1, steer: pedals.steer, brake: pedals.brake, speed, wheelsDown, hit });
+      const ask = (speed: number, wheelsDown: number) => ({ button: input.drift === 1, steer: pedals.steer, brake: pedals.brake, speed, wheelsDown, hit, item: aid?.hit ?? false, spun: slow !== null });
 
       // The springs: each wheel on the ground pushes the body away from it, where the wheel is, along its ground's
       // direction, an odd one steadied (10a-4: a cast on an edge of the road's mesh can tilt by 10 degrees for a step).
@@ -285,16 +304,26 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
       const speed = dot(motion.velocity, travel);
       drift = stepDrift(old, ask(speed, grounded), car, steps);
       // A boosted race start pushes as a boost does, at its own rate (the stronger, while the tier 1 boost runs too).
-      const boosting = drift.boostLeft > 0 || launch !== null;
-      const boostAccel = launch !== null ? Math.max(launch, car.boost.accel) : car.boost.accel;
-      const top = topFor(wheels, drift);
+      const boosted = drift.boostLeft > 0 || launch !== null;
+      const boostPush = launch !== null ? Math.max(launch, car.boost.accel) : car.boost.accel;
+      // So does an item's push (M9.3), at its own rate; the stronger, while a boost runs too.
+      const boosting = boosted || push !== null;
+      const boostAccel = push === null ? boostPush : boosted ? Math.max(push.accel, boostPush) : push.accel;
+      const top = topFor(wheels, drift, push);
+      // Above top speed the steering keeps its top-speed circle (`turnWanted`) and the road its crests, and both take more
+      // hold the faster the car goes: at a gale's speed more than the tyres and the downforce have (it slid wide, and took
+      // off over a crest on seed 1). So while an item pushes, both grow with the speed squared above top speed.
+      const over = push === null ? 1 : Math.max(1, (speed * speed) / (car.engine.topSpeed * car.engine.topSpeed));
 
       // Through the body's middle, so they neither roll it nor pitch it. In a slide the tyres hold harder sideways.
-      physics.push(scale(side, car.mass * sideGrip(dot(coming, side), share, car, dt, old.slide > 0 ? car.drift.grip : car.grip.side)));
+      physics.push(scale(side, car.mass * sideGrip(dot(coming, side), share, car, dt, old.slide > 0 ? car.drift.grip : car.grip.side * over)));
       const pull = dot(coming, travel) - speed;
-      physics.push(scale(travel, car.mass * speedChange(speed, pull, pedals, share, top, boosting, car, dt, boostAccel)));
+      const change = slow
+        ? slowChange(speed, pull, pedals.brake, share, slow.to * car.engine.topSpeed, slow.rate, car, dt)
+        : speedChange(speed, pull, pedals, share, top, boosting, car, dt, boostAccel);
+      physics.push(scale(travel, car.mass * change));
       // Downforce (10a-3): towards the ground, through the body's middle, growing with the speed squared.
-      physics.push(scale(normal, 0 - car.mass * car.downforce * dot(motion.velocity, motion.velocity) * dt));
+      physics.push(scale(normal, 0 - car.mass * car.downforce * over * dot(motion.velocity, motion.velocity) * dt));
 
       // And they bring the car's turning to what is asked, as fast as they can: in a slide, the turn that keeps its path
       // on the slide's circle at the speed it is going, and the nose swinging in or out on top of that.

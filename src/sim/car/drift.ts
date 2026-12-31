@@ -18,12 +18,12 @@ export type Hit = 'wall' | 'gate' | 'tree' | 'rock' | 'kart' | null;
 
 /**
  * Why a slide ended (step 10a, for the readout): let go, touching a wall, the gate, a tree or a rock, the brake, too
- * slow along its line of travel, or a respawn's wait. A hop that ends without a slide is not counted.
+ * slow along its line of travel, a respawn's wait, or hit by an item (M9.3). A hop that ends without a slide is not counted.
  */
-export type DriftEnd = 'let go' | 'wall' | 'gate' | 'tree' | 'rock' | 'brake' | 'slow' | 'respawn';
+export type DriftEnd = 'let go' | 'wall' | 'gate' | 'tree' | 'rock' | 'brake' | 'slow' | 'respawn' | 'item';
 
-/** Every reason, in a fixed order, for the fingerprint. */
-export const DRIFT_ENDS: readonly DriftEnd[] = ['let go', 'wall', 'gate', 'tree', 'rock', 'brake', 'slow', 'respawn'];
+/** Every reason, in a fixed order, for the fingerprint: it is hashed by its place here, so a new one goes last. */
+export const DRIFT_ENDS: readonly DriftEnd[] = ['let go', 'wall', 'gate', 'tree', 'rock', 'brake', 'slow', 'respawn', 'item'];
 
 /** Everything the drift rules remember from one step to the next. All of it goes into the fingerprint and the snapshot. */
 export interface DriftState {
@@ -75,6 +75,10 @@ export interface DriftAsk {
   wheelsDown: number;
   /** What the body touched on the last physics step. */
   hit: Hit;
+  /** Whether an item hits the car on this very step (M9.3). */
+  item?: boolean;
+  /** Whether the car is spun out by one: the button starts nothing. */
+  spun?: boolean;
 }
 
 /** The drift's times in whole steps. */
@@ -146,9 +150,20 @@ export function stepDrift(state: DriftState, asked: DriftAsk, car: CarConfig, st
   }
   if (hopLeft > 0) hopLeft--;
 
+  // Hit by an item (M9.3): the hop, the slide and any boost end at once and the charge is lost, even for a slide let go on
+  // this very step. Only a slide's end is counted. The nose then swings back below.
+  if (asked.item) {
+    if (phase === 'slide') {
+      ended = 'item';
+      ends++;
+    }
+    phase = 'none';
+    charge = hopLeft = boostLeft = boostTier = 0;
+  }
+
   if (phase === 'none') {
-    // Rule 1: the button going down, forwards fast enough, with two wheels or more on the ground.
-    if (pressed && asked.speed >= rules.startSpeed * top && asked.wheelsDown >= 2) {
+    // Rule 1: the button going down, forwards fast enough, with two wheels or more on the ground, and not hit or spun out by an item.
+    if (pressed && !asked.item && !asked.spun && asked.speed >= rules.startSpeed * top && asked.wheelsDown >= 2) {
       phase = 'hop';
       hopLeft = steps.hop;
       charge = 0;

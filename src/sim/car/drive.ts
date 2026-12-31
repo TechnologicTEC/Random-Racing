@@ -39,9 +39,9 @@ export interface Pedals {
  * @param pull what gravity adds to that speed during the step: negative on a climb
  * @param share how many of its wheels are on the ground, from 0 to 1
  * @param top the top speed for this step: `engine.topSpeed`, raised by a boost
- * @param boosting whether a boost is running
+ * @param boosting whether a boost, a race start's launch or an item's push (M9.3) is running
  * @param dt the length of a step, in seconds
- * @param boostAccel the boost's push, in m/s²: `car.boost.accel`, or a boosted race start's launch
+ * @param boostAccel the boost's push, in m/s²: `car.boost.accel`, a boosted race start's launch, or an item's push
  */
 export function speedChange(speed: number, pull: number, pedals: Pedals, share: number, top: number, boosting: boolean, car: CarConfig, dt: number, boostAccel = car.boost.accel): number {
   if (share === 0) return 0;
@@ -63,6 +63,26 @@ export function speedChange(speed: number, pull: number, pedals: Pedals, share: 
     return (push(speed, top * pedals.throttle, top, engine.accel, car) * dt - engine.slopeHelp * pull) * share;
   }
   return restChange(coming, share, car, dt);
+}
+
+/**
+ * How much the speed along the line of travel changes in one step while the car is spun out by an item (M9.3): no
+ * engine, whatever the throttle. Faster than `floor` it is slowed at `rate`, no further than to it; slower, it rolls on
+ * as it is, held once it is all but still. The brake still brakes, past the floor too, but never reverses.
+ *
+ * @param speed the car's speed along its line of travel now, in metres per second; negative backwards
+ * @param pull what gravity adds to that speed during the step
+ * @param braking how far the brake is pressed, from 0 to 1
+ * @param share how many of its wheels are on the ground, from 0 to 1
+ * @param floor the speed it is slowed to, in metres per second
+ * @param rate how hard it is slowed, in m/s²
+ * @param dt the length of a step, in seconds
+ */
+export function slowChange(speed: number, pull: number, braking: number, share: number, floor: number, rate: number, car: CarConfig, dt: number): number {
+  const coming = speed + pull;
+  const { brake } = car;
+  const braked = within(0 - coming, brake.strength * (Math.abs(coming) <= brake.holdBelow ? 1 : braking) * dt * share);
+  return coming > floor ? Math.min(Math.max(floor - coming, 0 - rate * dt * share), braked) : braked;
 }
 
 /**
