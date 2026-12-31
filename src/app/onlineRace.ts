@@ -179,17 +179,20 @@ export function easeSmoke(prev: ReadonlyMap<number, number>, karts: readonly Smo
 }
 
 /**
- * How far each kart of a race is from the camera (M9.11), in field order (`slots`), for the items' sounds: yours (kart
- * `yours`, -1 while watching) from where it is drawn, the others from where they are (`Session.kartsToDraw`); Infinity for
- * one that is not drawn.
+ * Where each kart of a race is drawn (M9.19), in field order (`slots`): yours (kart `yours`, -1 while watching) where you
+ * are, the others where the network's are (`Session.kartsToDraw`); null for one that is not drawn.
  */
-export function kartsAway(slots: readonly number[], yours: number, you: Vec3 | null, karts: readonly DrawnKart[], eye: Vec3): number[] {
-  const distance = (at: Vec3): number => Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+export function kartsDrawnAt(slots: readonly number[], yours: number, you: Vec3 | null, karts: readonly DrawnKart[]): (Vec3 | null)[] {
   return slots.map((slot, k) => {
-    if (k === yours) return you ? distance(you) : Infinity;
+    if (k === yours) return you;
     const kart = karts.find((one) => one.slot === slot);
-    return kart && kart.fade > 0 ? distance(kart.position) : Infinity;
+    return kart && kart.fade > 0 ? kart.position : null;
   });
+}
+
+/** How far each kart of a race is from the camera (M9.11), for the items' sounds, by where each is drawn; Infinity for one that is not. */
+export function kartsAway(drawnAt: readonly (Vec3 | null)[], eye: Vec3): number[] {
+  return drawnAt.map((at) => (at ? Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z) : Infinity));
 }
 
 /** Your kart drawn online, and the trails of the others, kept from frame to frame. */

@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { generateWorld, type WorldResult } from '../gen';
 import { onRoad } from '../render/itemPlaces';
-import { createItemRules, startItems, thingPlace, type ItemRules } from '../sim/items/rules';
+import { roadPoint } from '../sim/items/road';
+import { createItemRules, startItems, stepItems, thingPlace, type ItemRules } from '../sim/items/rules';
 import { EFFECT, type ItemKart, type ItemsState, type KartItems, type Thing } from '../sim/items/types';
+import type { Vec3 } from '../sim/quat';
 import { askedItemSeed, countTaken, createItemsShown, drawItemSeed, kartItemLook, networkItemLook } from './raceItems';
 
 let world: WorldResult;
@@ -34,7 +36,8 @@ describe('the items’ seed (M9.9)', () => {
 });
 
 describe('the items a race shows (M9.9)', () => {
-  const shownOf = (state: ItemsState, moment: number, karts: ItemKart[] = [itemKart()]) => createItemsShown(world, rules)(state, moment, karts);
+  const shownOf = (state: ItemsState, moment: number, karts: ItemKart[] = [itemKart()], drawnAt?: (Vec3 | null)[]) =>
+    createItemsShown(world, rules, config.sim.progress)(state, moment, karts, drawnAt);
 
   it('stands every box on the road where the rules have it, there for good at the start', () => {
     const shown = shownOf(startItems(rules, 1), 0);
@@ -78,6 +81,56 @@ describe('the items a race shows (M9.9)', () => {
     }
     // Used on the very step after the moment drawn: just let go.
     expect(shownOf({ ...state, clock: 40 }, 39.4, karts).things[0]!.age).toBe(0);
+  });
+
+  it('gives each thing the road round it: how wide it is, for a Wave, and how it rises, for a Conch’s ring (M9.19)', () => {
+    const things: Thing[] = [
+      { id: 40, kind: 'wave', owner: 0, bornAt: 40, along: 600, off: 0, target: -1 },
+      { id: 41, kind: 'conch', owner: 1, bornAt: 41, along: 0, off: 0, target: -1 },
+    ];
+    const karts = [itemKart(), itemKart({ along: 700, off: 2 })];
+    const shown = shownOf({ ...startItems(rules, 2), clock: 60, things }, 60, karts).things;
+    expect(shown.map(({ half }) => half)).toEqual(things.map((thing) => onRoad(world, thingPlace(thing, 60, karts, rules).along, 0).half));
+    expect(shown[1]!.rise).toBe(onRoad(world, 700, 2).rise);
+  });
+
+  describe('beside karts drawn elsewhere than the rules last had them (M9.19)', () => {
+    /** Kart 0 where the last step left it, and kart 1 in the rules 13 m on from where it is drawn, as one from the network is. */
+    const karts = [itemKart({ along: 500, off: -2 }), itemKart({ along: 540, off: 3 })];
+    /** 0.4 m over the road, as a kart is. */
+    const over = (along: number, off: number): Vec3 => {
+      const { position } = roadPoint(world, along, off);
+      return { ...position, y: position.y + 0.4 };
+    };
+    const drawnAt = (): Vec3[] => [over(499.4, -2), over(527, 1)];
+    const near = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    const thing = (over: Partial<Thing>): Thing => ({ id: 100, kind: 'conch', owner: 1, bornAt: 100, along: 540, off: 3, target: -1, ...over });
+    const at = (one: Thing, moment: number, where: (Vec3 | null)[] | null = drawnAt()) => shownOf({ ...startItems(rules, 2), clock: Math.ceil(moment), things: [one] }, moment, karts, where ?? undefined).things[0]!;
+
+    it('keeps a Conch’s blast on the kart that blew it as that kart is drawn', () => {
+      expect(near(at(thing({}), 110.5).position, roadPoint(world, 527, 1).position)).toBeLessThan(0.05);
+      expect(near(at(thing({ owner: 0 }), 110.5).position, roadPoint(world, 499.4, -2).position)).toBeLessThan(0.05);
+    });
+
+    it('flies a Parrot from its owner to its target as both are drawn', () => {
+      const parrot = thing({ kind: 'parrot', owner: 0, target: 1 });
+      expect(near(at(parrot, 100).position, roadPoint(world, 499.4, -2).position)).toBeLessThan(0.05);
+      expect(near(at(parrot, 100 + rules.steps.flight / 2).position, roadPoint(world, (499.4 + 527) / 2, -0.5).position)).toBeLessThan(0.05);
+      // Over its target until word comes of what it found.
+      expect(near(at(parrot, 100 + rules.steps.flight + 5).position, roadPoint(world, 527, 1).position)).toBeLessThan(0.05);
+    });
+
+    it('goes by the rules for a kart that is not drawn, and for one drawn where they have it', () => {
+      expect(near(at(thing({}), 110, [over(499.4, -2), null]).position, roadPoint(world, 540, 3).position)).toBe(0);
+      expect(near(at(thing({}), 110, [over(500, -2), over(540, 3)]).position, roadPoint(world, 540, 3).position)).toBeLessThan(0.01);
+    });
+
+    it('leaves what goes by its launch and the clock alone where it is', () => {
+      for (const kind of ['seaweed', 'coconut', 'crab', 'wave'] as const) {
+        const one = thing({ kind, along: 560 });
+        expect(at(one, 120).position, kind).toEqual(at(one, 120, null).position);
+      }
+    });
   });
 });
 
@@ -173,6 +226,28 @@ describe('how often you have taken each item (M9.9)', () => {
     expect(countTaken(times, holding, holding)).toBe(times);
     expect(countTaken(times, holding, kart({ tookAt: 100, usedAt: 110, used: 'gust' }))).toBe(times);
     expect(countTaken(times, kart({ usedAt: 50, used: 'gull' }), kart({ tookAt: 100, usedAt: 50, used: 'gull' }))).toBe(times);
+  });
+
+  it('counts an item a Parrot brought, once, beside the Parrot itself; and not one stolen from you again (M9.19)', () => {
+    // By the rules themselves: kart 0 takes a Parrot, lets it go, and it brings kart 1's Gull. Looked at after every step.
+    let state = startItems(rules, 2);
+    const karts = [itemKart({ along: 100, place: 1 }), itemKart({ along: 60, place: 2 })];
+    let times: Parameters<typeof countTaken>[0] = {};
+    let theirs: Parameters<typeof countTaken>[0] = {};
+    const to = (clock: number, press: boolean, heard: Parameters<typeof stepItems>[1]['heard'] = []): void => {
+      const was = state.karts;
+      state = stepItems(state, { clock, karts: [{ ...karts[0]!, press }, karts[1]!], judged: [true, true], heard }, rules).state;
+      times = countTaken(times, was[0]!, state.karts[0]!);
+      theirs = countTaken(theirs, was[1]!, state.karts[1]!);
+    };
+    const news = { type: 'take', id: 9999, along: 0, off: 0, other: -1 } as const;
+    to(10, false, [{ ...news, kart: 0, clock: 10, item: 'parrot' }, { ...news, kart: 1, clock: 10, item: 'gull' }]);
+    const landed = 10 + rules.steps.roll;
+    for (let clock = 11; clock <= landed + rules.steps.flight + 5; clock++) to(clock, clock === landed + 1);
+    expect(state.karts[0]).toMatchObject({ held: 'gull', used: 'parrot' });
+    expect(state.karts[1]).toMatchObject({ held: null, robbedAt: landed + 1 + rules.steps.flight });
+    expect(times).toEqual({ parrot: 1, gull: 1 });
+    expect(theirs).toEqual({ gull: 1 });
   });
 
   it('counts the item a kart is first seen with (a page reloaded)', () => {
