@@ -242,8 +242,8 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.7** The screens, pure: the Items row, the item card (2026-12-31)
   - [x] **M9.8** Sounds (2026-12-31; Tane to listen)
 - **Wave 3** (two sub-agents at once):
-  - [ ] **M9.9** Single player on the page
-  - [ ] **M9.10** Online without the page, through the fake relay
+  - [x] **M9.9** Single player on the page (2026-12-31)
+  - [x] **M9.10** Online without the page, through the fake relay (2026-12-31)
 - **Wave 4** (one sub-agent, and the lead's heavy runs):
   - [ ] **M9.11** Online on the page; items in `npm run perf`
 - [ ] **Check-in with Tane** and friends on the preview address

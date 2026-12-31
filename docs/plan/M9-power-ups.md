@@ -129,6 +129,13 @@ What the merged parts said the later ones must do. Copy the ones that apply into
 - The items' seed online comes from the race itself (such as `startAt`), so every computer and a new host deal alike.
 - `FakeLink.received` has `eventBytes` for the bandwidth.
 
+**M9.11 (online on the page), from M9.9 and M9.10:**
+- `session.items()`, `itemRules` and `itemKarts()` go to `createItemsShown`, `gullArrives` and `hearItems` as in single player; null (or empty) with Items off, so check `items()` first. Draw at clock `items().clock - 1 + blend(localNow)`.
+- `kartOf(slot)` gives the kart, `slots[kart]` the slot. Your card: `items().karts[yours]`. Others' bubble, Gust and Gale from `kartsToDraw` (`item`, `effect`), their spin from `hitAt`. A watcher has no kart: `you` null, no card.
+- E goes in `frame`'s input, through `createItemButton`: keep a tap until a step has used it.
+- Perf: `createPerfRoom({ ..., items: true })`. Only 5 events reached the page in 25 s, so it barely tests the drawing of things.
+- Vite ignores `.claude/**`: in a worktree restart the dev server after each edit.
+
 **M9.12:** `.github/workflows/server.yml` already watches `src/sim/items/types.ts`. A deploy during someone's evening is safe: rooms stored by 1.2.0 are brought up to date, and an old page is told to reload.
 
 **Tane's picks:** the page is https://claude.ai/artifact/PvWBhJiVC5TEBxVryveytm (private to Tane). Every candidate, with licence, source and SHA-256, is kept in `C:\Users\tanee\.claude\projects\c--Users-tanee-Documents-Random-Racing\m9-assets\manifest.json`. Swapping a model: its file in `public/items/`, one line in `ITEM_MODELS` (`src/render/itemShapes.ts`), its row in `public/items/LICENSE.md`. An icon: `ITEM_ICONS` and LICENSE.md. A sound: its row in `ITEM_SOUNDS` (with its silent start and peak) and in `public/sounds/LICENSE.md`. Then the README's credits.
