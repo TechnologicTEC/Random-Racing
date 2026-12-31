@@ -5,7 +5,7 @@ import type { KartAid } from '../items/types';
 import type { BodyMotion, KartPhysics, Touch } from '../physics/carBody';
 import { rotate, type Vec3 } from '../quat';
 import { add, cross, dot, scale, sub, unit } from '../vec';
-import { bounces, pushDirection, wallPush, wallTurn } from './bump';
+import { bounces, climbRate, pushDirection, wallPush, wallTurn } from './bump';
 import { driftSteps, NO_DRIFT, pathCurve, stepDrift, tierOf, type DriftEnd, type DriftPhase, type DriftState } from './drift';
 import { slowChange, speedChange } from './drive';
 import { sideGrip, turnGrip } from './grip';
@@ -181,13 +181,13 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
     return { along, across, travel: sub(scale(along, dcos(b)), scale(across, state.dir * dsin(b))) };
   }
 
-  /** How fast the car rises by following the ground under its wheels up a climb, in m/s: 0 on the level, downhill and in the air. */
+  /** How fast the car rises by following the ground under its wheels up a climb (`climbRate`). */
   function climbing(motion: BodyMotion): number {
     const wheels = feel(motion);
     const { normals } = steadyNormals(wheels, car.suspension.oddNormal, odd);
     let ground = { x: 0, y: 0, z: 0 };
     for (const [i, wheel] of wheels.entries()) if (wheel.touching) ground = add(ground, normals[i]!);
-    return ground.y > 0 ? Math.max(0, 0 - (motion.velocity.x * ground.x + motion.velocity.z * ground.z) / ground.y) : 0;
+    return climbRate(motion.velocity, ground);
   }
 
   const speedOf = (motion: BodyMotion): number => dot(motion.velocity, rotate(motion.rotation, FORWARD));
