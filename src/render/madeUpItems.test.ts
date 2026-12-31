@@ -20,6 +20,8 @@ describe('the made-up items’ address (M9.5, look=items with dev=1)', () => {
     expect(itemsAddress(params('look=items&view=far'), true)!.view).toBe('far');
     expect(itemsAddress(params('look=items&view=tunnel'), true)!.view).toBe('tunnel');
     expect(itemsAddress(params('look=items&view=other'), true)!.view).toBe('near');
+    for (const view of ['blast', 'blown', 'wave'] as const) expect(itemsAddress(params(`look=items&view=${view}`), true)!.view).toBe(view);
+    expect(itemsAddress(params('look=items&view=toString'), true)!.view).toBe('near');
   });
 
   it('puts one thing on your own kart if asked', () => {
@@ -48,9 +50,9 @@ describe('the made-up scene', () => {
     }
   });
 
-  it('has seaweed, a coconut and a gull ahead, each once', () => {
-    expect(scene.shown.things.map((thing) => thing.kind).sort()).toEqual(['coconut', 'gull', 'seaweed']);
-    expect(new Set(scene.shown.things.map((thing) => thing.key)).size).toBe(3);
+  it('has each thing an item leaves ahead, once, but for a Conch’s blast', () => {
+    expect(scene.shown.things.map((thing) => thing.kind).sort()).toEqual(['coconut', 'crab', 'gull', 'parrot', 'seaweed', 'wave']);
+    expect(new Set(scene.shown.things.map((thing) => thing.key)).size).toBe(6);
     for (const thing of scene.shown.things) expect(ahead(thing.position)).toBeGreaterThan(3);
   });
 
@@ -67,6 +69,38 @@ describe('the made-up scene', () => {
 
   it('is the same every time', () => {
     expect(madeUpItems(world, config, 'near')).toEqual(scene);
+  });
+
+  it('has a Conch blown by your own kart with view=blast, and by a friend ahead with view=blown (M9.15)', () => {
+    const own = madeUpItems(world, config, 'blast')!;
+    const [blast] = own.shown.things;
+    expect(own.shown.things).toHaveLength(1);
+    expect(blast!.kind).toBe('conch');
+    expect(blast!.age).toBeLessThan(config.render.items.conch.life);
+    expect(Math.abs(ahead(blast!.position))).toBeLessThan(1);
+    // A friend in it, spun out, and one out of its reach.
+    const away = own.karts.map(({ kart, item }) => ({ away: Math.hypot(kart.position.x - blast!.position.x, kart.position.z - blast!.position.z), spun: item.spin > 0 }));
+    expect(away.some(({ away: far, spun }) => spun && far < config.items.conch.radius)).toBe(true);
+    expect(away.some(({ away: far, spun }) => !spun && far > config.items.conch.radius)).toBe(true);
+    const theirs = madeUpItems(world, config, 'blown')!;
+    const [other] = theirs.shown.things;
+    expect(other!.kind).toBe('conch');
+    expect(ahead(other!.position)).toBeGreaterThan(config.items.conch.radius);
+    expect(theirs.karts.some(({ kart }) => Math.hypot(kart.position.x - other!.position.x, kart.position.z - other!.position.z) < 0.5)).toBe(true);
+  });
+
+  it('has a Big Wave about to reach a kart that looks back at it with view=wave (M9.15)', () => {
+    const { shown, karts, watch } = madeUpItems(world, config, 'wave')!;
+    const [wave] = shown.things;
+    expect(wave!.kind).toBe('wave');
+    expect(wave!.half).toBeGreaterThanOrEqual(config.track.roadWidth / 2);
+    const looking = karts.find(({ kart }) => kart.slot === watch)!.kart;
+    const sight = rotate(looking.rotation, { x: 0, y: 0, z: -1 });
+    const to = dot(sub(wave!.position, looking.position), sight);
+    expect(to).toBeGreaterThan(8);
+    expect(to).toBeLessThan(40);
+    // It comes the other way.
+    expect(sight.x * -Math.sin(wave!.heading) + sight.z * -Math.cos(wave!.heading)).toBeLessThan(-0.9);
   });
 
   it('puts the row about 100 m from the camera with view=far', () => {

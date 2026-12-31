@@ -5,11 +5,12 @@ import { CASTER_LAYER } from './decorView';
 import type { ItemsShown } from './itemPlaces';
 import { standInShape } from './itemShapes';
 import { config } from '../config';
+import { THING_KINDS, type ThingKind } from '../sim/items/types';
 import { createItemsView } from './itemsView';
 
 const UP = { x: 0, y: 1, z: 0 };
 const box = (x: number, up = true): ItemsShown['boxes'][number] => ({ position: { x, y: 0, z: 0 }, normal: UP, up, since: 1000 });
-const thing = (kind: 'seaweed' | 'coconut' | 'gull', key: string, x = 0): ItemsShown['things'][number] => ({ key, kind, position: { x, y: 0, z: 0 }, normal: UP, heading: 0, age: 1000 });
+const thing = (kind: ThingKind, key: string, x = 0): ItemsShown['things'][number] => ({ key, kind, position: { x, y: 0, z: 0 }, normal: UP, heading: 0, age: 1000 });
 const bubble = { position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, whole: 1 };
 
 const meshes = (view: { object: THREE.Object3D }): THREE.InstancedMesh[] => view.object.children.filter((child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh);
@@ -18,7 +19,7 @@ const drawn = (view: { object: THREE.Object3D }): THREE.InstancedMesh[] => meshe
 describe('the items’ view (M9.5)', () => {
   it('is one instanced draw a kind, and nothing at all with nothing to show', () => {
     const view = createItemsView(config.render.items);
-    expect(meshes(view)).toHaveLength(5);
+    expect(meshes(view)).toHaveLength(10);
     expect(drawn(view)).toHaveLength(0);
     view.set({ boxes: [box(0), box(4), box(8, false)], things: [thing('gull', '1:1'), thing('gull', '2:1')], moment: 10 }, null);
     expect(drawn(view).map((mesh) => mesh.count).sort()).toEqual([2, 2]);
@@ -28,6 +29,18 @@ describe('the items’ view (M9.5)', () => {
     expect(drawn(view)).toHaveLength(1);
     view.setBubbles([], null);
     expect(drawn(view)).toHaveLength(0);
+    view.dispose();
+  });
+
+  it('draws every kind of thing, one draw each, and a Conch’s blast with a ring besides (M9.15)', () => {
+    const view = createItemsView(config.render.items);
+    for (const kind of THING_KINDS) {
+      view.set({ boxes: [], things: [{ ...thing(kind, '1:1'), age: 15 }, { ...thing(kind, '2:1', 5), age: 15 }], moment: 10 }, null);
+      expect(drawn(view).map((mesh) => mesh.count), kind).toEqual(kind === 'conch' ? [2, 2] : [2]);
+    }
+    // The ring is see-through as the bubbles are, and shares their shader; the solid ones share the boxes'.
+    const materials = new Set(meshes(view).map((mesh) => mesh.material));
+    expect(materials.size).toBe(3);
     view.dispose();
   });
 
@@ -70,7 +83,7 @@ describe('the items’ view (M9.5)', () => {
     expect(mesh!.count).toBe(200);
     expect(mesh!.instanceMatrix.count).toBeGreaterThanOrEqual(200);
     expect(mesh!.instanceMatrix.array[199 * 16 + 12]).toBe(199);
-    expect(meshes(view)).toHaveLength(5);
+    expect(meshes(view)).toHaveLength(10);
     view.dispose();
   });
 
@@ -102,7 +115,7 @@ describe('the items’ view (M9.5)', () => {
     view.set({ boxes: [box(0), box(4)], things: [], moment: 0 }, null);
     const matrix = Array.from(drawn(view)[0]!.instanceMatrix.array.slice(0, 32));
     view.warm(true);
-    expect(drawn(view)).toHaveLength(5);
+    expect(drawn(view)).toHaveLength(10);
     for (const mesh of drawn(view)) {
       expect(mesh.count).toBe(1);
       expect(mesh.instanceMatrix.array[0]).toBe(0);

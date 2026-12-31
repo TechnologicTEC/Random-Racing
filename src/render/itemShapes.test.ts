@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { bakeShape, ITEM_MODELS, pictureAt, standInShape, type ItemModel, type ItemModelKind, type RawMesh } from './itemShapes';
+import { bakeShape, ITEM_MODELS, pictureAt, ringShape, standInShape, waveShape, type ItemModel, type ItemModelKind, type RawMesh } from './itemShapes';
 import { toLinear } from './palette';
 
-const KINDS: ItemModelKind[] = ['box', 'seaweed', 'coconut', 'gull'];
+const KINDS: ItemModelKind[] = ['box', 'seaweed', 'coconut', 'gull', 'crab', 'conch', 'parrot'];
 const PLAIN: ItemModel = { file: 'x.glb', turn: [0, 0, 0], stretch: [1, 1, 1], across: 'x', size: 1, stand: 0.5, bright: 1 };
 
 /** One triangle in the xy plane, 2 wide and 1 high. */
@@ -90,7 +90,7 @@ describe('an item model baked into one shape (M9.5)', () => {
 describe('the table of item models', () => {
   it('has a file for each kind drawn as a model, each its own', () => {
     expect(Object.keys(ITEM_MODELS).sort()).toEqual([...KINDS].sort());
-    expect(new Set(KINDS.map((kind) => ITEM_MODELS[kind].file)).size).toBe(4);
+    expect(new Set(KINDS.map((kind) => ITEM_MODELS[kind].file)).size).toBe(7);
   });
 });
 
@@ -114,6 +114,81 @@ describe('the stand-ins, until a file is there', () => {
         expect(at(1)).toEqual(at(0));
         expect(at(2)).toEqual(at(0));
       }
+    }
+  });
+});
+
+/** Whether every triangle of a shape is in one colour. */
+const plain = ({ colors, indices }: { colors: Float32Array; indices: Uint32Array }): boolean => {
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => Array.from(colors.slice(indices[t + k]! * 3, indices[t + k]! * 3 + 3)).join());
+    if (a !== b || b !== c) return false;
+  }
+  return true;
+};
+
+describe('the Big Wave, built in code (M9.15)', () => {
+  const { positions, colors, indices } = waveShape();
+  const corners = Array.from({ length: positions.length / 3 }, (_, v) => ({ x: positions[v * 3]!, y: positions[v * 3 + 1]!, z: positions[v * 3 + 2]!, pale: Math.min(...colors.slice(v * 3, v * 3 + 3)) }));
+
+  it('is one across either side and one high, its foot in the road, in plain facets', () => {
+    const [x, y] = extent(positions);
+    expect(x![0]).toBeCloseTo(-1, 6);
+    expect(x![1]).toBeCloseTo(1, 6);
+    expect(y![1]).toBeCloseTo(1, 1);
+    expect(y![0]).toBeLessThan(-0.05);
+    expect(plain({ colors, indices })).toBe(true);
+    expect(indices.length / 3).toBeLessThanOrEqual(750);
+  });
+
+  it('is alike along its length, so stretching it to a wide road does not show', () => {
+    // The crest of each eighth of it is as high as the whole's, but for its rounded ends.
+    for (let k = 1; k < 7; k++) {
+      const part = corners.filter(({ x }) => x >= -1 + k / 4 && x <= -0.75 + k / 4);
+      expect(Math.max(...part.map(({ y }) => y))).toBeGreaterThan(0.93);
+    }
+  });
+
+  it('has a pale lip that curls over to the front, with a hollow under it', () => {
+    const lip = corners.filter(({ x, y, pale }) => Math.abs(x) < 0.7 && y > 0.6 && pale > 0.6);
+    const front = Math.min(...lip.map(({ z }) => z));
+    // Under the lip the blue face lies well behind it.
+    const face = corners.filter(({ x, y, pale }) => Math.abs(x) < 0.7 && y > 0.15 && y < 0.5 && pale < 0.3);
+    expect(front).toBeLessThan(Math.min(...face.map(({ z }) => z)) - 0.15);
+    // Its back is blue, not foam.
+    const back = corners.filter(({ y, z }) => z > 0.4 && y > 0.1);
+    expect(back.length).toBeGreaterThan(0);
+    for (const { pale } of back) expect(pale).toBeLessThan(0.3);
+  });
+});
+
+describe('the ring of a Conch’s blast (M9.15)', () => {
+  it('is a low band round a circle of one, hanging into the ground so it meets it where the road curves away', () => {
+    const { positions, indices } = ringShape();
+    const [x, y, z] = extent(positions);
+    for (const axis of [x!, z!]) {
+      expect(axis[1]).toBeCloseTo(1, 1);
+      expect(axis[1]).toBeLessThanOrEqual(1);
+    }
+    expect(y![1]).toBeLessThan(0.5);
+    expect(y![0]).toBeLessThan(-0.5);
+    // Nothing in its middle, where the kart is.
+    for (let v = 0; v < positions.length; v += 3) expect(Math.hypot(positions[v]!, positions[v + 2]!)).toBeGreaterThan(0.75);
+    expect(indices.length / 3).toBeLessThanOrEqual(400);
+  });
+
+  it('is wound to face outwards, as it is drawn from one side only', () => {
+    const { positions, indices } = ringShape();
+    const at = (k: number) => [0, 1, 2].map((c) => positions[indices[k]! * 3 + c]!) as [number, number, number];
+    for (let t = 0; t < indices.length; t += 3) {
+      const [a, b, c] = [at(t), at(t + 1), at(t + 2)];
+      const [u, w] = [b.map((n, k) => n - a[k]!), c.map((n, k) => n - a[k]!)] as [number[], number[]];
+      const normal = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+      // Away from the middle of the band: up, out from the ring's middle, or in towards it.
+      const middle = [0, 1, 2].map((k) => (a[k]! + b[k]! + c[k]!) / 3);
+      const round = Math.hypot(middle[0]!, middle[2]!);
+      const core = [(middle[0]! / round) * 0.93, -0.4, (middle[2]! / round) * 0.93];
+      expect(normal.reduce((sum, n, k) => sum + n * (middle[k]! - core[k]!), 0)).toBeGreaterThan(0);
     }
   });
 });
