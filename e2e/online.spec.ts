@@ -1010,6 +1010,7 @@ test.describe('the race on the page (M8.7d)', () => {
     await tapUnderCard();
     await guest.waitForTimeout(700);
     expect(await yours(guest)).toMatchObject({ held: taken.held, tookAt: taken.tookAt, usedAt: -1 });
+    console.log(`the item taken: ${taken.held}`);
     if (taken.held === 'parrot') {
       // Nobody to rob: it is kept. The host then takes a box, and has an item to lose.
       await tapE(guest);
