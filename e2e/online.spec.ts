@@ -969,6 +969,34 @@ test.describe('the race on the page (M8.7d)', () => {
     await done();
   });
 
+  test('a late joiner given the slot of a player who left watches the race, their kart not named after the joiner (M9.19)', async ({ browser, browserName }) => {
+    test.setTimeout(240_000);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    // A full room: the host's page and seven players from Node, who have loaded but never drive.
+    const { code, link } = await hostRace(host, 7, 'Tane', '', 0, 'Normal');
+    const others: WebSocket[] = [];
+    for (let slot = 2; slot <= 8; slot++) others.push(await nodePlayer(code, `Node ${slot}`));
+    for (const ws of others) ws.send(encodeMessage({ type: 'loaded', seed: 7, version: 1, lapLength: 1890 }));
+    await startRace(host, [host], 8);
+    // The player in slot 4 leaves, and the joiner gets the slot: there is no other.
+    others[2]!.send(encodeMessage({ type: 'leave' }));
+    await expect.poll(async () => (await state(host)).room!.players.find((p) => p.slot === 4)?.status, { timeout: 15_000 }).toBe('left');
+    const joiner = await racePage(racing);
+    await joiner.goto(`${link}&${LIGHT_RACE}&name=Kiri`);
+    await expect(body(joiner)).toHaveAttribute('data-screen', 'watching', { timeout: 45_000 });
+    await expect(body(joiner)).toHaveAttribute('data-online-race', 'watching', { timeout: 60_000 });
+    expect((await state(joiner)).slot).toBe(4);
+    const race = (await raceState(joiner))!;
+    expect(race.yours).toBe(-1);
+    expect(race.names[race.slots.indexOf(4)]).toBe('Player 4');
+    expect(race.names[race.slots.indexOf(1)]).toBe('Tane');
+    for (const ws of others) ws.close();
+    await joiner.context().close();
+    await host.context().close();
+    await done();
+  });
+
   test('E tapped uses the item held once it has landed, seen on the other page; a tap in the lobby, under the room’s card or while it rolls is not kept (M9.11, M9.19)', async ({ browser, browserName }) => {
     test.setTimeout(300_000);
     const { racing, done } = await racingBrowser(browser, browserName);
@@ -993,13 +1021,25 @@ test.describe('the race on the page (M8.7d)', () => {
     };
     await tapUnderCard();
     await driveToBox(guest);
-    await expect.poll(async () => (await yours(guest)).held, { timeout: 60_000 }).not.toBeNull();
+    // While it rolls (M9.19) the card names nothing, and a tap is lost: looked at and tapped in the first frame that shows
+    // it rolling, as the shared clock does not wait for a slow page.
+    const rolled = await guest.waitForFunction(
+      (kart) => {
+        const card = document.querySelector('[data-testid="item-card"]')!;
+        if (!card.querySelector('[data-rolling]')) return null;
+        const { karts, clock } = window.seedCircuit.view!.online.items()!.state;
+        const named = card.querySelector('[data-testid="item-name"]')!.checkVisibility({ visibilityProperty: true });
+        for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyE', key: 'e' }));
+        return { clock, readyAt: karts[kart]!.readyAt, named };
+      },
+      k,
+      { timeout: 60_000, polling: 'raf' },
+    );
+    const roll = (await rolled.jsonValue())!;
+    expect(roll.named).toBe(false);
+    expect(roll.clock).toBeLessThan(roll.readyAt);
     const taken = await yours(guest);
     expect(taken.readyAt - taken.tookAt).toBe(config.items.roll * config.sim.stepsPerSecond);
-    // While it rolls (M9.19) the card names nothing, and a tap is lost.
-    await expect(guest.locator('[data-testid="item-card"] [data-rolling]')).toBeVisible();
-    await expect(guest.getByTestId('item-name')).toBeHidden();
-    await tapE(guest);
     await expect.poll(async () => (await itemsOf(guest))!.state.clock, { timeout: 10_000 }).toBeGreaterThan(taken.readyAt + 30);
     expect(await yours(guest)).toMatchObject({ held: taken.held, usedAt: -1 });
     await expect(guest.locator('[data-testid="item-card"] [data-rolling]')).toHaveCount(0);

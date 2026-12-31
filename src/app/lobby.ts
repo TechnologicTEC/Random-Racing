@@ -63,7 +63,7 @@ export interface RoomFollow {
  * Follows a room over its link: the welcome (your slot), the room messages, the pongs (fed to the shared clock), and
  * the race's news as moves: `go` or `watch` (`raceMove`), `raceEnded` on the results, `backToLobby` when the room is back
  * in its lobby, and `lost` when the link closes for any reason but leaving. A welcome into a race under way is a `go`
- * when the race has you in it (a reload), a `watch` otherwise.
+ * when you race in it (a reload), a `watch` otherwise, even in the slot of a player who left it (M9.19).
  */
 export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow {
   let view: RoomView | null = null;

@@ -64,6 +64,14 @@ describe('names in an online race (M8.7d)', () => {
     ]);
   });
 
+  it('does not name a leaver’s kart after the late joiner who has their slot (M9.19)', () => {
+    const names = raceNames({ players: [1, 2], racers: [] }, [
+      { slot: 1, name: 'Tane', status: 'racing' },
+      { slot: 2, name: 'Kiri', status: 'watching' },
+    ]);
+    expect([...names.values()]).toEqual(['Tane', 'Player 2']);
+  });
+
   it('puts a tag over the players’ karts only, in their slot’s colour and as solid as the kart', () => {
     const karts = [drawn(2), drawn(3, 5, { fade: 0.5 }), drawn(4, 9, { flags: { passing: false, respawning: true } })];
     const names = new Map([

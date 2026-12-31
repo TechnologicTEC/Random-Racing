@@ -176,25 +176,32 @@ test('a box taken, its item rolling, landed and used, each drawn, said on the ca
 
 test('nothing of a roll is heard while paused; it goes on from there', async ({ page }) => {
   test.setTimeout(150_000);
-  const node = await inNode(LANDED + 5);
-  await open(page, `${LIVE_7}&still=1`);
+  // Short of the box by more than a frame's steps (5 at most): nothing is heard of what falls in the replay's jump of the clock.
+  const node = await inNode(TAKEN - 15);
+  // Not held still: the page's own loop takes the steps, so that only the pause can stop them.
+  await open(page, LIVE_7);
   await page.keyboard.press('Shift');
   await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files).every((file) => file === 'ready')), { timeout: 30_000 }).toBe(true);
-  await feed(page, node.inputs.slice(0, TAKEN - 5), 300);
-  await feed(page, node.inputs.slice(TAKEN - 5, TAKEN + 40), 5);
+  await page.evaluate((list) => {
+    window.seedCircuit.drive!.reset();
+    window.seedCircuit.drive!.replay(list);
+  }, node.inputs);
+  await page.waitForFunction(() => window.seedCircuit.sound!.status().items.played.tick > 0, null, { polling: 'raf', timeout: 60_000 });
   await page.keyboard.press('Escape');
   await expect(body(page)).toHaveAttribute('data-screen', 'paused');
   await frames(page, 2);
   const heard = await played(page);
-  expect(heard.tick).toBeGreaterThan(0);
+  const at = await clockNow(page);
+  expect(heard).toMatchObject({ box: 1, land: 0 });
   await page.waitForTimeout(1000);
+  expect(await clockNow(page)).toBe(at);
   expect(await played(page)).toEqual(heard);
   await page.keyboard.press('Escape');
   await expect(body(page)).toHaveAttribute('data-screen', 'race');
-  await feed(page, node.inputs.slice(TAKEN + 40), 5);
+  await expect.poll(async () => (await played(page)).land, { timeout: 60_000 }).toBe(1);
   const after = await played(page);
   expect(after.tick).toBeGreaterThan(heard.tick);
-  expect(after).toMatchObject({ box: 1, land: 1 });
+  expect(after.box).toBe(1);
 });
 
 /** Whether kart 0 has used its item. */

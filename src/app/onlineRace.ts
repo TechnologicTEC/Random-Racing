@@ -1,6 +1,6 @@
 import { chaseNext, chaseStart, type ChaseRoomAt, type ChaseView } from '../camera/chase';
 import type { ChaseConfig, OnlineViewConfig } from '../config';
-import type { DrawnKart, RaceView, ResultLine } from '../net/types';
+import type { DrawnKart, PlayerView, RaceView, ResultLine } from '../net/types';
 import { easeShare, packShare, slidingNear } from '../render/carShape';
 import type { NameTag } from '../render/nameTags';
 import { kartOpacity, slotColour } from '../render/remoteKarts';
@@ -28,10 +28,10 @@ export function racerSlotName(slot: number): string {
 
 /**
  * Each kart of a race by its room slot, slot order: the players by the names the room has for them (`Player N` for one it
- * has lost), the racers by `racerSlotName`.
+ * has lost, whose slot a late joiner watching the race may have by now, M9.19), the racers by `racerSlotName`.
  */
-export function raceNames(race: Pick<RaceView, 'players' | 'racers'>, players: readonly { slot: number; name: string }[]): Map<number, string> {
-  const named = new Map(players.map((p) => [p.slot, p.name]));
+export function raceNames(race: Pick<RaceView, 'players' | 'racers'>, players: readonly (Pick<PlayerView, 'slot' | 'name'> & Partial<Pick<PlayerView, 'status'>>)[]): Map<number, string> {
+  const named = new Map(players.filter((p) => p.status !== 'watching').map((p) => [p.slot, p.name]));
   const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
   return new Map(slots.map((slot) => [slot, race.racers.includes(slot) ? racerSlotName(slot) : named.get(slot) || `Player ${slot}`]));
 }
