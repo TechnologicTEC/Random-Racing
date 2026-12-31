@@ -56,6 +56,23 @@ describe('the item button between frames and steps (M9.9)', () => {
   });
 });
 
+describe('the item button held as a card closes or a race begins (M9.11)', () => {
+  it('counts for nothing until it has been let go, as it was pressed under the card', () => {
+    const button = createItemButton();
+    button.clear();
+    for (let k = 0; k < 3; k++) expect(frame(button, true, true)).toBe(false);
+    expect(frame(button, false, true)).toBe(false);
+    expect(frame(button, true, true)).toBe(true);
+  });
+
+  it('counts at once when its key is pressed anew', () => {
+    const button = createItemButton();
+    button.clear();
+    button.press();
+    expect(frame(button, true, true)).toBe(true);
+  });
+});
+
 describe('whether a controller is being used (M9.9)', () => {
   const still = { axes: [0.02, -0.05, 0, 0], buttons: Array.from({ length: 17 }, () => 0) };
   const pressed = (button: number, value = 1) => ({ ...still, buttons: still.buttons.map((_, k) => (k === button ? value : 0)) });

@@ -117,6 +117,11 @@ export interface Session {
    * racers driven here blended between their last two steps; a kart not heard from yet where it stands.
    */
   kartsToDraw(localNow: number): DrawnKart[];
+  /**
+   * How far behind the race each kart was drawn by the last `kartsToDraw`, in steps, in field order (M9.11): 0 for one
+   * driven here, `Smoother.drawn`'s for the others. What an item does to a kart is drawn at the kart's own moment.
+   */
+  behind(): number[];
   /** Each kart's place, in field order, 1 the leader: from every kart's latest record (`placesOf`). */
   places(): number[];
   /**
@@ -715,6 +720,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
         return [{ ...drawnOf(slot, before[k]!, after[k]!, x), ...itemsNow(k) }];
       });
     },
+    behind: () => slots.map((slot, k) => (driven[k] || !smoothers.get(slot)?.latest() ? 0 : smoothers.get(slot)!.behind() * sps)),
     places() {
       const records = placeRecords();
       const inputs: PlaceInput[] = slots.map((_, k) => {

@@ -11,7 +11,7 @@ export interface SoundFile {
   sha256: string;
   title: string;
   author: string;
-  licence: 'CC0' | 'CC-BY 3.0' | 'OGA-BY 3.0';
+  licence: 'CC0' | 'CC-BY 3.0' | 'CC-BY 4.0' | 'OGA-BY 3.0';
   source: string;
 }
 
@@ -166,23 +166,23 @@ export const ITEM_SOUNDS = {
   },
   tick: {
     path: 'items/tick.ogg',
-    sha256: 'a9c3059148a1736445d4a8191d27f936a8365997fe9109eb81c92a91482a64dc',
-    title: 'tap-1, plinkfx',
+    sha256: 'b24e6d3fd46107dbd8863b882ccfcda6780587671e32c7f68823afba68018e3d',
+    title: 'hover-1, plinkfx',
     author: 'Maximilian Feix',
     licence: 'CC0',
-    source: 'https://github.com/Robj1925/free-sfx-library/blob/813cc8a0956de622a273504a2d173e1462894e3b/sounds/plinkfx/ui/tap-1.ogg',
+    source: 'https://github.com/Robj1925/free-sfx-library/blob/813cc8a0956de622a273504a2d173e1462894e3b/sounds/plinkfx/ui/hover-1.ogg',
     from: 0,
     peak: 0.85,
   },
   land: {
     path: 'items/land.ogg',
-    sha256: '03f2048dc74dae100bc29b8cd59b4497ac7a057dae32c207916495c5dc214083',
-    title: 'jingles_STEEL16, Music Jingles',
-    author: 'Kenney',
-    licence: 'CC0',
-    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/kenney_musicjingles/Audio/Steel%20jingles/jingles_STEEL16.ogg',
+    sha256: 'd81f848c21504e2b9f1383f942ede62335488f39a8edbc4a248ed38831544c84',
+    title: 'UIClick_CasualMusicalConfirm_OS_01',
+    author: 'Oculus VR, LLC',
+    licence: 'CC-BY 4.0',
+    source: 'https://github.com/facebookincubator/Meta-open-sound/blob/a35af6ccc89efbb119778d41d12db03ecafb3889/corpora/oculus-audio-pack/ogg/UIClick_CasualMusicalConfirm_OS_01.ogg',
     from: 0,
-    peak: 0.74,
+    peak: 0.88,
   },
 } as const satisfies Record<string, ItemSoundFile>;
 

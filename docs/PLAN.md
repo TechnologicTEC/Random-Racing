@@ -245,15 +245,15 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.9** Single player on the page (2026-12-31)
   - [x] **M9.10** Online without the page, through the fake relay (2026-12-31)
 - **Wave 4** (one sub-agent, and the lead's heavy runs):
-  - [ ] **M9.11** Online on the page; items in `npm run perf`
+  - [x] **M9.11** (2027-01-01) Online on the page; items in `npm run perf`
 - [ ] **Check-in with Tane** and friends on the preview address
 - **The second half** (Tane, 2027-01-01: four more items so the leader has a choice, a roll on the card; `docs/plan/M9-power-ups.md`, "The second half"):
   - [x] **M9.13** The shared shapes for ten items; Tane's three sounds (2027-01-01)
-  - [ ] **M9.14** Rules: the roll, Crab, Conch, Parrot, Wave; the new table
+  - [x] **M9.14** (2027-01-01) Rules: the roll, Crab, Conch, Parrot, Wave; the new table
   - [ ] **M9.15** View: the four drawn
-  - [ ] **M9.16** The rolling card, and the sounds
+  - [x] **M9.16** (2027-01-01) The rolling card, and the sounds
   - [ ] **M9.17** Online: robbery, Conch and Wave through the fake relay
-  - [ ] **M9.18** Racers use the four; the 20-seed bars again
+  - [x] **M9.18** (2027-01-01) Racers use the four; the 20-seed bars again, all met
   - [ ] **M9.19** The page: all of it joined
 - [ ] **M9.12** (last) Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release
 

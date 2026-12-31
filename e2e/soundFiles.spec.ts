@@ -38,7 +38,7 @@ test.describe('the sound files (M6.4g)', () => {
 
   test('are each free to use, and credited in public/sounds/LICENSE.md with their author, licence and source', () => {
     for (const file of ALL_SOUND_FILES) {
-      expect(['CC0', 'CC-BY 3.0', 'OGA-BY 3.0']).toContain(file.licence);
+      expect(['CC0', 'CC-BY 3.0', 'CC-BY 4.0', 'OGA-BY 3.0']).toContain(file.licence);
       for (const part of [file.path, file.author, file.licence, file.source, file.sha256]) expect(licence, `${file.path}: ${part}`).toContain(part);
     }
   });
