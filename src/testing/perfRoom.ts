@@ -58,12 +58,12 @@ const ITEMS_SEED = 7;
 
 /**
  * In a recorded race with items, a friend with an empty hand is given one this often (s), each friend and each kind in
- * turn. Measured on seeds 1, 7 and 8 in the spells `npm run perf` times: something on the road 68% to 100% of the time,
- * one to two things at once; by itself the race had 0.11 to 0.18 at once.
+ * turn. Measured on seeds 1, 7 and 8 with the ten items, for the minute after "go": something on the road 69% to 89% of
+ * the first ten seconds (nothing can be used for two of them) and 89% to 100% after; 1.6 to 4.5 things at once, 10 at most.
  */
 const EXTRA_EVERY = 1;
-/** The extra items in turn: mostly those that leave something on the road. */
-const EXTRAS: readonly ItemKind[] = ['seaweed', 'coconut', 'gull', 'bubble', 'seaweed', 'coconut', 'gust', 'gull', 'gale'];
+/** The extra items in turn: all ten, those that lie on the road longest most often. */
+const EXTRAS: readonly ItemKind[] = ['seaweed', 'crab', 'gull', 'wave', 'bubble', 'coconut', 'crab', 'parrot', 'seaweed', 'conch', 'gull', 'wave', 'gust', 'crab', 'gale'];
 /** The box an extra item is said to come from: none there is, so no box is shut. */
 const NO_BOX = 60_000;
 
