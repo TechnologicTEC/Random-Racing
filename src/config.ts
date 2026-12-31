@@ -3277,9 +3277,9 @@ export const config: GameConfig = {
       coconut: { radius: 0.4, roll: 0.22 },
       gull: { height: 1.75, bob: 0.08, beat: 40, high: 0.2, low: -0.9, shoulder: 0.165 },
       crab: { step: 9, bob: 0.06, sway: 0.09 },
-      conch: { radius: 15, life: 30, height: 2.55, fall: 8, ring: { from: 1.5, grow: 18 } },
+      conch: { radius: 15, life: 30, height: 3.35, fall: 8, ring: { from: 1.5, grow: 18 } },
       parrot: { height: 2.35, bob: 0.1, beat: 34, high: 0.15, low: -0.85 },
-      wave: { height: 1.7, half: 10, roll: 0.06, beat: 45 },
+      wave: { height: 1.5, half: 10, roll: 0.06, beat: 45 },
       bubble: { radius: 1.45, lift: 0.1, clear: 0.06, rim: 0.65, sharp: 2.2, swell: 0.3, glow: 0.35 },
       kart: {
         stars: { count: 6, life: 30, size: 0.2, from: 0.5, to: 1.1, height: 0.75, rise: 0.35, alpha: 0.9 },

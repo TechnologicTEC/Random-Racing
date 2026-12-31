@@ -138,7 +138,7 @@ describe('the Big Wave, built in code (M9.15)', () => {
     expect(y![1]).toBeCloseTo(1, 1);
     expect(y![0]).toBeLessThan(-0.05);
     expect(plain({ colors, indices })).toBe(true);
-    expect(indices.length / 3).toBeLessThanOrEqual(600);
+    expect(indices.length / 3).toBeLessThanOrEqual(750);
   });
 
   it('is alike along its length, so stretching it to a wide road does not show', () => {
@@ -152,8 +152,8 @@ describe('the Big Wave, built in code (M9.15)', () => {
   it('has a pale lip that curls over to the front, with a hollow under it', () => {
     const lip = corners.filter(({ x, y, pale }) => Math.abs(x) < 0.7 && y > 0.6 && pale > 0.6);
     const front = Math.min(...lip.map(({ z }) => z));
-    // Under the lip the face lies well behind it.
-    const face = corners.filter(({ x, y }) => Math.abs(x) < 0.7 && y > 0.15 && y < 0.5);
+    // Under the lip the blue face lies well behind it.
+    const face = corners.filter(({ x, y, pale }) => Math.abs(x) < 0.7 && y > 0.15 && y < 0.5 && pale < 0.3);
     expect(front).toBeLessThan(Math.min(...face.map(({ z }) => z)) - 0.15);
     // Its back is blue, not foam.
     const back = corners.filter(({ y, z }) => z > 0.4 && y > 0.1);

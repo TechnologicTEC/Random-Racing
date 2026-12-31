@@ -249,12 +249,13 @@ export const ITEM_STAND_INS = {
   parrotBeak: [0.9, 0.9, 0.88] as Rgb,
 };
 
-/** The Big Wave (M9.15), from its foot up: the sea's deep blue, lighter up its back, turquoise in the hollow of its face, and pale foam on its crest. */
+/** The Big Wave (M9.15), from its foot up: the sea's deep blue, lighter up its back, turquoise in the hollow of its face, spray where that shows through the foam, and pale foam on its crest. */
 export const WAVE = {
   deep: [0.08, 0.36, 0.6] as Rgb,
   back: [0.12, 0.47, 0.72] as Rgb,
   high: [0.2, 0.6, 0.82] as Rgb,
   hollow: [0.24, 0.7, 0.8] as Rgb,
+  spray: [0.66, 0.86, 0.93] as Rgb,
   foam: [0.94, 0.97, 0.98] as Rgb,
 };
 
