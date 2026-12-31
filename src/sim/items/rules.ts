@@ -31,6 +31,8 @@ export interface ItemSteps {
   /** A hit: spun out for `spin`, then nothing hits the kart for `safe` more. */
   spin: number;
   safe: number;
+  /** News dated further ahead of the clock than this is passed over. */
+  ahead: number;
 }
 
 /** What a race's items go by, the same for the whole race: made once from the island, the config and the race's seed. */
@@ -54,6 +56,14 @@ export interface ItemRules {
  */
 const MOST_STEPS = 6;
 
+/**
+ * Two locks against news no honest race sends (the room drops most of it first). An owner's things on the road at once:
+ * past this its oldest go. And how far ahead of the clock news may be dated, in seconds: a box taken in a far-off step
+ * would never be shut, or never be back.
+ */
+const MOST_THINGS = 16;
+const NEWS_AHEAD = 2;
+
 export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConfig, 'items' | 'sim'>, seed: number): ItemRules {
   const { items } = cfg;
   const steps = (seconds: number): number => Math.round(seconds * cfg.sim.stepsPerSecond);
@@ -72,6 +82,7 @@ export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConf
       gull: steps(items.gull.time),
       spin: steps(items.hit.time),
       safe: steps(items.hit.safe),
+      ahead: steps(NEWS_AHEAD),
     },
     items,
     dt: 1 / cfg.sim.stepsPerSecond,
@@ -124,7 +135,7 @@ export function stepItems(state: ItemsState, ask: ItemAsk, rules: ItemRules): It
 
   // The oldest first, so a thing is let go before it hits, whatever order the messages came in; each sender's own order is kept.
   const before = new Set(state.things);
-  for (const news of [...ask.heard].sort((a, b) => a.clock - b.clock)) apply(next, news, rules);
+  for (const news of [...ask.heard].sort((a, b) => a.clock - b.clock)) if (news.clock <= clock + rules.steps.ahead) apply(next, news, rules);
 
   // A kart that has finished (or not begun) has nothing and nothing acts on it. Seen again each step, so news of it that
   // comes after its finish was seen here changes nothing.
@@ -138,19 +149,20 @@ export function stepItems(state: ItemsState, ask: ItemAsk, rules: ItemRules): It
   const from = jumped ? clock - 1 : state.clock;
   if (clock > state.clock) {
     next.karts.forEach((kart, k) => {
-      const { press, racing } = karts[k]!;
+      const { press, racing, gone } = karts[k]!;
       // A press while spun out is lost, as one before "go" is: a hit costs its whole second.
-      const free = racing && !(effectOf(kart, clock, rules) & EFFECT.spun);
+      const free = racing && !gone && !(effectOf(kart, clock, rules) & EFFECT.spun);
       if (judged[k] && free && press && !kart.pressed && kart.held !== null) decide(useOf(k, kart.held, clock, karts, rules));
       kart.pressed = press;
     });
     next.karts.forEach((kart, k) => {
       const at = karts[k]!;
-      if (!judged[k] || !at.racing || at.away || kart.held !== null) return;
+      if (!judged[k] || !at.racing || at.gone || at.away || kart.held !== null) return;
       const box = rules.boxes.findIndex((spot, b) => standsAt(next.boxes[b]!.backAt, clock, rules) && reachesBox(at, spot, clock - from, rules));
       if (box < 0) return;
-      const leader = karts.find((other) => other.place === 1) ?? at;
-      const item = dealItem(rules.seed, k, box, clock, bandOf(at.place, karts.length, rules), leader.metres - at.metres, rules);
+      // Its place, the leader and the number racing are those of the karts still in the race.
+      const still = karts.filter((other) => !other.gone).sort((a, b) => a.place - b.place);
+      const item = dealItem(rules.seed, k, box, clock, bandOf(still.indexOf(at) + 1, still.length, rules), still[0]!.metres - at.metres, rules);
       decide({ type: 'take', kart: k, clock, item, id: box, along: 0, off: 0, other: -1 });
     });
   }
@@ -172,10 +184,19 @@ function useOf(k: number, item: ItemKind, clock: number, karts: readonly ItemKar
   // Seaweed and a coconut are held to the road, for a kart beside it; a gull flies from where the kart is.
   const half = rules.half[Math.floor(along / rules.spacing) % rules.half.length]!;
   const off = item === 'seaweed' || item === 'coconut' ? clamp(at.off, -half, half) : at.off;
-  const ahead = item === 'gull' ? karts.findIndex((other) => other.place === at.place - 1 && other.racing) : -1;
+  const ahead = item === 'gull' ? nextAhead(at, karts) : -1;
   // Rounded as the message carries them, so a thing is in exactly the same place on every computer.
   const start = isThing(item) ? { id: clock & 0xffff, along: Math.fround(along), off: Math.fround(off) } : { id: 0, along: 0, off: 0 };
   return { type: 'use', kart: k, clock, item, ...start, other: ahead };
+}
+
+/** The kart a gull let go now flies to: the next one ahead still in the race; -1 when there is none, or it has finished. */
+function nextAhead(at: ItemKart, karts: readonly ItemKart[]): number {
+  let next = -1;
+  for (const [k, kart] of karts.entries()) {
+    if (!kart.gone && kart.place < at.place && (next < 0 || kart.place > karts[next]!.place)) next = k;
+  }
+  return next >= 0 && karts[next]!.racing ? next : -1;
 }
 
 /**
@@ -196,8 +217,8 @@ function reachesBox(kart: ItemKart, box: BoxSpot, steps: number, rules: ItemRule
  * Whether a thing meets a kart judged here between step `since` and now, and what comes of it; null if it meets none.
  *
  * Seaweed and coconuts hit the first kart they reach, but pass one that nothing can hit and stay. A gull has its target
- * alone: reaching it is the end of the gull, whatever comes of it, but a target that has finished lets it fly on. A
- * Bubble takes the hit.
+ * alone: reaching it is the end of the gull, whatever comes of it, but a target that has finished, or gone from the race,
+ * lets it fly on. A Bubble takes the hit.
  */
 function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged }: ItemAsk, rules: ItemRules): ItemNews | null {
   const { clock } = state;
@@ -206,7 +227,7 @@ function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged
   let met = -1;
   let soonest = Infinity;
   for (const [k, kart] of karts.entries()) {
-    if (!judged[k] || !kart.racing) continue;
+    if (!judged[k] || !kart.racing || kart.gone) continue;
     if (gull ? k !== thing.target : k === thing.owner && thing.kind === 'coconut') continue;
     if (!gull && (kart.away || shielded(state.karts[k]!, clock))) continue;
     if (thing.kind !== 'gull' && Math.abs(kart.off - thing.off) > rules.items[thing.kind].reach) continue;
@@ -271,7 +292,7 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
       return;
     }
     case 'use': {
-      const again = kart.usedAt === clock && kart.used === item;
+      const again = kart.usedAt === clock && kart.used === item && news.id === (clock & 0xffff);
       if (clock >= kart.usedAt) {
         kart.usedAt = clock;
         kart.used = item;
@@ -301,12 +322,20 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
   }
 }
 
-/** Puts a thing on the road, unless it is there already or its time is up. They are kept in one order everywhere: the oldest first, then by owner. */
+/**
+ * Puts a thing on the road, unless it is there already or its time is up. They are kept in one order everywhere: the
+ * oldest first, then by owner and number. An owner keeps its newest `MOST_THINGS`, and the newer of two with one number,
+ * so which are left does not depend on the order they were heard in.
+ */
 function addThing(state: ItemsState, thing: Thing, rules: ItemRules): void {
   if (state.clock >= thing.bornAt + rules.steps[thing.kind]) return;
-  if (state.things.some((other) => other.owner === thing.owner && other.id === thing.id)) return;
-  const at = state.things.findIndex((other) => other.bornAt > thing.bornAt || (other.bornAt === thing.bornAt && other.owner > thing.owner));
-  state.things.splice(at < 0 ? state.things.length : at, 0, thing);
+  const same = state.things.find((other) => other.owner === thing.owner && other.id === thing.id);
+  if (same && same.bornAt >= thing.bornAt) return;
+  const things = state.things.filter((other) => other !== same);
+  const at = things.findIndex((other) => (other.bornAt - thing.bornAt || other.owner - thing.owner || other.id - thing.id) > 0);
+  things.splice(at < 0 ? things.length : at, 0, thing);
+  if (things.filter((other) => other.owner === thing.owner).length > MOST_THINGS) things.splice(things.findIndex((other) => other.owner === thing.owner), 1);
+  state.things = things;
 }
 
 /** Takes away the thing that a hit, a pop or a block names. */
@@ -354,7 +383,7 @@ export function thingPlace(thing: Thing, clock: number, karts: readonly ItemKart
  */
 export function gullArrives(state: ItemsState, kart: number, karts: readonly ItemKart[], rules: ItemRules): number | null {
   const target = karts[kart];
-  if (!target?.racing) return null;
+  if (!target?.racing || target.gone) return null;
   let soonest: number | null = null;
   for (const thing of state.things) {
     if (thing.kind !== 'gull' || thing.target !== kart) continue;
