@@ -1180,9 +1180,22 @@ export interface ItemsLook {
   coconut: { radius: number; roll: number };
   /**
    * A gull flies `height` over the road, rising and falling by `bob`; its wings beat once in `beat` steps, each turned
-   * between `low` and `high` radians about its shoulder from how the model holds it, `shoulder` metres from its middle.
+   * between `low` and `high` radians about its shoulder from how the model holds it, `shoulder` metres from its middle
+   * (the Parrot's too: they share a shader).
    */
   gull: { height: number; bob: number; beat: number; high: number; low: number; shoulder: number };
+  /** A crab scuttles (M9.15): up by `bob` and down again once in `step` steps, tilting `sway` radians to one side and then the other. */
+  crab: { step: number; bob: number; sway: number };
+  /**
+   * A conch's blast (M9.15), as far (`radius`) and as long (`life`, in steps) as the rules' own (`items.conch`, held to it
+   * by a test): the shell held `height` over the road at its kart, shrinking away in its last `fall` steps; and a ring
+   * on the road that spreads from `from` metres to the whole radius over `grow` steps, then fades there.
+   */
+  conch: { radius: number; life: number; height: number; fall: number; ring: { from: number; grow: number } };
+  /** A parrot flies as a gull does (M9.15). */
+  parrot: { height: number; bob: number; beat: number; high: number; low: number };
+  /** A big wave (M9.15): `height` high, `half` metres either side where it is not told the road's own, rocking `roll` radians forward and back once in `beat` steps. */
+  wave: { height: number; half: number; roll: number; beat: number };
   /**
    * A bubble round a kart, `radius` across (half), its middle `lift` over the kart's; `clear` opaque where it is looked
    * at straight on and `rim` where it is seen edge on, the rim `sharp`; popping, it swells by `swell` as it fades.
@@ -3256,6 +3269,10 @@ export const config: GameConfig = {
       seaweed: { sink: 0.02 },
       coconut: { radius: 0.4, roll: 0.22 },
       gull: { height: 1.75, bob: 0.08, beat: 40, high: 0.2, low: -0.9, shoulder: 0.165 },
+      crab: { step: 9, bob: 0.06, sway: 0.09 },
+      conch: { radius: 15, life: 30, height: 2.55, fall: 8, ring: { from: 1.5, grow: 18 } },
+      parrot: { height: 2.35, bob: 0.1, beat: 34, high: 0.15, low: -0.85 },
+      wave: { height: 1.7, half: 10, roll: 0.06, beat: 45 },
       bubble: { radius: 1.45, lift: 0.1, clear: 0.06, rim: 0.65, sharp: 2.2, swell: 0.3, glow: 0.35 },
       kart: {
         stars: { count: 6, life: 30, size: 0.2, from: 0.5, to: 1.1, height: 0.75, rise: 0.35, alpha: 0.9 },

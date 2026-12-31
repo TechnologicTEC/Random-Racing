@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { ItemsLook } from '../config';
-import { flapAngle, placeBoxes, placeBubbles, placeThings, type BubbleSpot, type ItemsShown } from './itemPlaces';
-import { bubbleShape, standInShape, type DrawnThing, type ItemModelKind } from './itemShapes';
+import { THING_KINDS } from '../sim/items/types';
+import { flapAngle, placeBoxes, placeBubbles, placeRings, placeThings, type BubbleSpot, type ItemsShown } from './itemPlaces';
+import { bubbleShape, ringShape, standInShape, waveShape, type ItemModelKind } from './itemShapes';
 import { BUBBLE, toLinear, type Rgb } from './palette';
 import type { Shape } from './treeShapes';
 
@@ -29,7 +30,7 @@ export interface ItemsView {
 /** One kind: every copy of it in one draw call, on buffers that grow when more are shown than ever before. */
 interface Kind {
   mesh: THREE.InstancedMesh;
-  /** One number an instance for its shader, or null: a gull's wings' turn, or how whole a bubble is. */
+  /** One number an instance for its shader, or null: a gull's or a parrot's wings' turn, or how whole a bubble or a Conch's ring is. */
   extra: Float32Array | null;
 }
 
@@ -59,15 +60,15 @@ function extend(material: THREE.Material, name: string, change: (shader: THREE.W
 }
 
 /** As many instances as a race usually shows, so the buffers are made once: 5 boxes in each of 6 rows, a race's traps, 8 karts. */
-const ROOM = { box: 32, seaweed: 32, coconut: 16, gull: 16, bubble: 8 };
-const THINGS: readonly DrawnThing[] = ['seaweed', 'coconut', 'gull'];
-const KINDS = ['box', ...THINGS, 'bubble'] as const;
+const ROOM = { box: 32, seaweed: 32, coconut: 16, gull: 16, crab: 16, conch: 8, parrot: 8, wave: 8, ring: 8, bubble: 8 };
+/** Every kind drawn: the boxes, each thing an item leaves, the ring of a Conch's blast (M9.15) and the bubbles. */
+const KINDS = ['box', ...THING_KINDS, 'ring', 'bubble'] as const;
 
 /**
  * Draws the items: one instanced mesh a kind, flat shaded and lit as the karts are, taking the shadows of land, clouds
  * and trees and casting none, with no glow (docs/plan/M9-power-ups.md). Their shapes and places come as plain numbers
- * (`itemShapes.ts`, `itemPlaces.ts`); only the gulls' wings are bent, and the bubbles made paler at their rims, in the
- * shader.
+ * (`itemShapes.ts`, `itemPlaces.ts`); only the birds' wings are bent, and the bubbles and a Conch's ring made paler where
+ * they are seen edge on, in the shader. Three materials for all of them, so M9.15's five kinds built no shader more.
  *
  * @param look how they are drawn (`render.items`)
  * @param prepare called with each material, so it can take the land's and the clouds' shadows like the road
@@ -75,7 +76,7 @@ const KINDS = ['box', ...THINGS, 'bubble'] as const;
 export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Material) => void): ItemsView {
   const object = new THREE.Group();
 
-  // The boxes, the seaweed and the coconuts share the trees' kind of material; kelp's fronds are thin, so both sides are drawn.
+  // All that is solid and stiff shares the trees' kind of material; kelp's fronds are thin, so both sides are drawn.
   const plain = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   prepare?.(plain);
 
@@ -128,7 +129,7 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     );
   });
 
-  const materials = { box: plain, seaweed: plain, coconut: plain, gull: flapping, bubble: glassy };
+  const materials = { box: plain, seaweed: plain, coconut: plain, gull: flapping, crab: plain, conch: plain, parrot: flapping, wave: plain, ring: glassy, bubble: glassy };
   const kinds = {} as Record<(typeof KINDS)[number], Kind>;
 
   /** Makes a kind's mesh for `room` instances, in place of the one before it if there is one. */
@@ -139,7 +140,7 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3).fill(1), 3);
     for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) attribute.setUsage(THREE.DynamicDrawUsage);
     let extra: Float32Array | null = null;
-    if (kind === 'gull' || kind === 'bubble') {
+    if (materials[kind] !== plain) {
       extra = new Float32Array(room);
       geometry.setAttribute('extra', new THREE.InstancedBufferAttribute(extra, 1).setUsage(THREE.DynamicDrawUsage));
     }
@@ -150,8 +151,8 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     mesh.matrixAutoUpdate = false;
     // As the kart: no shadow of its own, but the trees', walls' and gate's fall on it.
     mesh.castShadow = false;
-    mesh.receiveShadow = kind !== 'bubble';
-    // Bubbles over the karts' smoke and flames inside them.
+    mesh.receiveShadow = materials[kind] !== glassy;
+    // Bubbles over the karts' smoke and flames inside them; a ring lies under both.
     mesh.renderOrder = kind === 'bubble' ? 3 : 0;
     if (old) {
       object.remove(old.mesh);
@@ -161,7 +162,8 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     object.add(mesh);
     kinds[kind] = { mesh, extra };
   };
-  for (const kind of KINDS) make(kind, toGeometry(kind === 'bubble' ? bubbleShape() : standInShape(kind)), ROOM[kind]);
+  const shapeOf = (kind: (typeof KINDS)[number]): Shape => (kind === 'bubble' ? bubbleShape() : kind === 'ring' ? ringShape() : kind === 'wave' ? waveShape() : standInShape(kind));
+  for (const kind of KINDS) make(kind, toGeometry(shapeOf(kind)), ROOM[kind]);
 
   /** A kind with room for `count` instances. */
   const roomFor = (kind: (typeof KINDS)[number], count: number): Kind => {
@@ -197,11 +199,14 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     const box = roomFor('box', boxes.length);
     show(box, placeBoxes(boxes, shown?.moment ?? 0, look, box.mesh.instanceMatrix.array as Float32Array), lightAt);
     const things = shown?.things ?? [];
-    for (const of of THINGS) {
+    for (const of of THING_KINDS) {
       const own = things.filter((thing) => thing.kind === of);
       const kind = roomFor(of, own.length);
-      if (kind.extra) own.forEach((thing, k) => (kind.extra![k] = flapAngle(shown!.moment, thing.key, look)));
+      if (of === 'gull' || of === 'parrot') own.forEach((thing, k) => (kind.extra![k] = flapAngle(shown!.moment, thing.key, look, of)));
       show(kind, placeThings(own, of, look, kind.mesh.instanceMatrix.array as Float32Array), lightAt);
+      if (of !== 'conch') continue;
+      const ring = roomFor('ring', own.length);
+      show(ring, placeRings(own, look, ring.mesh.instanceMatrix.array as Float32Array, ring.extra!), lightAt);
     }
   };
   const setBubbles = (bubbles: readonly BubbleSpot[], lightAt: LightAt): void => {
