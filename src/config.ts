@@ -3359,12 +3359,12 @@ export const config: GameConfig = {
     rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
     back: 6,
     roll: 2,
-    // The four new items are given from M9.14 on, with their rules.
+    // M9.14: the table approved in plan mode (Tane, 2027-01-01). First place draws six items; a kart never the one it used last.
     deal: {
       backShare: 1 / 3,
-      front: { gust: 10, seaweed: 50, bubble: 40, coconut: 0, gull: 0, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
-      middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
-      back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35, crab: 0, conch: 0, parrot: 0, wave: 0 },
+      front: { gust: 10, seaweed: 22, bubble: 20, coconut: 0, gull: 0, gale: 0, crab: 20, conch: 16, parrot: 12, wave: 0 },
+      middle: { gust: 22, seaweed: 6, bubble: 6, coconut: 22, gull: 12, gale: 0, crab: 6, conch: 12, parrot: 14, wave: 0 },
+      back: { gust: 22, seaweed: 0, bubble: 0, coconut: 0, gull: 25, gale: 27, crab: 0, conch: 0, parrot: 10, wave: 16 },
     },
     // 2 s gains 0.34 s from top speed (1.5 s, the plan's, 0.27 s; its range is 0.3 to 0.6); a gale gains 1.1 s (M9.3).
     gust: { top: 1.15, accel: 20, time: 2 },

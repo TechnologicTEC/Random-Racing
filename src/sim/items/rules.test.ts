@@ -5,8 +5,8 @@ import { createRng } from '../../core/rng';
 import { bandOf, dealItem } from './deal';
 import type { RoadWorld } from './road';
 import type { RowsWorld } from './rows';
-import { createItemRules, effectOf, gullArrives, hashItems, startItems, stepItems, thingPlace } from './rules';
-import { EFFECT, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type ItemStep, type KartAid, type Thing } from './types';
+import { createItemRules, effectOf, gullArrives, hashItems, startItems, stepItems, thingPlace, waveArrives } from './rules';
+import { EFFECT, ITEM_KINDS, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type ItemStep, type KartAid, type Thing } from './types';
 
 /**
  * The power-ups' rules (M9.2), a test a rule, on a made-up lap: 2,000 m, straight, 20 m wide but for 100 m of it 24 m
@@ -106,7 +106,7 @@ describe('boxes (M9.2)', () => {
     const { told } = game.step();
     const item = dealItem(SEED, 0, box, 1, bandOf(1, 1, config), 0, config);
     expect(told).toEqual([news({ type: 'take', kart: 0, clock: 1, item, id: box })]);
-    expect(game.state.karts[0]).toMatchObject({ held: item, tookAt: 1 });
+    expect(game.state.karts[0]).toMatchObject({ held: item, tookAt: 1, readyAt: 1 + steps(items.roll) });
     expect(game.state.boxes[box]!.backAt).toBe(1 + steps(items.back));
     // Empty-handed again, and still there: nothing until the box is back.
     game.state.karts[0]!.held = null;
@@ -120,7 +120,7 @@ describe('boxes (M9.2)', () => {
       far.state = { ...far.state, clock };
       seen.add(far.step().state.karts[2]!.held!);
     }
-    expect([...seen].sort()).toEqual(['gale', 'gull', 'gust']);
+    expect([...seen].sort()).toEqual(['gale', 'gull', 'gust', 'parrot', 'wave']);
     for (let clock = 0; clock < 400; clock += 1) {
       const near = race({ along: 0, metres: 500 }, { along: spot.along, off: spot.off, metres: 501 - items.gale.behind });
       near.state = { ...near.state, clock };
@@ -942,7 +942,7 @@ describe('a kart gone from the race (M9.2)', () => {
 
   it('counts for no place and no number when a box deals', () => {
     // Behind two that have gone: the leader, alone, and so dealt from the front.
-    expect(dealt({ along: 0, gone: true }, { along: 10, gone: true })).toEqual(['bubble', 'gust', 'seaweed']);
+    expect(dealt({ along: 0, gone: true }, { along: 10, gone: true })).toEqual(['bubble', 'conch', 'crab', 'gust', 'parrot', 'seaweed']);
     // Fourth of six is the middle; with the last two gone it is fourth of four, the back.
     const field = (gone: boolean): string[] => {
       const seen = new Set<string>();
@@ -953,13 +953,13 @@ describe('a kart gone from the race (M9.2)', () => {
       }
       return [...seen].sort();
     };
-    expect(field(false)).toEqual(['bubble', 'coconut', 'gull', 'gust', 'seaweed']);
-    expect(field(true)).toEqual(['gull', 'gust']);
+    expect(field(false)).toEqual(['bubble', 'coconut', 'conch', 'crab', 'gull', 'gust', 'parrot', 'seaweed']);
+    expect(field(true)).toEqual(['gull', 'gust', 'parrot', 'wave']);
   });
 
   it('is not the leader a Gale is measured from', () => {
-    expect(dealt({ along: 0, metres: 900 }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gale', 'gull', 'gust']);
-    expect(dealt({ along: 0, metres: 900, gone: true }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gull', 'gust']);
+    expect(dealt({ along: 0, metres: 900 }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gale', 'gull', 'gust', 'parrot', 'wave']);
+    expect(dealt({ along: 0, metres: 900, gone: true }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gull', 'gust', 'parrot', 'wave']);
   });
 
   it('is passed over by a Gull, which goes to the next kart ahead still there', () => {
@@ -999,9 +999,763 @@ describe('a kart gone from the race (M9.2)', () => {
   });
 });
 
+describe('the roll (M9.14)', () => {
+  const box = 2;
+  const spot = rules.boxes[box]!;
+  /** A kart that has just taken a Gust from a box, on step 1. */
+  const taken = () => {
+    const game = race({ along: spot.along, off: spot.off });
+    game.step();
+    game.state.karts[0]!.held = 'gust';
+    return game;
+  };
+  const ready = 1 + steps(items.roll);
+
+  it('keeps what a box gave from being used until it lands: a press before is lost', () => {
+    expect(taken().state.karts[0]).toMatchObject({ tookAt: 1, readyAt: ready });
+    for (const [at, told] of [[2, []], [ready - 1, []], [ready, ['use']]] as const) {
+      const game = taken();
+      game.steps(at - 2);
+      // Away from the box, so an empty hand takes nothing more.
+      game.karts[0]!.along = CLEAR;
+      game.told = [];
+      game.karts[0]!.press = true;
+      game.step();
+      expect(typesOf(game.told), `pressed at step ${at}`).toEqual(told);
+    }
+  });
+
+  it('does nothing for a button held through the landing until it is pressed again', () => {
+    const game = taken();
+    game.karts[0]!.along = CLEAR;
+    game.told = [];
+    game.karts[0]!.press = true;
+    game.steps(steps(items.roll) + 30);
+    expect(game.told).toEqual([]);
+    expect(game.state.karts[0]!.held).toBe('gust');
+    game.karts[0]!.press = false;
+    game.step();
+    game.karts[0]!.press = true;
+    expect(typesOf(game.step().told)).toEqual(['use']);
+  });
+
+  it('goes on through a hit, which does not take the item away', () => {
+    const game = taken();
+    game.steps(10);
+    game.step({ heard: [news({ type: 'hit', kart: 0, clock: 12, item: 'coconut', id: 3, other: 0 })] });
+    expect(game.state.karts[0]).toMatchObject({ held: 'gust', readyAt: ready, hitAt: 12 });
+  });
+
+  it('is the same for a kart heard of', () => {
+    const game = race({}, { along: 0 });
+    game.step({ judged: [true, false], heard: [news({ type: 'take', kart: 1, clock: 1, item: 'gull', id: box })] });
+    expect(game.state.karts[1]).toMatchObject({ held: 'gull', tookAt: 1, readyAt: ready });
+  });
+
+  it('never lands on the item its kart used last', () => {
+    const given = (used: ItemKind | null): Set<ItemKind> => {
+      const seen = new Set<ItemKind>();
+      for (let clock = 0; clock < 400; clock++) {
+        const game = race({ along: spot.along, off: spot.off });
+        game.state = { ...game.state, clock };
+        game.state.karts[0]!.used = used;
+        seen.add(game.step().state.karts[0]!.held!);
+      }
+      return seen;
+    };
+    const all = given(null);
+    expect(all.size).toBe(6);
+    for (const used of all) expect([...given(used)].sort(), used).toEqual([...all].filter((kind) => kind !== used).sort());
+  });
+});
+
+describe('Crab (M9.14)', () => {
+  const { drop, speed, edge, reach, arm, time } = items.crab;
+  /** A crab laid at `off` on step 1 by kart 0, which then drives away; the others are where they are put. */
+  const laid = (off: number, ...others: Placed[]) => {
+    const game = race({ along: CLEAR + drop, off }, ...others);
+    game.use(0, 'crab');
+    game.karts[0]!.along = CLEAR + 200;
+    return game;
+  };
+  const crabAt = (thing: Thing, clock: number): number => thingPlace(thing, clock, [], rules).off;
+
+  it('is left behind its kart, round the start line too, and held inside where it turns', () => {
+    const drops = (over: Placed): Thing => {
+      const game = race(over);
+      game.use(0, 'crab');
+      return game.state.things[0]!;
+    };
+    expect(drops({ off: 2.5 })).toEqual({ id: 1, kind: 'crab', owner: 0, bornAt: 1, along: CLEAR - drop, off: 2.5, target: -1 });
+    expect(drops({ along: 1 }).along).toBeCloseTo(LENGTH + 1 - drop, 3);
+    expect(drops({ off: 17 }).off).toBe(10 - edge);
+    expect(drops({ off: -17 }).off).toBe(edge - 10);
+    expect(drops({ along: WIDE + 50, off: 17 }).off).toBe(12 - edge);
+  });
+
+  it('crosses from edge to edge at its speed, first towards the edge further off, turning short of each', () => {
+    const [thing] = laid(3).state.things;
+    // 12 m to the left turn at -9, 18 m to the right one, and so on.
+    const turns = [[0, 3], [1, -1], [3, -9], [3.5, -7], [7.5, 9], [12, -9], [16.5, 9]] as const;
+    for (const [seconds, off] of turns) expect(crabAt(thing!, 1 + steps(seconds)), `after ${seconds} s`).toBeCloseTo(off, 9);
+    expect(thingPlace(thing!, 500, [], rules).along).toBe(CLEAR);
+    expect(crabAt(laid(-3).state.things[0]!, 1 + 60)).toBeCloseTo(1, 9);
+    for (const [along, most] of [[CLEAR, 9], [WIDE + 50, 11]] as const) {
+      const wide = { ...thing!, along };
+      const offs = Array.from({ length: steps(time) }, (_, i) => crabAt(wide, 1 + i));
+      expect(Math.max(...offs)).toBeCloseTo(most, 0);
+      expect(Math.min(...offs)).toBeCloseTo(-most, 0);
+      expect(Math.max(...offs.map(Math.abs))).toBeLessThanOrEqual(most);
+      offs.slice(1).forEach((off, i) => expect(Math.abs(off - offs[i]!)).toBeLessThanOrEqual(speed * STEP + 1e-9));
+    }
+  });
+
+  it('hits the first kart it comes to, where it is by then, and is gone', () => {
+    const game = laid(3, { off: -5 }, { off: -8 }, { off: 8 });
+    // 8 m to go, less its reach: 6.6 m at 4 m/s.
+    expect(game.until('hit', 300)).toBe(Math.ceil(((8 - reach) / speed) * 60));
+    expect(game.told.at(-1)).toMatchObject({ kart: 1, item: 'crab', id: 1, other: 0 });
+    expect(game.state.things).toEqual([]);
+  });
+
+  it('misses a kart that passes while it is on the other side', () => {
+    const game = laid(3, { along: CLEAR - 5, off: -5, speed: 50 });
+    game.steps(200);
+    expect(typesOf(game.told)).toEqual(['use']);
+    expect(game.state.things).toHaveLength(1);
+  });
+
+  it('hits the kart that left it only once it has armed', () => {
+    const game = race({ along: CLEAR + drop });
+    game.use(0, 'crab');
+    const [thing] = game.state.things;
+    game.karts[0]!.along = CLEAR;
+    let at = -1;
+    for (let i = 1; i < 200 && at < 0; i++) {
+      game.karts[0]!.off = crabAt(thing!, game.state.clock + 1);
+      if (game.step().told.length > 0) at = i;
+    }
+    expect(at).toBe(steps(arm) + 1);
+  });
+
+  it('goes by a kart that nothing can hit, and stays', () => {
+    const shields: Array<(game: ReturnType<typeof race>) => void> = [
+      (game) => (game.state.karts[1]!.galeUntil = 1000),
+      (game) => (game.state.karts[1]!.safeUntil = 1000),
+      (game) => (game.karts[1]!.away = true),
+    ];
+    for (const shield of shields) {
+      const game = laid(0, { off: 0 });
+      shield(game);
+      game.steps(100);
+      expect(typesOf(game.told)).toEqual(['use']);
+      expect(game.state.things).toHaveLength(1);
+    }
+  });
+
+  it('is taken by a Bubble, and gone', () => {
+    const game = laid(0, { off: 0 });
+    game.state.karts[1]!.bubbleUntil = 400;
+    expect(game.until('pop', 5)).toBe(1);
+    expect(game.state.karts[1]).toMatchObject({ bubbleUntil: -1, hitAt: -1 });
+    expect(game.state.things).toEqual([]);
+  });
+
+  it('is gone after its time', () => {
+    const game = laid(0);
+    game.steps(steps(time) - 1);
+    expect(game.state.things).toHaveLength(1);
+    game.step();
+    expect(game.state.things).toEqual([]);
+  });
+
+  it('meets a fast kart exactly when the two really meet, both moving, however many steps are taken at once', () => {
+    const counts = { hit: 0, missed: 0 };
+    for (const by of [1, 4, 6]) {
+      for (const drives of [25, 53, 66, -53]) {
+        for (let from = 5; from < 60; from += 2.3) {
+          for (const off of [-3, -1.5, 0, 2, 4.1]) {
+            const start = CLEAR - Math.sign(drives) * from;
+            const game = laid(3, { along: start, off, speed: drives });
+            // Its first step was taken as the crab was laid.
+            const first = game.karts[1]!.along;
+            for (let i = 0; i < Math.ceil(120 / by); i++) game.step({ by });
+            // By small steps: how near the two came, as the larger of along and across.
+            let nearest = Infinity;
+            for (let t = 0; t <= game.state.clock - 1; t += 0.02) {
+              const place = 3 - speed * t * STEP;
+              const crab = place >= -9 ? place : -18 - place;
+              nearest = Math.min(nearest, Math.max(Math.abs(first + drives * t * STEP - CLEAR), Math.abs(crab - off)));
+            }
+            if (Math.abs(nearest - reach) < 0.03) continue;
+            const met = typesOf(game.told).includes('hit');
+            expect(met, `at ${drives} m/s from ${from} m, ${off} m across, ${by} steps at once`).toBe(nearest < reach);
+            counts[met ? 'hit' : 'missed']++;
+          }
+        }
+      }
+    }
+    expect(counts.hit).toBeGreaterThan(100);
+    expect(counts.missed).toBeGreaterThan(100);
+  });
+
+  it('meets a kart only while both are there within one step: it goes out of the lane as the kart comes by', () => {
+    // Half way through its 30th step it is just out of reach of the lane; at 60 m/s the kart comes within reach of it sooner, or later.
+    const lane = 3 - (29.5 * speed) / 60 + reach;
+    for (const [share, told] of [[0.2, ['use', 'hit']], [0.8, ['use']]] as const) {
+      const game = laid(3, { off: lane });
+      Object.assign(game.karts[1]!, { along: CLEAR - reach - 29 - share, speed: 60 });
+      game.steps(60);
+      expect(typesOf(game.told), `at ${share} of the step`).toEqual(told);
+    }
+  });
+
+  it('first heard of late, is judged where it has been since it was left', () => {
+    const launch = news({ type: 'use', kart: 0, clock: 1, item: 'crab', id: 1, along: CLEAR, off: 3 });
+    const late = (over: Placed): string[] => {
+      const game = race({ along: CLEAR + 200 }, { along: CLEAR, ...over });
+      game.steps(119);
+      return typesOf(game.step({ judged: [false, true], heard: [launch] }).told);
+    };
+    // Now at -5, it crossed 0 at three quarters of a second.
+    expect(late({ off: 0 })).toEqual(['hit']);
+    expect(late({ off: -7 })).toEqual([]);
+    expect(late({ off: 5 })).toEqual([]);
+  });
+});
+
+describe('Conch (M9.14)', () => {
+  const { radius, time } = items.conch;
+  const LAST = steps(time);
+
+  it('stays with the kart that blew it, wherever that goes, for its time', () => {
+    const game = race({ off: 2, speed: 50 });
+    game.use(0, 'conch');
+    const [thing] = game.state.things;
+    for (let i = 1; i < LAST; i++) {
+      game.step();
+      expect(thingPlace(thing!, game.state.clock, game.karts, rules)).toEqual({ along: game.karts[0]!.along, off: 2 });
+      expect(game.state.things).toHaveLength(1);
+    }
+    game.step();
+    expect(game.state.things).toEqual([]);
+    expect(typesOf(game.told)).toEqual(['use']);
+  });
+
+  it('hits every other kart within its radius once, round the start line too, and none beyond', () => {
+    for (const at of [CLEAR, 2]) {
+      const game = race({ along: at }, { along: at + radius - 0.1 }, { along: wrap(at - radius + 0.1) }, { along: at + radius + 0.1 }, { along: at + 10, off: 9 }, { along: at + 13, off: 8 });
+      game.use(0, 'conch');
+      game.steps(LAST + 10);
+      expect(game.told.slice(1)).toMatchObject([1, 2, 4].map((kart) => ({ type: 'hit', kart, clock: 2, item: 'conch', id: 1, other: 0 })));
+    }
+  });
+
+  it('goes on after a hit: a kart that comes into it later is hit too', () => {
+    const game = race({}, { along: CLEAR + 5 }, { along: CLEAR + radius + 9.9, speed: -40 });
+    game.use(0, 'conch');
+    game.steps(LAST + 10);
+    expect(game.told.slice(1).map((one) => [one.type, one.kart])).toEqual([['hit', 1], ['hit', 2]]);
+    expect(game.told[2]!.clock).toBe(Math.ceil((9.9 / 40) * 60));
+  });
+
+  it('is taken by a Bubble, and does not hit that kart after; the next blast does', () => {
+    const game = race({}, { along: CLEAR + 5 });
+    game.state.karts[1]!.bubbleUntil = 400;
+    game.use(0, 'conch');
+    game.steps(LAST + 10);
+    expect(game.told.slice(1)).toMatchObject([{ type: 'pop', kart: 1, item: 'conch', id: 1, other: 0 }]);
+    game.use(0, 'conch');
+    expect(game.until('hit', 5)).toBe(1);
+  });
+
+  it('hits a kart whose Bubble something else took before it was blown', () => {
+    const game = race({}, { along: CLEAR + 5 });
+    game.state = { ...game.state, clock: 100 };
+    game.state.karts[1]!.poppedAt = 98;
+    game.use(0, 'conch');
+    expect(game.until('hit', 5)).toBe(1);
+  });
+
+  it('leaves alone a kart that nothing can hit', () => {
+    const game = race({}, { along: CLEAR + 5 }, { along: CLEAR + 5 }, { along: CLEAR + 5, away: true });
+    game.state.karts[1]!.galeUntil = 1000;
+    game.state.karts[2]!.safeUntil = 1000;
+    game.use(0, 'conch');
+    game.steps(LAST + 10);
+    expect(typesOf(game.told)).toEqual(['use']);
+  });
+
+  it("clears the things in it, its owner's own too, but never a Wave or another Conch: each told as a block by its owner", () => {
+    const lie = (over: Partial<ItemNews> & Pick<ItemNews, 'item' | 'id'>): ItemNews => news({ type: 'use', kart: 1, clock: 90, along: CLEAR + 10, off: 5, ...over });
+    const things = [
+      lie({ item: 'seaweed', id: 1 }),
+      lie({ item: 'crab', id: 2, off: 0 }),
+      lie({ item: 'coconut', id: 3, along: CLEAR - 20 }),
+      lie({ item: 'gull', id: 4, along: CLEAR - 20, other: 2 }),
+      lie({ item: 'parrot', id: 5, clock: 91, other: 0 }),
+      lie({ item: 'wave', id: 6, along: CLEAR - 20, off: 0 }),
+      lie({ item: 'conch', id: 7, clock: 92 }),
+      lie({ item: 'seaweed', id: 8, kart: 0, off: -5 }),
+      lie({ item: 'seaweed', id: 9, along: CLEAR + 16 }),
+    ];
+    const setUp = (judged: boolean[]) => {
+      // Kart 1, ten metres behind kart 0, has a parrot on its way to it.
+      const game = race({}, { along: CLEAR - 10 }, { along: 1500 });
+      game.state = { ...game.state, clock: 100 };
+      game.step({ judged: [false, false, false], heard: things });
+      expect(game.state.things).toHaveLength(9);
+      Object.assign(game.state.karts[0]!, { safeUntil: 1000 });
+      game.give(0, 'conch');
+      game.karts[0]!.press = true;
+      if (!judged[0]) game.step({ judged, heard: [news({ type: 'use', kart: 0, clock: 102, item: 'conch', id: 102, along: CLEAR })] });
+      else game.step({ judged });
+      return game;
+    };
+    const game = setUp([true, false, false]);
+    expect(game.told[0]).toMatchObject({ type: 'use', item: 'conch' });
+    const cleared = game.told.slice(1);
+    expect(cleared.every((one) => one.type === 'block' && one.kart === 0 && one.clock === 102)).toBe(true);
+    expect(cleared.map((one) => [one.item, one.id, one.other]).sort()).toEqual([['coconut', 3, 1], ['crab', 2, 1], ['gull', 4, 1], ['parrot', 5, 1], ['seaweed', 1, 1], ['seaweed', 8, 0]]);
+    expect(game.state.things.map((thing) => thing.id).sort((a, b) => a - b)).toEqual([6, 7, 9, 102]);
+    // Only the computer that drives its owner says so.
+    const elsewhere = setUp([false, false, true]);
+    expect(elsewhere.told.filter((one) => one.type === 'block')).toEqual([]);
+  });
+
+  it('clears what would strike its owner on that very step, on its first step or a later one, so that is not hit', () => {
+    for (const kind of ['gull', 'coconut', 'parrot'] as const) {
+      const flying = () => {
+        const game = race({ along: CLEAR + 40, place: 1 }, { place: 2 });
+        game.give(0, 'gust');
+        game.use(1, kind);
+        return game;
+      };
+      const struck = flying();
+      let at = 1;
+      while (struck.step().told.length === 0) at++;
+      expect(struck.told.at(-1)!.type).toBe(kind === 'parrot' ? 'rob' : 'hit');
+      const game = flying();
+      game.steps(at - 1);
+      expect(game.use(0, 'conch').told, kind).toMatchObject([{ type: 'use' }, { type: 'block', kart: 0, item: kind, id: 1, other: 1 }]);
+      game.steps(60);
+      expect(game.state.karts[0], kind).toMatchObject({ hitAt: -1, robbedAt: -1 });
+    }
+    // Already up when a Parrot comes for something its owner holds again, a few steps taken at once.
+    const again = race({ along: CLEAR + 40, place: 1 }, { place: 2 });
+    again.give(0, 'gust');
+    again.use(1, 'parrot');
+    again.steps(steps(items.parrot.time) - 7);
+    again.karts[1]!.along = CLEAR - 600;
+    again.use(0, 'conch');
+    again.give(0, 'gust');
+    expect(again.step({ by: 6 }).told).toMatchObject([{ type: 'block', kart: 0, item: 'parrot' }]);
+    expect(again.state.karts[0]!.held).toBe('gust');
+    // Already up when a Coconut is let go close by.
+    const up = race({ along: CLEAR + 20, place: 1 }, { along: CLEAR, place: 2 });
+    up.use(0, 'conch');
+    up.use(1, 'coconut');
+    up.steps(60);
+    expect(up.told.slice(1)).toMatchObject([{ type: 'use', kart: 1 }, { type: 'block', kart: 0, item: 'coconut' }]);
+    expect(up.state.karts[0]!.hitAt).toBe(-1);
+  });
+
+  it('leaves what meets another kart on that step to be judged as usual', () => {
+    // As two karts a Coconut reaches on one step, its 47th: the nearer blows a Conch then, so the other is the one hit.
+    const game = race({}, { along: CLEAR + 59 }, { along: CLEAR + 59.5 });
+    game.use(0, 'coconut');
+    game.steps(46);
+    expect(game.use(1, 'conch').told).toMatchObject([{ type: 'use' }, { type: 'hit', kart: 2, item: 'coconut', other: 0 }]);
+    expect(game.state.karts[1]!.hitAt).toBe(-1);
+    expect(game.state.things.map((thing) => thing.kind)).toEqual(['conch']);
+  });
+
+  it('first heard of late, hits until its time is up, judged from when it was blown', () => {
+    const blown = news({ type: 'use', kart: 0, clock: 1, item: 'conch', id: 1, along: CLEAR });
+    const heardAt = (clock: number, over: Placed): string[] => {
+      const game = race({}, over);
+      game.steps(clock - 1);
+      return typesOf(game.step({ judged: [false, true], heard: [blown] }).told);
+    };
+    expect(heardAt(LAST, { along: CLEAR + 5 })).toEqual(['hit']);
+    expect(heardAt(1 + LAST, { along: CLEAR + 5 })).toEqual([]);
+    // Driving off at 50 m/s from 10 m ahead: 20 m away by the time it is heard of.
+    expect(heardAt(13, { along: CLEAR + 10, speed: 50 })).toEqual(['hit']);
+    // One that was never in it.
+    expect(heardAt(13, { along: CLEAR + 16, speed: 50 })).toEqual([]);
+  });
+});
+
+describe('Parrot (M9.14)', () => {
+  const FLIGHT = steps(items.parrot.time);
+  const ALL = steps(items.parrot.time + items.parrot.wait);
+  const spot = rules.boxes[2]!;
+  /** Kart 1, second, sends a Parrot at kart 0, the leader, which holds a Gull. */
+  const sent = (...others: Placed[]) => {
+    const game = race({ along: CLEAR + 100 }, { along: CLEAR }, ...others);
+    game.give(0, 'gull');
+    game.use(1, 'parrot');
+    return game;
+  };
+
+  it('is kept, with nothing told, when there is nobody to rob', () => {
+    const game = race({ along: CLEAR + 100 }, {});
+    expect(game.use(1, 'parrot').told).toEqual([]);
+    expect(game.state.karts[1]).toMatchObject({ held: 'parrot', used: null, usedAt: -1 });
+    expect(game.state.things).toEqual([]);
+    // That press is spent: held on until there is somebody it does nothing, and the next one counts.
+    game.karts[1]!.press = true;
+    game.step();
+    game.give(0, 'gull');
+    expect(game.step().told).toEqual([]);
+    game.karts[1]!.press = false;
+    game.step();
+    game.karts[1]!.press = true;
+    expect(typesOf(game.step().told)).toEqual(['use']);
+  });
+
+  it('flies for its time to the kart ahead that holds an item, and brings the item back ready to use', () => {
+    const game = sent();
+    expect(game.told).toEqual([news({ type: 'use', kart: 1, clock: 1, item: 'parrot', id: 1, along: Math.fround(CLEAR), other: 0 })]);
+    expect(game.state.things).toMatchObject([{ kind: 'parrot', owner: 1, target: 0 }]);
+    expect(game.until('rob', 200)).toBe(FLIGHT);
+    const at = 1 + FLIGHT;
+    expect(game.told.slice(1)).toEqual([news({ type: 'rob', kart: 0, clock: at, item: 'gull', id: 1, other: 1 })]);
+    expect(game.state.karts[0]).toMatchObject({ held: null, robbedAt: at });
+    expect(game.state.karts[1]).toMatchObject({ held: 'gull', tookAt: at, readyAt: at, used: 'parrot', usedAt: 1 });
+    expect(game.state.things).toEqual([]);
+    game.karts[1]!.press = true;
+    expect(game.step().told).toMatchObject([{ type: 'use', kart: 1, item: 'gull', other: 0 }]);
+    expect(game.state.karts[1]!.held).toBeNull();
+  });
+
+  it('flies back for the leader', () => {
+    const game = race({ along: CLEAR + 100 }, { along: CLEAR });
+    game.give(1, 'coconut');
+    game.use(0, 'parrot');
+    const [thing] = game.state.things;
+    expect(thing!.target).toBe(1);
+    const place = thingPlace(thing!, 1 + FLIGHT / 2, game.karts, rules).along;
+    expect(place).toBeGreaterThan(CLEAR);
+    expect(place).toBeLessThan(CLEAR + 100);
+    game.until('rob', 200);
+    expect(game.state.karts[0]!.held).toBe('coconut');
+  });
+
+  it('is drawn from its owner to its target, both moving, and there when its flight is over', () => {
+    const game = race({ along: LENGTH - 20, off: 6, speed: 50 }, { along: LENGTH - 70, off: -6, speed: 40 });
+    game.give(0, 'gull');
+    game.use(1, 'parrot');
+    const [thing] = game.state.things;
+    const shown = (): { ahead: number; off: number } => {
+      const { along, off } = thingPlace(thing!, game.state.clock, game.karts, rules);
+      return { ahead: wrap(along - game.karts[1]!.along + 1) - 1, off };
+    };
+    expect(shown().ahead).toBeCloseTo(0, 3);
+    let last = shown();
+    for (let i = 0; i < FLIGHT - 1; i++) {
+      game.step();
+      const now = shown();
+      expect(now.ahead).toBeGreaterThan(last.ahead);
+      expect(now.off).toBeGreaterThanOrEqual(last.off);
+      last = now;
+    }
+    const there = thingPlace(thing!, 1 + FLIGHT, game.karts, rules);
+    expect(there.along).toBeCloseTo(game.karts[0]!.along, 6);
+    expect(there.off).toBeCloseTo(6, 6);
+    expect(thingPlace(thing!, 1 + FLIGHT + 50, game.karts, rules)).toEqual(there);
+  });
+
+  it('comes back with nothing when the target uses its item first, even on the very step', () => {
+    for (const early of [30, 1, 0]) {
+      const game = sent();
+      game.state.karts[0]!.held = 'bubble';
+      game.steps(FLIGHT - 1 - early);
+      game.karts[0]!.press = true;
+      game.steps(1 + early);
+      expect(typesOf(game.told), `${early} steps early`).toEqual(['use', 'use', 'block']);
+      expect(game.told.at(-1)).toEqual(news({ type: 'block', kart: 0, clock: 1 + FLIGHT, item: 'parrot', id: 1, other: 1 }));
+      expect(game.state.karts[1]!.held).toBeNull();
+      expect(game.state.karts[0]!.robbedAt).toBe(-1);
+      expect(game.state.things).toEqual([]);
+    }
+  });
+
+  it('takes what the target holds by then, but not an item still rolling, nor a Parrot', () => {
+    const swap = (change: Partial<ItemsState['karts'][number]>): ItemNews => {
+      const game = sent();
+      Object.assign(game.state.karts[0]!, change);
+      game.steps(FLIGHT);
+      return game.told.at(-1)!;
+    };
+    expect(swap({ held: 'bubble' })).toMatchObject({ type: 'rob', item: 'bubble' });
+    expect(swap({ readyAt: 1 + FLIGHT })).toMatchObject({ type: 'rob' });
+    expect(swap({ readyAt: 2 + FLIGHT })).toMatchObject({ type: 'block', item: 'parrot' });
+    expect(swap({ held: 'parrot' })).toMatchObject({ type: 'block', item: 'parrot' });
+    expect(swap({ held: null })).toMatchObject({ type: 'block', item: 'parrot' });
+  });
+
+  it('is not a hit: a Bubble, a Gale, being safe or waiting to be put back does not stop it', () => {
+    for (const shield of ['bubbleUntil', 'galeUntil', 'safeUntil', 'away'] as const) {
+      const game = sent();
+      if (shield === 'away') game.karts[0]!.away = true;
+      else game.state.karts[0]![shield] = 1000;
+      expect(game.until('rob', 200), shield).toBe(FLIGHT);
+      expect(game.state.karts[0]).toMatchObject({ poppedAt: -1, hitAt: -1, ...(shield === 'away' ? {} : { [shield]: 1000 }) });
+    }
+  });
+
+  it('finds nothing at a kart that has finished meanwhile', () => {
+    const game = sent();
+    game.steps(20);
+    game.karts[0]!.racing = false;
+    expect(game.until('block', 200)).toBe(FLIGHT - 20);
+    expect(game.state.karts[1]!.held).toBeNull();
+    expect(game.state.things).toEqual([]);
+  });
+
+  it('takes nothing for an owner that has finished or gone: the target keeps its item', () => {
+    for (const over of [{ racing: false }, { gone: true }]) {
+      const game = sent();
+      game.steps(20);
+      Object.assign(game.karts[1]!, over);
+      expect(game.until('block', 200)).toBe(FLIGHT - 20);
+      expect(game.state.karts[0]).toMatchObject({ held: 'gull', robbedAt: -1 });
+    }
+  });
+
+  it('leaves an owner that finished before the word came with nothing', () => {
+    const game = sent();
+    game.steps(FLIGHT - 1);
+    game.karts[1]!.racing = false;
+    game.step({ judged: [false, true], heard: [news({ type: 'rob', kart: 0, clock: 1 + FLIGHT, item: 'gull', id: 1, other: 1 })] });
+    expect(game.state.karts[1]!.held).toBeNull();
+    expect(game.state.karts[0]!.held).toBeNull();
+  });
+
+  it('is gone without word after its flight and its wait, as when the target has left', () => {
+    const game = sent();
+    game.karts[0]!.gone = true;
+    const elsewhere = { judged: [false, true] };
+    for (let i = 1; i < ALL; i++) game.step(elsewhere);
+    expect(game.state.things).toHaveLength(1);
+    game.step(elsewhere);
+    expect(game.state.things).toEqual([]);
+    expect(typesOf(game.told)).toEqual(['use']);
+    expect(game.state.karts[0]!.held).toBe('gull');
+  });
+
+  it('is decided only where the target is driven', () => {
+    const game = sent();
+    for (let i = 0; i < FLIGHT + 5; i++) expect(game.step({ judged: [false, true] }).told).toEqual([]);
+    expect(game.step({ judged: [true, false] }).told).toMatchObject([{ type: 'rob', kart: 0 }]);
+  });
+
+  it('robs once when two come to one kart: the second finds nothing', () => {
+    const game = race({ along: CLEAR + 100 }, { along: CLEAR }, { along: CLEAR - 10 });
+    game.give(0, 'gull');
+    game.give(1, 'parrot');
+    game.karts[1]!.press = true;
+    game.use(2, 'parrot');
+    expect(game.state.things.map((thing) => [thing.owner, thing.target])).toEqual([[1, 0], [2, 0]]);
+    game.steps(FLIGHT);
+    expect(game.told.slice(2).map((one) => [one.type, one.kart, one.other])).toEqual([['rob', 0, 1], ['block', 0, 2]]);
+    expect(game.state.karts.map((kart) => kart.held)).toEqual([null, 'gull', null]);
+  });
+
+  it('keeps its owner from taking a box while it is out, and no longer', () => {
+    const atBox = (step: (game: ReturnType<typeof race>, i: number) => ItemStep): number => {
+      const game = race({ along: CLEAR + 100 }, { along: CLEAR });
+      game.give(0, 'bubble');
+      game.use(1, 'parrot');
+      Object.assign(game.karts[1]!, { along: spot.along, off: spot.off });
+      for (let i = 1; i < 400; i++) if (step(game, i).told.some((one) => one.type === 'take' && one.kart === 1)) return game.state.clock;
+      return -1;
+    };
+    // The target used its item: the hand is free once the Parrot is back, on the step after that is known.
+    expect(atBox((game, i) => ((game.karts[0]!.press = i === 5), game.step()))).toBe(1 + FLIGHT + 1);
+    // No word at all.
+    expect(atBox((game) => game.step({ judged: [false, true] }))).toBe(1 + ALL);
+  });
+
+  /** A race at step 90 whose karts 1 and 2 are driven elsewhere. */
+  const elsewhere = { judged: [true, false, false] };
+  const listening = () => {
+    const game = race({ along: 1500 }, { along: 100 }, { along: 200 });
+    game.state = { ...game.state, clock: 89 };
+    game.step(elsewhere);
+    return game;
+  };
+  const orders = <T>(list: T[]): T[][] => (list.length < 2 ? [list] : list.flatMap((one, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [one, ...rest])));
+
+  it('comes to the same whatever order its news is heard in, and heard twice', () => {
+    const story = [
+      news({ type: 'take', kart: 2, clock: 5, item: 'gust', id: 7 }),
+      news({ type: 'use', kart: 1, clock: 10, item: 'parrot', id: 10, along: 100, other: 2 }),
+      news({ type: 'rob', kart: 2, clock: 70, item: 'gust', id: 10, other: 1 }),
+      news({ type: 'use', kart: 1, clock: 75, item: 'gust' }),
+      news({ type: 'take', kart: 2, clock: 80, item: 'gull', id: 8 }),
+    ];
+    const run = (batches: ItemNews[][]): ItemsState => {
+      const game = listening();
+      for (const heard of batches) game.step({ ...elsewhere, heard });
+      for (let i = batches.length; i < 12; i++) game.step(elsewhere);
+      return game.state;
+    };
+    // Up to the robbery its victim is left with nothing.
+    for (const order of orders(story.slice(0, 3))) expect(run(order.map((one) => [one])).karts.map((kart) => kart.held)).toEqual([null, 'gust', null]);
+    const straight = run([story]);
+    expect(straight.karts[1]).toMatchObject({ held: null, used: 'gust', usedAt: 75, tookAt: 70, readyAt: 70 });
+    expect(straight.karts[2]).toMatchObject({ held: 'gull', tookAt: 80, readyAt: 80 + steps(items.roll), robbedAt: 70 });
+    expect(straight.things).toEqual([]);
+    for (const order of orders(story)) {
+      expect(run(order.map((one) => [one]))).toEqual(straight);
+      expect(run([order])).toEqual(straight);
+      expect(run([order, order])).toEqual(straight);
+      expect(run([...order.map((one) => [one]), order])).toEqual(straight);
+    }
+  });
+
+  it('leaves its owner the newer of what it brings and a box taken since, a box on the same step, in either order', () => {
+    const rob = news({ type: 'rob', kart: 2, clock: 70, item: 'gust', id: 10, other: 1 });
+    for (const [clock, held] of [[69, 'gust'], [70, 'crab'], [71, 'crab']] as const) {
+      const box = news({ type: 'take', kart: 1, clock, item: 'crab', id: 3 });
+      const states = orders([rob, box]).map((order) => {
+        const game = listening();
+        for (const one of order) game.step({ ...elsewhere, heard: [one] });
+        return game.state;
+      });
+      expect(states[0]!.karts[1]!.held, `box at ${clock}`).toBe(held);
+      expect(states[1]).toEqual(states[0]);
+    }
+  });
+
+  it('brings an item once: one dated ahead of the clock here is used after that step, and the hand is then empty', () => {
+    const mine = { judged: [false, true] };
+    // Pressed again on every other step, the step it is dated being one of them, and not.
+    for (const first of [true, false]) {
+      const game = sent();
+      game.steps(FLIGHT - 3);
+      const at = game.state.clock + 3;
+      game.karts[1]!.press = first;
+      game.step({ ...mine, heard: [news({ type: 'rob', kart: 0, clock: at, item: 'gust', id: 1, other: 1 })] });
+      game.told = [];
+      for (let i = 0; i < 6; i++) {
+        game.karts[1]!.press = !game.karts[1]!.press;
+        game.step(mine);
+      }
+      expect(game.told.map((one) => one.clock)).toEqual([at + (first ? 2 : 1)]);
+      expect(game.state.karts[1]!.held).toBeNull();
+    }
+  });
+});
+
+describe('Big Wave (M9.14)', () => {
+  const { speed, reach, time } = items.wave;
+  const LAST = steps(time);
+
+  it('starts at its owner and goes along the middle of the road at its speed, for its time', () => {
+    const game = race({ along: 1900, off: 6 });
+    game.use(0, 'wave');
+    const [thing] = game.state.things;
+    expect(thing).toMatchObject({ kind: 'wave', along: 1900, off: 0, target: -1 });
+    for (const after of [0, 1, 60, 200]) {
+      const place = thingPlace(thing!, 1 + after, game.karts, rules);
+      expect(place.along).toBeCloseTo(wrap(1900 + speed * after * STEP), 6);
+      expect(place.off).toBe(0);
+    }
+    game.steps(LAST - 1);
+    expect(game.state.things).toHaveLength(1);
+    game.step();
+    expect(game.state.things).toEqual([]);
+  });
+
+  it('hits every kart on the road that it reaches, once each, as wide as the road is there, and never its owner', () => {
+    const game = race({}, { along: CLEAR + 60, off: 10 }, { along: CLEAR + 30, off: -10 }, { along: CLEAR + 30, off: 10.01 }, { along: CLEAR + 30, off: 0 }, { along: CLEAR - 5 }, { along: CLEAR + speed * time + 5 });
+    game.use(0, 'wave');
+    game.karts[0]!.along = CLEAR + 90;
+    game.steps(LAST + 10);
+    expect(game.told.slice(1).map((one) => [one.type, one.kart, one.item, one.id, one.other])).toEqual([2, 4, 1].map((kart) => ['hit', kart, 'wave', 1, 0]));
+    expect((game.told[1]!.clock - 1) * STEP * speed).toBeGreaterThanOrEqual(30 - reach);
+    expect((game.told[1]!.clock - 2) * STEP * speed).toBeLessThan(30 - reach);
+    // Where the road is 24 m wide.
+    const wide = race({ along: WIDE - 20 }, { along: WIDE + 40, off: 11.9 }, { along: WIDE + 40, off: -12.1 });
+    wide.use(0, 'wave');
+    wide.steps(LAST);
+    expect(wide.told.slice(1).map((one) => one.kart)).toEqual([1]);
+  });
+
+  it('is taken by a Bubble and does not hit that kart after, however long it is beside it', () => {
+    for (const away of [0, 50, 61]) {
+      const game = race({}, { along: CLEAR + 20, speed: away });
+      game.state.karts[1]!.bubbleUntil = 400;
+      game.use(0, 'wave');
+      game.steps(LAST + 10);
+      expect(typesOf(game.told), `at ${away} m/s`).toEqual(['use', 'pop']);
+    }
+  });
+
+  it('hits a kart whose Bubble something else took a second before', () => {
+    const game = race({}, { along: CLEAR + 100 });
+    game.use(0, 'wave');
+    game.steps(10);
+    game.state.karts[1]!.poppedAt = game.state.clock;
+    expect(game.until('hit', 100)).toBeGreaterThan(60);
+  });
+
+  it('passes over a kart that nothing can hit', () => {
+    const game = race({}, { along: CLEAR + 20 }, { along: CLEAR + 20 }, { along: CLEAR + 20, away: true }, { along: CLEAR + 40 });
+    game.state.karts[1]!.galeUntil = 1000;
+    game.state.karts[2]!.safeUntil = 1000;
+    game.use(0, 'wave');
+    game.steps(LAST);
+    expect(game.told.slice(1).map((one) => [one.type, one.kart])).toEqual([['hit', 4]]);
+  });
+
+  it('never passes through a kart between two steps: standing, fleeing, or coming the other way; across the start line too', () => {
+    for (const at of [CLEAR, LENGTH - 20]) {
+      for (const away of [0, 53, 61, -53]) {
+        for (let shift = 0; shift < 1.3; shift += 0.1) {
+          const game = race({ along: at }, { along: at + 25 + shift, speed: away });
+          game.use(0, 'wave');
+          expect(game.until('hit', LAST), `at ${away} m/s, from ${at} + ${shift}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('first heard of late, is swept from where it began', () => {
+    const game = race({}, { along: CLEAR + 30 }, { along: CLEAR + 80 });
+    game.steps(39);
+    const out = game.step({ judged: [false, true, true], heard: [news({ type: 'use', kart: 0, clock: 1, item: 'wave', id: 1, along: CLEAR })] });
+    expect(out.told.map((one) => [one.type, one.kart])).toEqual([['hit', 1]]);
+  });
+
+  it('says when it arrives, for the warning: to every kart on the road ahead of it but its owner, the soonest of several', () => {
+    const game = race({ along: CLEAR, speed: 50 }, { along: CLEAR + 60, speed: 40 }, { along: CLEAR + 60, off: 10.5 }, { along: CLEAR - 30 }, { along: CLEAR + 250, speed: 60 });
+    const arrives = (kart: number): number | null => waveArrives(game.state, kart, game.karts, rules);
+    expect(arrives(1)).toBeNull();
+    game.use(0, 'wave');
+    const said = arrives(1)!;
+    expect([0, 2, 3, 4].map(arrives)).toEqual([null, null, null, null]);
+    // A second Wave, further back, changes nothing.
+    game.state = { ...game.state, things: [{ ...game.state.things[0]!, id: 9, along: CLEAR - 60 }, ...game.state.things] };
+    expect(arrives(1)).toBe(said);
+    game.state = { ...game.state, things: game.state.things.slice(1) };
+    for (const over of [{ racing: false }, { gone: true }]) {
+      const karts = game.karts.map((kart, k) => (k === 1 ? { ...kart, ...over } : kart));
+      expect(waveArrives(game.state, 1, karts, rules)).toBeNull();
+    }
+    expect(gullArrives(game.state, 1, game.karts, rules)).toBeNull();
+    expect(Math.abs(game.until('hit', 600) * STEP - said)).toBeLessThan(0.05);
+    game.steps(20);
+    expect(arrives(1)).toBeNull();
+  });
+});
+
 /**
  * A made-up race of 8 for the whole of the rules at once: karts at 40 to 60 m/s weaving over the road, pressing the
- * button now and then, put back now and then, three of them finishing before the end.
+ * button now and then (half of them seldom, so there is something to steal), put back now and then, three of them finishing before the end.
  */
 const COUNT = 8;
 const RACE = 3600;
@@ -1010,11 +1764,11 @@ function madeRace(seed: number): ItemKart[][] {
   const karts = Array.from({ length: COUNT }, (_, k) => ({ metres: -3 * k, off: rng.range(-8, 8), aim: 0, speed: 0, away: 0, press: 0, ends: k < 3 ? RACE - 400 + k * 90 : Infinity }));
   const frames: ItemKart[][] = [];
   for (let step = 0; step < RACE; step++) {
-    for (const kart of karts) {
+    for (const [k, kart] of karts.entries()) {
       if (step % 60 === 0) [kart.speed, kart.aim] = [rng.range(46, 56), rng.pick([-4, 0, 4])];
       if (kart.away === 0 && rng.chance(0.001)) kart.away = 90;
       else if (kart.away > 0) kart.away--;
-      if (kart.press === 0 && rng.chance(0.04)) kart.press = 10;
+      if (kart.press === 0 && rng.chance(k % 4 < 2 ? 0.04 : 0.01)) kart.press = 10;
       else if (kart.press > 0) kart.press--;
       kart.metres += kart.speed * STEP;
       kart.off += Math.max(-0.1, Math.min(0.1, kart.aim - kart.off));
@@ -1048,8 +1802,9 @@ function frozen<T>(value: T): T {
 
 describe('a whole race (M9.2)', () => {
   const all = new Array<boolean>(COUNT).fill(true);
-  // Boxes four times as close and back in a second, so a minute of racing has the items of many races.
-  const busy = createItemRules(world, { ...config, items: { ...items, back: 1, rows: { ...items.rows, every: 110, most: 18 } } }, SEED);
+  // Boxes four times as close and back in a second, each item landing sooner and a Gale given nearer the leader, so a
+  // minute of racing has the items of many races.
+  const busy = createItemRules(world, { ...config, items: { ...items, back: 1, roll: 0.5, gale: { ...items.gale, behind: 20 }, rows: { ...items.rows, every: 110, most: 18 } } }, SEED);
 
   it('gives the same states and the same fingerprint for the same asks, and never changes the state it is given', () => {
     const run = (seed: number) => {
@@ -1066,8 +1821,8 @@ describe('a whole race (M9.2)', () => {
       }
       return { state, told, hashes };
     };
-    const first = run(1);
-    const again = run(1);
+    const first = run(8);
+    const again = run(8);
     expect(again.state).toEqual(first.state);
     expect(again.told).toEqual(first.told);
     expect(again.hashes).toEqual(first.hashes);
@@ -1075,6 +1830,30 @@ describe('a whole race (M9.2)', () => {
     for (const type of ['take', 'use', 'hit', 'pop']) expect(typesOf(first.told).filter((t) => t === type).length, type).toBeGreaterThan(2);
     for (const kind of ['seaweed', 'coconut', 'gull']) expect(first.told.some((n) => n.type === 'hit' && n.item === kind), kind).toBe(true);
     expect(run(2).hashes.at(-1)).not.toBe(first.hashes.at(-1));
+  });
+
+  it('gives no kart from a box the item it used last, nor the same item twice running but where a Parrot came between (M9.14)', () => {
+    let taken = 0;
+    for (const seed of [1, 2, 3]) {
+      let state = startItems(busy, COUNT);
+      const used = new Map<number, ItemKind>();
+      const given = new Map<number, ItemKind>();
+      for (const [step, karts] of madeRace(seed).entries()) {
+        const out = stepItems(state, { clock: step + 1, karts, judged: all, heard: [] }, busy);
+        state = out.state;
+        for (const one of out.told) {
+          if (one.type === 'use') used.set(one.kart, one.item);
+          // One robbed did not use what it was given; one that has the loot uses that after its Parrot.
+          if (one.type === 'rob') [one.kart, one.other].forEach((kart) => given.delete(kart));
+          if (one.type !== 'take') continue;
+          expect(one.item, `kart ${one.kart} at step ${step}`).not.toBe(used.get(one.kart));
+          expect(one.item, `kart ${one.kart} at step ${step}`).not.toBe(given.get(one.kart));
+          given.set(one.kart, one.item);
+          taken++;
+        }
+      }
+    }
+    expect(taken).toBeGreaterThan(100);
   });
 
   it('tells every part of the state apart in its fingerprint', () => {
@@ -1097,7 +1876,7 @@ describe('a whole race (M9.2)', () => {
 
   it('ends the same on two computers that each judge half the karts and hear of the rest a few steps late', () => {
     const told: ItemNews[] = [];
-    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    for (let seed = 1; seed <= 24; seed++) {
       const frames = madeRace(seed);
       const mine = [0, 1].map((side) => all.map((_, k) => k % 2 === side));
       const states = [startItems(busy, COUNT), startItems(busy, COUNT)];
@@ -1124,6 +1903,13 @@ describe('a whole race (M9.2)', () => {
     }
     // Enough of everything happened for that to mean something.
     const counts = (type: string): number => typesOf(told).filter((t) => t === type).length;
-    for (const [type, least] of [['take', 20], ['use', 20], ['hit', 20], ['pop', 20], ['block', 2]] as const) expect(counts(type), type).toBeGreaterThanOrEqual(least);
+    for (const [type, least] of [['take', 20], ['use', 20], ['hit', 20], ['pop', 20], ['block', 20], ['rob', 20]] as const) expect(counts(type), type).toBeGreaterThanOrEqual(least);
+    for (const item of ITEM_KINDS) expect(told.filter((one) => one.type === 'use' && one.item === item).length, `${item} used`).toBeGreaterThanOrEqual(20);
+    for (const item of ['seaweed', 'coconut', 'gull', 'crab', 'conch', 'wave'] as const) {
+      expect(told.filter((one) => one.type === 'hit' && one.item === item).length, `${item} hits`).toBeGreaterThanOrEqual(8);
+    }
+    // A Conch cleared things (what lies on the road is never blocked otherwise), and Bubbles took what goes on after.
+    expect(told.filter((one) => one.type === 'block' && ['seaweed', 'crab', 'coconut'].includes(one.item)).length, 'cleared').toBeGreaterThanOrEqual(8);
+    expect(told.filter((one) => one.type === 'pop' && (one.item === 'conch' || one.item === 'wave')).length, 'taken by a Bubble').toBeGreaterThanOrEqual(8);
   });
 });
