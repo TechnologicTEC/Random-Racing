@@ -1,6 +1,6 @@
 # Item models and icons
 
-The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Tane picked them on 2027-01-01; the Seaweed's, Bubble's and Coconut's icons are Claude's choices, which Tane left as they were. The Crab's, Conch's, Parrot's and Big Wave's icons (M9.16) are Claude's first choices, until Tane picks.
+The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Tane picked them on 2027-01-01; the Seaweed's, Bubble's and Coconut's icons are Claude's choices, which Tane left as they were. The models and icons of the Crab, Conch, Parrot and Big Wave (M9.15, M9.16) are Tane's picks of the same day.
 
 Every file is pinned by its SHA-256 (`e2e/itemsView.spec.ts` checks them, with their credits here). They are copied unchanged from their sources, but for the Crab, the Conch and the Parrot (M9.15; Claude's choices, which Tane kept on 2027-01-01): those are cut down to what the game reads by `tools/cutModel.mjs`, and their rows give the SHA-256 of the file each was cut from and what was changed. The Big Wave is built in the game's own code. As the game draws them, the models are turned and sized, the kelp is laid flat, and each triangle's colour is read once from the file's material or picture: no picture of theirs is drawn.
 
