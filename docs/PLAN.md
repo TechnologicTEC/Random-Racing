@@ -225,9 +225,32 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
 - [x] **Check-in with Tane** and friends on the preview address (2026-12-22: all good, no tuning asked for)
 - [x] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release (2026-12-22: no tuning asked for; PR #25 signed off and merged, the live site raced on, `v1.2.0` released)
 
-**Milestones 9 to 14** (plan each in plan mode first, on its own branch):
+**Milestone 9: power-ups** (branch `milestone-9-power-ups`, issue #17; the parts: [`docs/plan/M9-power-ups.md`](plan/M9-power-ups.md))
 
-- [ ] **Milestone 9: power-ups** (issue #17)
+Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when"). Tick a part when the lead has merged it.
+
+- **Wave 0** (lead):
+  - [ ] **M9.0** Plan approved; this build order, the milestone's file, STATE.md, the brief; issue #17; the assets gathered and Tane's pick page
+  - [ ] **M9.1** The shared shapes, `config.items`, the item button, protocol 2
+- **Wave 1** (four sub-agents at once):
+  - [ ] **M9.2** The rules, pure: box rows, what a box gives, every item
+  - [ ] **M9.3** What an item does to a kart: the spin-out and the pushes
+  - [ ] **M9.4** Room, server and link: events and the Items setting
+  - [ ] **M9.5** The view: boxes and items from online models, the spin, the bubble
+- **Wave 2** (three sub-agents at once):
+  - [ ] **M9.6** A race with items; racers use them
+  - [ ] **M9.7** The screens, pure: the Items row, the item card
+  - [ ] **M9.8** Sounds
+- **Wave 3** (two sub-agents at once):
+  - [ ] **M9.9** Single player on the page
+  - [ ] **M9.10** Online without the page, through the fake relay
+- **Wave 4** (one sub-agent, and the lead's heavy runs):
+  - [ ] **M9.11** Online on the page; items in `npm run perf`
+- [ ] **Check-in with Tane** and friends on the preview address
+- [ ] **M9.12** Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release
+
+**Milestones 10 to 14** (plan each in plan mode first, on its own branch):
+
 - [ ] **Milestone 10: kart choice and paint** (issue #18)
 - [ ] **Milestone 11: a cup of four islands** (issue #19)
 - [ ] **Milestone 12: night on every island** (issue #20)
@@ -305,6 +328,7 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | What is version 2, and in what order? (Tane, 2026-12-18: online with friends, power-ups, easy overtaking without slipstream, kart choice and paint, computer racers, a cup, night on every island, new places and weather, replays; racers first, then online, then power-ups; not a daily island or ghost sharing) | M7.0 |
 | How many karts, how good are the racers, where do you start? (Tane, 2026-12-18: 8; Easy, Normal, Hard with gentle catch-up; lanes, not a racing line; 1 to 7 racers chosen; a random grid place kept on restart) | M7.0 |
 | Which game server for online play, and who sets it up? (Tane, 2026-12-18: Cloudflare Workers with Durable Objects; Tane sets up the account) | M8.0 |
+| Which items, what a hit does, how many are held, how far the back is favoured, whether items can be off? (Tane, 2026-12-31: six island items; a spin-out of about 1 s; one; clearly; an Items row, on by default; drawn from online assets) | M9.0 |
 | Does the seed or the player pick the new places (city, desert, snow)? Does a seed ever pick night or weather itself? | M13.0 |
 
 ## Where each known issue is dealt with
