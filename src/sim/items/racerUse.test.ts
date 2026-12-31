@@ -191,6 +191,21 @@ describe('when a racer uses its item (M9.6)', () => {
     expect(fly(50, { racing: false })).toBe(false);
   });
 
+  it('passes over karts gone from the race: a Gull goes for the next one ahead still in it, and nothing is aimed at them', () => {
+    const start = startItems(rules, 3);
+    const items: ItemsState = { ...start, clock: 1000 + READY * perSecond, karts: start.karts.map((own, k) => (k === ME ? { ...own, held: 'gull', tookAt: 1000 } : own)) };
+    const at = (metres: number, place: number, over: Partial<ItemKart> = {}): ItemKart => ({ along: AT + metres, off: 0, speed: TOP, place, metres: AT + metres, racing: true, away: false, press: false, ...over });
+    const fly = (first: Partial<ItemKart>, second: Partial<ItemKart>): boolean => createItemUser(world, rules, 'hard')(ME, false, [at(60, 1, first), at(0, 3), at(30, 2, second)], items);
+    expect(fly({}, {})).toBe(true);
+    expect(fly({}, { gone: true })).toBe(true);
+    expect(fly({ gone: true }, { gone: true })).toBe(false);
+    // The next one still in the race has finished, or is out of a gull's reach: no gull, whatever is nearer and gone.
+    expect(fly({ racing: false }, { gone: true })).toBe(false);
+    expect(fly({ metres: AT + 5000 }, { gone: true })).toBe(false);
+    const roll = (gone: boolean): boolean => presses('hard', { held: 'coconut', after: READY, other: { ahead: 25, kart: { gone } } });
+    expect([roll(false), roll(true)]).toEqual([true, false]);
+  });
+
   it('is the same twice, and different for each kart, item and race', () => {
     const start = startItems(rules, 8);
     const used = (seed: number, kart: number, took: number): number => {
