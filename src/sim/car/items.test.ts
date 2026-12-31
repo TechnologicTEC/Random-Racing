@@ -26,11 +26,8 @@ const top = car.engine.topSpeed;
 const perSecond = config.sim.stepsPerSecond;
 const dt = 1 / perSecond;
 const DEGREE = Math.PI / 180;
-/**
- * The items' values, with a gust of 2 s: at the starting 1.5 s and 1.15 times top speed it gains 0.27 s, short of the plan's
- * 0.3 to 0.6. Longer and not faster, since a kart's hold over the tightest crests was set for the drift boost's 1.15.
- */
-const items = { ...config.items, gust: { ...config.items.gust, time: 2 } };
+/** The items' values: a gust of 2 s, longer and not faster, since a kart's hold over the tightest crests was set for the drift boost's 1.15. */
+const items = config.items;
 
 const stepsOf = (seconds: number): number => Math.round(seconds * perSecond);
 
@@ -552,14 +549,14 @@ describe('a gale over the crest before the kink of seed 1 (M9.3)', () => {
 
   // A gale that runs out just before the crest leaves the kart at 66 m/s with nothing pushing it, so no more hold: used
   // from 175 to 185 m before the kink it takes off (77 steps, 16 m off the middle). A push to its own top speed for 0.4 s
-  // after the gale holds it while it slows; the items' rules have to send that, since the car remembers nothing.
+  // after the gale holds it while it slows; the items' rules send that (`gale.settle`), since the car remembers nothing.
   it.each([185, 180, 175])('used %i m before it, so that it ends at the crest, a push to top speed for 0.4 s after it holds the kart down', (before) => {
     const world = generateWorld(1, config);
     const kink = world.track.candidates[world.track.winnerIndex]!.sections.find((section): section is CornerSection => section.type === 'corner' && section.kind === 'kink')!;
-    const after: KartAid = { push: { top: 1, accel: car.engine.accel, anyGround: false }, slow: null, hit: false };
+    const after: KartAid = { push: { top: 1, accel: items.gale.settle.accel, anyGround: false }, slow: null, hit: false };
     const withTail =
       (from: number): AidAt =>
-      (step) => pushAt(from, 'gale')(step) ?? (step >= from && step < from + stepsOf(items.gale.time + 0.4) ? after : null);
+      (step) => pushAt(from, 'gale')(step) ?? (step >= from && step < from + stepsOf(items.gale.time + items.gale.settle.time) ? after : null);
     const pass = through(world, kink, false, withTail, -before);
     expect(pass).toMatchObject({ finished: true, respawns: 0, walls: 0, others: 0 });
     expect(pass.longestAir, 'steps in the air').toBeLessThan(6);

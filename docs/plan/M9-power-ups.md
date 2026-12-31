@@ -16,7 +16,7 @@ Branch `milestone-9-power-ups`, one pull request, version 1.3.0. Built in waves 
 
 | Item | What it does (starting values, all in `config.items`) | Drawn by |
 | --- | --- | --- |
-| **Gust** | A boost: 1.15 x top speed, pushed at 20 m/s², 1.5 s | front (rarely), middle, back |
+| **Gust** | A boost: 1.15 x top speed, pushed at 20 m/s², 2 s (1.5 s in the plan gained too little; M9.3) | front (rarely), middle, back |
 | **Seaweed** | Dropped 3 m behind you; the first kart over it is hit; gone after 45 s. Can hit you too, after 1 s | front, middle |
 | **Bubble** | Takes one hit for you, or pops after 8 s | front, middle |
 | **Coconut** | Rolls ahead along the road at 75 m/s in the lane you fired it from, up to 5 s; hits the first kart it meets | middle |

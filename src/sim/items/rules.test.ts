@@ -247,6 +247,8 @@ describe('the item button (M9.2)', () => {
 
 describe('Gust and Gale (M9.2)', () => {
   const push = (kind: 'gust' | 'gale') => ({ top: items[kind].top, accel: items[kind].accel, anyGround: kind === 'gale' });
+  /** A Gale's end: a push to the kart's own top speed and no more, which holds it to the road while it slows (M9.3). */
+  const settling = { top: 1, accel: items.gale.settle.accel, anyGround: false };
 
   it('push their kart for their time, a Gale on any ground', () => {
     for (const kind of ['gust', 'gale'] as const) {
@@ -256,7 +258,9 @@ describe('Gust and Gale (M9.2)', () => {
       const pushed = aids.map(([aid]) => aid);
       const time = steps(items[kind].time);
       expect(pushed.slice(0, time)).toEqual(new Array(time).fill({ push: push(kind), slow: null, hit: false }));
-      expect(pushed.slice(time).every((aid) => aid === null)).toBe(true);
+      const after = kind === 'gale' ? steps(items.gale.settle.time) : 0;
+      expect(pushed.slice(time, time + after)).toEqual(new Array(after).fill({ push: settling, slow: null, hit: false }));
+      expect(pushed.slice(time + after).every((aid) => aid === null)).toBe(true);
       expect(aids.every(([, other]) => other === null)).toBe(true);
     }
   });
@@ -271,13 +275,30 @@ describe('Gust and Gale (M9.2)', () => {
     game.steps(left);
     expect(game.aids[0]!.push).toEqual(push('gale'));
     game.step();
-    expect(game.aids[0]).toBeNull();
+    // The Gust ran out within the Gale: what is left is the Gale's end.
+    expect(game.aids[0]!.push).toEqual(settling);
     const late = race({});
     late.use(0, 'gale');
     late.steps(steps(items.gale.time) - 10);
     late.use(0, 'gust');
     late.steps(20);
     expect(late.aids[0]!.push).toEqual(push('gust'));
+  });
+
+  it('a Gale does not go on settling once its kart is hit or has finished, nor before any was used', () => {
+    const none = race({});
+    expect(none.step().aids[0]).toBeNull();
+    const game = race({});
+    game.use(0, 'gale');
+    game.steps(steps(items.gale.time));
+    expect(game.aids[0]!.push).toEqual(settling);
+    const hit = game.step({ heard: [news({ type: 'hit', kart: 0, clock: game.state.clock, item: 'seaweed', id: 5, other: 0 })] });
+    expect(hit.aids[0]).toMatchObject({ push: null, slow: { to: items.hit.to } });
+    const done = race({});
+    done.use(0, 'gale');
+    done.steps(steps(items.gale.time));
+    done.karts[0]!.racing = false;
+    expect(done.step().aids[0]).toBeNull();
   });
 });
 

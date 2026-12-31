@@ -2305,8 +2305,12 @@ export interface ItemsConfig {
   deal: { backShare: number; front: Readonly<Record<ItemKind, number>>; middle: Readonly<Record<ItemKind, number>>; back: Readonly<Record<ItemKind, number>> };
   /** A boost: `top` times the kart's own top speed, pushed at `accel` m/s2, for `time`. */
   gust: { top: number; accel: number; time: number };
-  /** As a gust, for longer; not slowed off the road, and nothing hits it. Dealt only this far or more behind the leader. */
-  gale: { top: number; accel: number; time: number; behind: number };
+  /**
+   * As a gust, for longer; not slowed off the road, and nothing hits it. Dealt only this far or more behind the leader.
+   * For `settle.time` after it the kart is pushed to its own top speed and no more, at `settle.accel`: while an item
+   * pushes, the kart holds the road harder (`car.ts`), so one still slowing down does not take off over a crest (M9.3).
+   */
+  gale: { top: number; accel: number; time: number; behind: number; settle: { time: number; accel: number } };
   /** Takes one hit for its kart, or pops after `time`. */
   bubble: { time: number };
   /** Left `drop` behind the kart; a kart within `reach` of it is hit; it cannot hit its owner for `arm`; gone after `time`. */
@@ -3219,8 +3223,10 @@ export const config: GameConfig = {
       middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0 },
       back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35 },
     },
-    gust: { top: 1.15, accel: 20, time: 1.5 },
-    gale: { top: 1.25, accel: 20, time: 4, behind: 60 },
+    // 2 s gains 0.34 s from top speed (1.5 s, the plan's, 0.27 s; its range is 0.3 to 0.6); a gale gains 1.1 s (M9.3).
+    gust: { top: 1.15, accel: 20, time: 2 },
+    // Settling at the engine's own push. Without it a gale ending at seed 1's crest flew up to 16 m off the road's middle.
+    gale: { top: 1.25, accel: 20, time: 4, behind: 60, settle: { time: 0.4, accel: 9.3 } },
     bubble: { time: 8 },
     seaweed: { drop: 3, reach: 1.4, arm: 1, time: 45 },
     coconut: { speed: 75, reach: 1.3, time: 5 },

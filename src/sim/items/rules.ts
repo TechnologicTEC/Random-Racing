@@ -20,6 +20,8 @@ export interface ItemSteps {
   back: number;
   gust: number;
   gale: number;
+  /** After a Gale: held to the road while it slows. */
+  settle: number;
   bubble: number;
   /** Seaweed cannot hit its owner before this, and is gone after `seaweed`. */
   arm: number;
@@ -62,6 +64,7 @@ export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConf
       back: steps(items.back),
       gust: steps(items.gust.time),
       gale: steps(items.gale.time),
+      settle: steps(items.gale.settle.time),
       bubble: steps(items.bubble.time),
       arm: steps(items.seaweed.arm),
       seaweed: steps(items.seaweed.time),
@@ -317,7 +320,9 @@ function aidOf(kart: KartItems, clock: number, hit: boolean, rules: ItemRules): 
   const { gust, gale, hit: spin } = rules.items;
   // A Gale is the stronger: a Gust used in one waits behind it.
   const pushed = effect & EFFECT.gale ? gale : effect & EFFECT.gust ? gust : null;
-  const push = pushed && { top: pushed.top, accel: pushed.accel, anyGround: pushed === gale };
+  // A Gale just over: pushed to its own top speed and no more, so it holds the road while it slows (`gale.settle`).
+  const settling = kart.galeUntil >= 0 && clock >= kart.galeUntil && clock < kart.galeUntil + rules.steps.settle && !(effect & EFFECT.spun);
+  const push = pushed ? { top: pushed.top, accel: pushed.accel, anyGround: pushed === gale } : settling ? { top: 1, accel: gale.settle.accel, anyGround: false } : null;
   const slow = effect & EFFECT.spun ? { to: spin.to, rate: spin.rate } : null;
   return push || slow || hit ? { push, slow, hit } : null;
 }
