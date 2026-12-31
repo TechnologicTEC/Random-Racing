@@ -135,6 +135,8 @@ What the merged parts said the later ones must do. Copy the ones that apply into
 - E goes in `frame`'s input, through `createItemButton`: keep a tap until a step has used it.
 - Perf: `createPerfRoom({ ..., items: true })`. Only 5 events reached the page in 25 s, so it barely tests the drawing of things.
 - Vite ignores `.claude/**`: in a worktree restart the dev server after each edit.
+- From wave 3's review: `itemsNow`, `drawItems`, `itemSoundFrame` and `countTaken` assume you are kart 0; online use `session.yours`, null while watching. `onlineDrawing.moment()` counts field steps, the items' clock is the shared step (they differ after a reload or a hidden tab): add `items().clock - you().step`. The session uses up `racing.tell()`: count items taken from changes in `tookAt`. `Session.frame` does not say whether it stepped, which `itemButton.taken` needs: compare `items().clock` before and after. E sets a tap online today that nothing reads: clear it in `beginOnline` and under the room's card. `openPerfRoom` does not pass `items` on. `onlineFrame` has a local `racing` that hides the outer one. Work `itemKarts()` out once a frame.
+- `e2e/items.spec.ts`: the left bumper test holds the button while the race runs live; a hit at step 918 would lose the press, so a slow run could time out. Tap it instead, or start it where nothing hits.
 
 **M9.12:** `.github/workflows/server.yml` already watches `src/sim/items/types.ts`. A deploy during someone's evening is safe: rooms stored by 1.2.0 are brought up to date, and an old page is told to reload.
 
