@@ -167,8 +167,7 @@ test('a race of two: the host and a guest who joined by the link race the hosted
   await expect(body(host)).toHaveAttribute('data-screen', 'lobby');
   await expect.poll(async () => (await onlineState(host)).status, { timeout: 15_000 }).toBe('open');
   await expect(host.getByTestId('menu-choice').filter({ hasText: 'Start race' })).toBeFocused();
-  await host.keyboard.press('ArrowUp');
-  await host.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await host.keyboard.press('ArrowUp');
   // Down to 0 a step at a time, each once the room's racers have stayed the same for half a second (as `online.spec.ts`
   // does: the server cuts off a flood of settings, and an older room message may show the step before for a moment).
   const settledRacers = async (): Promise<number> => {
@@ -182,10 +181,9 @@ test('a race of two: the host and a guest who joined by the link race the hosted
   };
   for (let k = 0; k < 12 && (await settledRacers()) > 0; k++) await host.keyboard.press('ArrowLeft');
   expect(await settledRacers()).toBe(0);
-  await host.keyboard.press('ArrowDown');
-  await host.keyboard.press('ArrowDown');
+  for (let k = 0; k < 3; k++) await host.keyboard.press('ArrowDown');
   await expect(host.getByTestId('menu-choice').filter({ hasText: 'Start race' })).toBeFocused();
-  await expect(host.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${RACE_SEED}$`), '0', /.+/]);
+  await expect(host.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${RACE_SEED}$`), '0', /.+/, 'On']);
   const { link } = await onlineState(host);
   // The room's link is the hosted game's own address.
   expect(link).toMatch(new RegExp(`^${SERVER}${BASE.replace(/\//g, '\\/')}\\?room=[A-Z]{4}$`));

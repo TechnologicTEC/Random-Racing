@@ -41,15 +41,15 @@ test('races from the Race card with the racers chosen there, and Restart keeps y
   await open(page, 'seed=7&still=1&bot=off', 'title');
   await openRaceCard(page);
   // Up from Start to Racers, four fewer: 3 racers, 4 karts. Down to Start, and Enter.
-  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowUp');
   for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('setting-value').first()).toHaveText('3');
-  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowDown');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(body(page)).toHaveAttribute('data-screen', 'race');
   const first = (await racing(page))!;
   expect(first.states).toHaveLength(4);
-  expect(first.setup).toMatchObject({ racers: 3, skill: 'normal' });
+  expect(first.setup).toMatchObject({ racers: 3, skill: 'normal', items: true });
   expect(first.setup.yourSlot).toBeGreaterThanOrEqual(0);
   expect(first.setup.yourSlot).toBeLessThan(4);
   expect(first.names).toEqual(['You', ...RACER_NAMES.slice(0, 3)]);
@@ -70,20 +70,22 @@ test('races from the Race card with the racers chosen there, and Restart keeps y
   expect(again.states.map((s) => s.position)).toEqual(first.states.map((s) => s.position));
 });
 
-test('keeps the racers and their skill after a reload', async ({ page }) => {
+test('keeps the racers, their skill and the items after a reload', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, 'seed=7&still=1&bot=off', 'title');
   await openRaceCard(page);
-  for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowUp');
   for (let k = 0; k < 5; k++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.getByTestId('setting-value')).toHaveText(['2', 'Easy']);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('setting-value')).toHaveText(['2', 'Easy', 'Off']);
   await page.reload();
   await expect(body(page)).toHaveAttribute('data-screen', 'title', { timeout: 45_000 });
-  expect(await page.evaluate(() => window.seedCircuit.view!.settings.now())).toMatchObject({ racers: 2, skill: 'easy' });
+  expect(await page.evaluate(() => window.seedCircuit.view!.settings.now())).toMatchObject({ racers: 2, skill: 'easy', items: false });
   await openRaceCard(page);
-  await expect(page.getByTestId('setting-value')).toHaveText(['2', 'Easy']);
+  await expect(page.getByTestId('setting-value')).toHaveText(['2', 'Easy', 'Off']);
 });
 
 let race7: StandInRace | null = null;
@@ -95,9 +97,9 @@ test('a whole race of 8 at Hard from grid place 4, driven by inputs recorded in 
   race7 ??= standInRace(await loadRapier(), world, config, setup);
   expect(race7.totals.every((total) => total !== null), 'every kart finished in Node').toBe(true);
 
-  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=hard&grid=4', 'race');
+  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=hard&grid=4&items=0', 'race');
   const start = (await racing(page))!;
-  expect(start.setup).toEqual({ racers: 7, skill: 'hard', yourSlot: 3 });
+  expect(start.setup).toEqual({ racers: 7, skill: 'hard', yourSlot: 3, items: false });
   const grid = gridPoses(world, config, 8);
   // Your kart in the fourth slot (the second row's middle), at rest on the grid.
   expect(Math.hypot(start.states[0]!.position.x - grid[3]!.position.x, start.states[0]!.position.z - grid[3]!.position.z)).toBeLessThan(0.05);
@@ -130,8 +132,8 @@ test('a whole race of 8 at Hard from grid place 4, driven by inputs recorded in 
 test('drives your kart by a racer of the skill standin= asks for (M7.6, for npm run perf), as Node does', async ({ page }) => {
   test.setTimeout(120_000);
   const setup = { racers: 7, skill: 'easy' as const, yourSlot: 0, standIn: 'hard' as const };
-  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=easy&grid=1&standin=hard', 'race');
-  expect((await racing(page))!.setup).toEqual(setup);
+  await open(page, 'seed=7&still=1&bot=off&mode=racers&racers=7&skill=easy&grid=1&standin=hard&items=0', 'race');
+  expect((await racing(page))!.setup).toEqual({ ...setup, items: false });
   // Through the countdown and 10 s of racing with nothing pressed on the page: the stand-in drives your kart.
   const steps = (config.sim.race.countdown + 10) * SPS;
   await page.evaluate((count) => window.seedCircuit.drive!.run(count), steps);

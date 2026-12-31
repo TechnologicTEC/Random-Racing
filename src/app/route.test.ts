@@ -152,13 +152,13 @@ describe('racingAddress: the race against the racers an address asks for (M7.5a)
   const asked = (query: string) => racingAddress(new URLSearchParams(query));
 
   it('reads the racers, the skill and your place on the grid', () => {
-    expect(asked('?mode=racers&racers=7&skill=hard&grid=4')).toEqual({ racers: 7, skill: 'hard', grid: 4, standIn: null });
-    expect(asked('?racers=1&skill=easy&grid=1')).toEqual({ racers: 1, skill: 'easy', grid: 1, standIn: null });
-    expect(asked('?skill=normal')).toEqual({ racers: null, skill: 'normal', grid: null, standIn: null });
+    expect(asked('?mode=racers&racers=7&skill=hard&grid=4')).toEqual({ racers: 7, skill: 'hard', grid: 4, standIn: null, items: null });
+    expect(asked('?racers=1&skill=easy&grid=1')).toEqual({ racers: 1, skill: 'easy', grid: 1, standIn: null, items: null });
+    expect(asked('?skill=normal')).toEqual({ racers: null, skill: 'normal', grid: null, standIn: null, items: null });
   });
 
   it('leaves out anything it cannot read: racers other than 1 to 7, an unknown skill, a place that is not a whole number from 1', () => {
-    expect(asked('')).toEqual({ racers: null, skill: null, grid: null, standIn: null });
+    expect(asked('')).toEqual({ racers: null, skill: null, grid: null, standIn: null, items: null });
     for (const racers of ['0', '8', '2.5', 'many', '']) expect(asked(`?racers=${racers}`).racers, racers).toBeNull();
     for (const skill of ['expert', 'Hard', '']) expect(asked(`?skill=${skill}`).skill, skill).toBeNull();
     for (const grid of ['0', '-1', '1.5', 'front', '']) expect(asked(`?grid=${grid}`).grid, grid).toBeNull();
@@ -168,9 +168,16 @@ describe('racingAddress: the race against the racers an address asks for (M7.5a)
   });
 
   it('reads standin=, a racer of that skill driving your kart (M7.6, for npm run perf), and nothing else for it', () => {
-    expect(asked('?mode=racers&racers=7&skill=easy&grid=1&standin=hard')).toEqual({ racers: 7, skill: 'easy', grid: 1, standIn: 'hard' });
+    expect(asked('?mode=racers&racers=7&skill=easy&grid=1&standin=hard')).toEqual({ racers: 7, skill: 'easy', grid: 1, standIn: 'hard', items: null });
     for (const skill of ['easy', 'normal', 'hard'] as const) expect(asked(`?standin=${skill}`).standIn, skill).toBe(skill);
     for (const text of ['1', 'true', 'Hard', 'expert', '']) expect(asked(`?standin=${text}`).standIn, text).toBeNull();
+  });
+
+  it('reads items=1 and items=0, the race with items or without (M9.7), and leaves out anything else', () => {
+    expect(asked('?mode=racers&items=1').items).toBe(true);
+    expect(asked('?mode=racers&items=0').items).toBe(false);
+    for (const text of ['', '2', 'on', 'off', 'true', '01']) expect(asked(`?items=${text}`).items, text).toBeNull();
+    expect(asked('?mode=racers').items).toBeNull();
   });
 });
 

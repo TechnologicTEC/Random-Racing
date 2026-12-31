@@ -179,9 +179,14 @@ export function islandLine(island: Pick<RoomSettings, 'seed' | 'version'>, name:
   return name ? `${name} · ${code}` : code;
 }
 
-/** A new room's settings, sent by its host: the island shown, and the host's own racers and skill, the racers held to the places left. */
-export function hostSettings(seed: number, version: number, mine: Pick<Settings, 'racers' | 'skill'> & { items?: boolean }, view: RoomView): RoomSettings {
-  return { seed, version, racers: Math.min(mine.racers, roomRacersMost(view)), skill: mine.skill, items: mine.items ?? true };
+/** A new room's settings, sent by its host: the island shown, and the host's own racers, skill and items, the racers held to the places left. */
+export function hostSettings(seed: number, version: number, mine: Pick<Settings, 'racers' | 'skill' | 'items'>, view: RoomView): RoomSettings {
+  return { seed, version, racers: Math.min(mine.racers, roomRacersMost(view)), skill: mine.skill, items: mine.items };
+}
+
+/** Whether two rooms' settings are the same in every field (M9.7): the host's are sent only when they are not. */
+export function sameRoomSettings(a: RoomSettings, b: RoomSettings): boolean {
+  return (Object.keys(a) as (keyof RoomSettings)[]).every((key) => a[key] === b[key]);
 }
 
 /** The lobby's line while its link opens: making the room, joining it, or joining again after a drop; '' once in. */

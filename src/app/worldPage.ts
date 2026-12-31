@@ -72,7 +72,7 @@ import {
   type SingleRow,
 } from './screens';
 import { createRoom, createServerLink } from './online';
-import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
+import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, sameRoomSettings, slotCss, type RoomFollow } from './lobby';
 import { createClock } from '../net/clock';
 import { normaliseCode } from '../net/protocol';
 import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
@@ -622,6 +622,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           racers: asked.racers ?? settings.racers,
           skill: asked.skill ?? settings.skill,
           yourSlot: drawSlot((asked.racers ?? settings.racers) + 1),
+          items: asked.items ?? settings.items,
           ...(asked.standIn ? { standIn: asked.standIn } : {}),
         }
       : null;
@@ -2706,7 +2707,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const sendRoomSettings = (next: RoomSettings): void => {
     const now = room?.view()?.settings;
     if (!room || !now) return;
-    if (now.seed === next.seed && now.version === next.version && now.racers === next.racers && now.skill === next.skill) return;
+    if (sameRoomSettings(now, next)) return;
     room.setSettings(next);
   };
   /** The host's Start race: the server starts the race once everyone has the island (or after 15 s) and says "go". */

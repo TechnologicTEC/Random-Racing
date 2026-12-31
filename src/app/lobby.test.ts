@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Clock, Link, LinkStatus, RaceView, RoomView, ServerMessage } from '../net/types';
+import type { Clock, Link, LinkStatus, RaceView, RoomSettings, RoomView, ServerMessage } from '../net/types';
 import {
   DEV_SERVER,
   copyLine,
@@ -11,9 +11,11 @@ import {
   loadedToSend,
   phaseLine,
   roomServer,
+  sameRoomSettings,
   slotCss,
   type RoomMove,
 } from './lobby';
+import { changeRoomSetting } from './screens';
 
 /** A link the test drives: what the page sends is kept, and the server's messages and statuses are pushed in. */
 function fakeLink() {
@@ -246,9 +248,26 @@ describe('the host’s Island row', () => {
 });
 
 describe('the settings a new room starts with', () => {
-  it('the island shown, and the host’s own racers and skill, the racers held to the places left', () => {
-    expect(hostSettings(42, 1, { racers: 7, skill: 'hard' }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard', items: true });
-    expect(hostSettings(42, 1, { racers: 3, skill: 'easy' }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy', items: true });
+  it('the island shown, and the host’s own racers, skill and items, the racers held to the places left', () => {
+    expect(hostSettings(42, 1, { racers: 7, skill: 'hard', items: true }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard', items: true });
+    expect(hostSettings(42, 1, { racers: 3, skill: 'easy', items: false }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy', items: false });
+  });
+});
+
+describe('whether the host’s settings are the room’s already (M9.7)', () => {
+  const now: RoomSettings = { seed: 7, version: 1, racers: 3, skill: 'normal', items: true };
+  it('the same, so nothing is sent: a step past the end, the same seed typed', () => {
+    expect(sameRoomSettings(now, { ...now })).toBe(true);
+  });
+  it('not the same when any one of them differs, the items alone among them', () => {
+    const others: Required<RoomSettings> = { seed: 8, version: 0, racers: 4, skill: 'hard', items: false };
+    for (const key of Object.keys(others) as (keyof RoomSettings)[]) {
+      expect(sameRoomSettings(now, { ...now, [key]: others[key] }), key).toBe(false);
+      expect(sameRoomSettings({ ...now, [key]: others[key] }, now), key).toBe(false);
+    }
+  });
+  it('so turning the items off on the lobby’s row is sent', () => {
+    expect(sameRoomSettings(now, changeRoomSetting(now, 'items', 1, 2))).toBe(false);
   });
 });
 

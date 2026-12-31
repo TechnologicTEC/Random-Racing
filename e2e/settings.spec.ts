@@ -69,14 +69,14 @@ test.describe('the settings card (M6.6b)', () => {
     await pick(page, 'Settings');
     await expect(screen(page)).toHaveAttribute('data-screen', 'settings');
     await expect(page.getByTestId('menu-heading')).toHaveText('Settings');
-    // The racers and their skill (M7.5a) after the camera.
-    await expect(rows(page)).toHaveCount(10);
+    // The racers and their skill (M7.5a) after the camera, then the items (M9.7).
+    await expect(rows(page)).toHaveCount(11);
     await expect(rows(page).first()).toBeFocused();
-    await expect(page.getByTestId('setting-value')).toHaveText(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal']);
+    await expect(page.getByTestId('setting-value')).toHaveText(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal', 'On']);
 
     // The controls card, from the settings' Controls row; Esc goes back to the settings, then to the title.
     await press(page, 'ArrowUp', 2);
-    await expect(rows(page).nth(8)).toBeFocused();
+    await expect(rows(page).nth(9)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(screen(page)).toHaveAttribute('data-screen', 'controls');
     await expect(page.getByTestId('menu-heading')).toHaveText('Controls');
@@ -102,7 +102,7 @@ test.describe('the settings card (M6.6b)', () => {
     await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
     await pick(page, 'Settings');
     await page.keyboard.press('ArrowUp');
-    await expect(rows(page).nth(9)).toBeFocused();
+    await expect(rows(page).nth(10)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(screen(page)).toHaveAttribute('data-screen', 'paused');
     await page.keyboard.press('Escape');
@@ -150,8 +150,11 @@ test.describe('the settings card (M6.6b)', () => {
     await expect(value(6)).toHaveText('5');
     await page.getByTestId('setting-more').nth(7).click();
     await expect(value(7)).toHaveText('Hard');
+    // The items turned off with a click (M9.7).
+    await page.getByTestId('setting-more').nth(8).click();
+    await expect(value(8)).toHaveText('Off');
 
-    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far', racers: 5, skill: 'hard', name: '' };
+    const wanted: Settings = { quality: 'low', music: 70, effects: 50, muted: true, time: 'midday', camera: 'far', racers: 5, skill: 'hard', items: false, name: '' };
     expect(await settingsNow(page)).toEqual(wanted);
     const levels = { effects: (config.sound.effects * 50) / 100, music: (config.sound.music * 70) / 100 };
     expect((await status(page)).levels).toEqual(levels);
@@ -261,7 +264,7 @@ test('the simulation’s fingerprint is the same with every setting changed (M6.
     return (await p.evaluate(() => window.seedCircuit.drive!.hash()))!;
   };
   const plain = await drive(page);
-  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near', racers: 2, skill: 'easy', name: '' };
+  const changed: Settings = { quality: 'low', music: 0, effects: 0, muted: true, time: 'sunset', camera: 'near', racers: 2, skill: 'easy', items: false, name: '' };
   await page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify(changed)] as const);
   const second = await page.context().newPage();
   const withSettings = await drive(second);

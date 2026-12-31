@@ -109,7 +109,7 @@ test('host a room and join it by its code: names and colours both ways, the host
   // The host's own island (seed 7) is the room's, built: ready.
   await expect(players(host)).toHaveCount(1);
   await expect(status(host, 0)).toHaveText('ready');
-  await expect(host.getByTestId('room-row-value')).toHaveText([/^Halmore Speedway · v1-7$/, '7', 'Normal']);
+  await expect(host.getByTestId('room-row-value')).toHaveText([/^Halmore Speedway · v1-7$/, '7', 'Normal', 'On']);
 
   // The guest, on another island: Esc in the code box only cancels the typing; a code that cannot be one is said so.
   await openTitle(guest, 1);
@@ -144,22 +144,25 @@ test('host a room and join it by its code: names and colours both ways, the host
   await expect(status(host, 1)).toHaveText('ready', { timeout: 30_000 });
   await expect(guest.getByTestId('room-waiting')).toHaveText('Waiting for Tane');
   // Two players: the racers held to 6.
-  await expect(guest.getByTestId('room-setting-value')).toHaveText([/v1-7$/, '6', 'Normal']);
+  await expect(guest.getByTestId('room-setting-value')).toHaveText([/v1-7$/, '6', 'Normal', 'On']);
 
-  // The host's racers and skill, shown on the guest's card. The host's choice is on Start race: up to Racers.
+  // The host's racers, skill and items (M9.7), shown on the guest's card. The host's choice is on Start race: up to Racers.
   await expect(choices(host).filter({ hasText: 'Start race' })).toBeFocused();
-  await host.keyboard.press('ArrowUp');
-  await host.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await host.keyboard.press('ArrowUp');
   await host.keyboard.press('ArrowLeft');
   await host.keyboard.press('ArrowLeft');
   await host.keyboard.press('ArrowDown');
   await host.keyboard.press('ArrowRight');
-  await expect(host.getByTestId('room-row-value')).toHaveText([/v1-7$/, '4', 'Hard']);
-  await expect(guest.getByTestId('room-setting-value')).toHaveText([/v1-7$/, '4', 'Hard']);
+  await expect(host.getByTestId('room-row-value')).toHaveText([/v1-7$/, '4', 'Hard', 'On']);
+  await expect(guest.getByTestId('room-setting-value')).toHaveText([/v1-7$/, '4', 'Hard', 'On']);
+  // Only the items changed: sent all the same, and heard by the guest.
+  await host.keyboard.press('ArrowDown');
+  await host.keyboard.press('ArrowRight');
+  await expect(host.getByTestId('room-row-value')).toHaveText([/v1-7$/, '4', 'Hard', 'Off']);
+  await expect(guest.getByTestId('room-setting-value')).toHaveText([/v1-7$/, '4', 'Hard', 'Off']);
 
   // The host changes the island twice while the guest is still loading the first: the guest loads the newest only.
-  await host.keyboard.press('ArrowUp');
-  await host.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await host.keyboard.press('ArrowUp');
   await host.keyboard.press('Enter');
   await host.keyboard.press('Enter');
   await expect.poll(async () => (await online(guest)).asked.length, { timeout: 15_000 }).toBe(3);
@@ -400,13 +403,12 @@ async function hostRace(page: Page, seed: number, name: string, extra: string, r
   await page.keyboard.press('Enter');
   await expect(body(page)).toHaveAttribute('data-screen', 'lobby');
   await expect.poll(async () => (await state(page)).status, { timeout: 15_000 }).toBe('open');
-  // From Start race up to Racers, then Skill, then back down to Start race.
+  // From Start race up to Racers, then Skill, then back down past Items to Start race.
   await expect(choices(page).filter({ hasText: 'Start race' })).toBeFocused();
   // Each step waits for the room's own word on it (the card shows a step at once, and an older room message may show
   // the step before for a moment).
   const settings = async () => (await state(page)).room!.settings;
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowUp');
   /** The room's settings once they have stayed the same for half a second. */
   const settled = async () => {
     let last = JSON.stringify(await settings());
@@ -431,8 +433,9 @@ async function hostRace(page: Page, seed: number, name: string, extra: string, r
     await page.keyboard.press(order.indexOf(was) > order.indexOf(want) ? 'ArrowLeft' : 'ArrowRight');
   }
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
   await expect(choices(page).filter({ hasText: 'Start race' })).toBeFocused();
-  await expect(page.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${seed}$`), String(racers), skill]);
+  await expect(page.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${seed}$`), String(racers), skill, 'On']);
   await expect.poll(async () => (await state(page)).room?.settings.racers).toBe(racers);
   const { code, link } = await state(page);
   return { code: code!, link: link! };
