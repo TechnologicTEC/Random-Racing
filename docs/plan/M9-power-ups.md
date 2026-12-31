@@ -107,6 +107,32 @@ Wave 4 (1 + lead)   M9.11 online page and perf cases │ lead: the heavy runs
 - **Milestone 8's rules carry over unchanged** (`docs/plan/M8-online.md`, "Rules for parallel work" and "How the lead uses sub-agents"): each part in its own worktree and branch (`m9/9.2-rules`), `npm ci` there and no `node_modules` junction, tests first and seen failing, only its own tests with `--maxWorkers=2`, one commit, no Claude attribution, a report under 400 words. One reviewer sub-agent reads each wave; the lead merges with `--no-ff` and gives Tane one short report a wave.
 - **Heavy runs are the lead's, one at a time:** the whole unit suite and type check after each wave, `npm run e2e` after waves 3 and 4.
 
+## Notes for the parts still to build (written 2026-12-31, as waves 1 and 2 were merged)
+
+What the merged parts said the later ones must do. Copy the ones that apply into each part's prompt.
+
+**M9.6 (a race with items):** kart numbers are field order, the same on every computer. Count hits from `Racing.tell()`, not from `hitAt`, which finishing clears. `raceSetup` on the page now holds `items: boolean` (M9.7), and `RacingSetup.items` is `{ seed }`: passing one as the other stops compiling when M9.6 is merged. The merge needs a line in `worldPage.ts` (`startSim`) turning `true` into `{ seed }`; until M9.9 it may simply leave items out.
+
+**M9.9 (single player on the page):**
+- The items' seed: drawn by the page for each new race and each restart, never by the simulation. The time trial and free drive pass none.
+- Each frame after `cueFrame`: `const now = hearItems(before, { state: racing.items(), you, away, gullIn }, setup); for (const c of itemCues(before, now, setup)) sound.playFile(c.sound, undefined, c.gain); before = now;` with `setup = itemSoundSetup(tuned)`, `you` null while watching, `away` each kart's metres from the camera in field order (Infinity if not drawn), `gullIn` from `gullArrives`. `before = null` and nothing played when there are no items, when paused, on a card, behind the results and for a new race. Over 30 steps between frames plays nothing, so tests replay in short pieces.
+- Drawing: `view.setItems(shown)` each frame from `thingPlace` and `onRoad` (`position` is the road's point; the view adds the height; `since` and `age` in steps); a kart's own look through `kartPose(..., item)` and `shownKart(..., item)` (`KartItemLook`). After `setQuality` the view is new: send the items again.
+- The card: `itemCard(...)` (`src/app/itemCard.ts`), in the bottom left; `times` is how often each item has been taken, this time included, which the page counts. The icons are white on a black square, which is each file's first path: hide it or use the file as a mask. The key shown is "E", or "LB" while a controller is used.
+- E: keys are read once a frame and a frame may take no step, so a tap is kept until a step has used it.
+- Check that the settings card (11 rows now) and a full lobby fit the screen. Specs M9.7 changed by reading only, still to be run: `screens`, `racers`, `online`, `settings` and `hosted`.
+
+**M9.10 (online without the page):**
+- `ItemsState.clock` is the shared clock's step; events carry shared-clock ms and room slots (0 for none), `ItemNews` karts and steps (-1 for none).
+- Send events only when there is news, at most one message with each kart message (they count towards the free plan's day).
+- Set `ItemKart.gone` for a player who has left or gone silent (the wave 1 review: otherwise a leaver holds a place and the real last kart is never "back", and gulls fly at karts nobody judges).
+- For karts not judged here, set `held` from `KartRecord.item` when a record is newer than `tookAt` and `usedAt`, so news lost in a dropped connection or a host change mends itself. Fill `item` and `effect` (`itemNumber`, `effectOf`) in `recordOf`, `drawnOf` and `perfRoom`.
+- The items' seed online comes from the race itself (such as `startAt`), so every computer and a new host deal alike.
+- `FakeLink.received` has `eventBytes` for the bandwidth.
+
+**M9.12:** `.github/workflows/server.yml` already watches `src/sim/items/types.ts`. A deploy during someone's evening is safe: rooms stored by 1.2.0 are brought up to date, and an old page is told to reload.
+
+**Tane's picks:** the page is https://claude.ai/artifact/PvWBhJiVC5TEBxVryveytm (private to Tane). Every candidate, with licence, source and SHA-256, is kept in `C:\Users\tanee\.claude\projects\c--Users-tanee-Documents-Random-Racing\m9-assets\manifest.json`. Swapping a model: its file in `public/items/`, one line in `ITEM_MODELS` (`src/render/itemShapes.ts`), its row in `public/items/LICENSE.md`. An icon: `ITEM_ICONS` and LICENSE.md. A sound: its row in `ITEM_SOUNDS` (with its silent start and peak) and in `public/sounds/LICENSE.md`. Then the README's credits.
+
 ## Reuse
 
 `placeLapGates` (`src/gen/road/lapGates.ts`) as the pattern for rows; the ribbon's height sum (`ribbon.ts:104`), never `world.ground`, which is sunk under the road; `placesOf` and `raceMetres`; `createHasher` for deals; the `launch` argument of `Car.step` as the pattern for aids; `decorView.ts` and `shade.patch` for instancing; `effectShare` for distance; `loadEffectTextures` for loading order; `packEvents`; `checkRacers`, `runRacing`, `standInRace`, `createFakeRelay`, `recordRace` for tests; `raceCard.ts` as the pattern for `itemCard.ts`.
