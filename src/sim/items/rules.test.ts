@@ -521,14 +521,14 @@ describe('a hit, and what stops one (M9.2)', () => {
     expect(game.aids[0]).toBeNull();
   });
 
-  it('is taken by a Bubble, which pops: told as a block, and the next one hits', () => {
+  it('is taken by a Bubble, which pops: told as a pop, and the next one hits', () => {
     for (const kind of KINDS) {
       const { game, send } = under(kind);
       game.use(0, 'bubble');
       expect(effectOf(game.state.karts[0]!, game.state.clock, rules)).toBe(EFFECT.bubble);
       send();
-      expect(game.until('block', 100), kind).toBeGreaterThan(0);
-      expect(game.told.at(-1)).toMatchObject({ type: 'block', kart: 0, item: kind, other: 1 });
+      expect(game.until('pop', 100), kind).toBeGreaterThan(0);
+      expect(game.told.at(-1)).toMatchObject({ type: 'pop', kart: 0, item: kind, other: 1 });
       expect(game.state.karts[0]).toMatchObject({ poppedAt: game.state.clock, bubbleUntil: -1, hitAt: -1 });
       expect(game.state.things).toEqual([]);
       expect(game.aids[0]).toBeNull();
@@ -570,30 +570,52 @@ describe('a hit, and what stops one (M9.2)', () => {
     }
   });
 
-  it('keeps the Bubble of a kart in a Gale, or safe, when a gull is spent on it', () => {
-    for (const other of ['gale', 'safe'] as const) {
+  it('leaves the Bubble of a kart in a Gale, safe or waiting to be put back when a gull is spent on it, the same on every computer', () => {
+    for (const other of ['gale', 'safe', 'away'] as const) {
       const { game, send } = under('gull');
       game.use(0, 'bubble');
       if (other === 'gale') game.use(0, 'gale');
+      else if (other === 'away') game.karts[0]!.away = true;
       else Object.assign(game.state.karts[0]!, { hitAt: 0, safeUntil: steps(items.hit.time) + steps(items.hit.safe) });
       send();
-      expect(game.until('block', 100)).toBeGreaterThan(0);
-      expect(game.state.karts[0]!.poppedAt).toBe(-1);
-      expect(effectOf(game.state.karts[0]!, game.state.clock, rules) & EFFECT.bubble).toBe(EFFECT.bubble);
+      const elsewhere = structuredClone(game.state);
+      const { bubbleUntil } = game.state.karts[0]!;
+      expect(game.until('block', 100), other).toBeGreaterThan(0);
+      expect(game.state.karts[0], other).toMatchObject({ poppedAt: -1, bubbleUntil });
+      expect(game.state.things).toEqual([]);
+      // The other computer sees the kart as not away; the news alone decides.
+      const karts = game.karts.map((kart) => ({ ...kart, away: false }));
+      const heard = stepItems(elsewhere, { clock: game.state.clock, karts, judged: [false, false], heard: [game.told.at(-1)!] }, rules);
+      expect(heard.state, other).toEqual(game.state);
     }
   });
 
-  it('takes the Bubble of a kart waiting to be put back when a gull is spent on it, the same on every computer', () => {
-    const { game, send } = under('gull');
-    game.use(0, 'bubble');
-    game.karts[0]!.away = true;
-    const elsewhere = send() && structuredClone(game.state);
-    expect(game.until('block', 100)).toBeGreaterThan(0);
-    expect(game.state.karts[0]).toMatchObject({ bubbleUntil: -1, hitAt: -1, poppedAt: game.state.clock });
-    // The other computer sees the kart as not away; the news alone decides.
-    const karts = game.karts.map((kart) => ({ ...kart, away: false }));
-    const other = stepItems(elsewhere, { clock: game.state.clock, karts, judged: [false, false], heard: [game.told.at(-1)!] }, rules);
-    expect(other.state).toEqual(game.state);
+  it('stops its kart using an item until it is over, and then only by a fresh press', () => {
+    const { game, send } = under('coconut');
+    send();
+    game.until('hit', 100);
+    game.give(0, 'gale');
+    game.karts[0]!.press = true;
+    // Pressed on the first step of the spin-out and held to past its end.
+    for (let i = 0; i < steps(items.hit.time) + 10; i++) {
+      expect(game.step().told).toEqual([]);
+      expect(game.aids[0]?.push ?? null).toBeNull();
+    }
+    expect(game.state.karts[0]!.held).toBe('gale');
+    game.karts[0]!.press = false;
+    game.step();
+    game.karts[0]!.press = true;
+    expect(typesOf(game.step().told)).toEqual(['use']);
+    // A press on the very step the spin-out ends counts, and one on the step before does not.
+    for (const [early, told] of [[1, []], [0, ['use']]] as const) {
+      const next = under('coconut');
+      next.send();
+      next.game.until('hit', 100);
+      next.game.give(0, 'gust');
+      next.game.steps(steps(items.hit.time) - 1 - early);
+      next.game.karts[0]!.press = true;
+      expect(typesOf(next.game.step().told)).toEqual(told);
+    }
   });
 
   it('counts once when two things reach a kart on one step: the second is stopped as by any safe kart', () => {
@@ -720,7 +742,7 @@ describe('news from other computers (M9.2)', () => {
       news({ type: 'take', kart: 1, clock: 5, item: 'coconut', id: 7 }),
       LAUNCH,
       news({ type: 'use', kart: 2, clock: 12, item: 'bubble' }),
-      news({ type: 'block', kart: 2, clock: 27, item: 'coconut', id: 10, other: 1 }),
+      news({ type: 'pop', kart: 2, clock: 27, item: 'coconut', id: 10, other: 1 }),
       news({ type: 'use', kart: 2, clock: 28, item: 'gust' }),
       news({ type: 'hit', kart: 2, clock: 29, item: 'seaweed', id: 4, other: 0 }),
     ];
@@ -742,7 +764,7 @@ describe('news from other computers (M9.2)', () => {
       news({ type: 'take', kart: 1, clock: 14, item: 'gust', id: 8 }),
       news({ type: 'use', kart: 1, clock: 15, item: 'gust' }),
       news({ type: 'use', kart: 2, clock: 12, item: 'bubble' }),
-      news({ type: 'block', kart: 2, clock: 20, item: 'seaweed', id: 4, other: 1 }),
+      news({ type: 'pop', kart: 2, clock: 20, item: 'seaweed', id: 4, other: 1 }),
       news({ type: 'use', kart: 2, clock: 22, item: 'gust' }),
       news({ type: 'hit', kart: 2, clock: 25, item: 'seaweed', id: 5, other: 1 }),
       news({ type: 'use', kart: 2, clock: 26, item: 'gust' }),
@@ -884,6 +906,8 @@ describe('a whole race (M9.2)', () => {
         state = out.state;
         told.push(...out.told);
         hashes.push(hashOf(state));
+        // A push and a spin-out never act on one kart together.
+        expect(out.aids.some((aid) => aid?.push && aid.slow)).toBe(false);
       }
       return { state, told, hashes };
     };
@@ -893,7 +917,7 @@ describe('a whole race (M9.2)', () => {
     expect(again.told).toEqual(first.told);
     expect(again.hashes).toEqual(first.hashes);
     // Everything there is happens in it.
-    for (const type of ['take', 'use', 'hit', 'block']) expect(typesOf(first.told).filter((t) => t === type).length, type).toBeGreaterThan(2);
+    for (const type of ['take', 'use', 'hit', 'pop']) expect(typesOf(first.told).filter((t) => t === type).length, type).toBeGreaterThan(2);
     for (const kind of ['seaweed', 'coconut', 'gull']) expect(first.told.some((n) => n.type === 'hit' && n.item === kind), kind).toBe(true);
     expect(run(2).hashes.at(-1)).not.toBe(first.hashes.at(-1));
   });
@@ -945,6 +969,6 @@ describe('a whole race (M9.2)', () => {
     }
     // Enough of everything happened for that to mean something.
     const counts = (type: string): number => typesOf(told).filter((t) => t === type).length;
-    for (const type of ['take', 'use', 'hit', 'block']) expect(counts(type), type).toBeGreaterThan(20);
+    for (const [type, least] of [['take', 20], ['use', 20], ['hit', 20], ['pop', 20], ['block', 2]] as const) expect(counts(type), type).toBeGreaterThanOrEqual(least);
   });
 });

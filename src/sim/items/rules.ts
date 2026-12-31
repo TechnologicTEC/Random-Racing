@@ -136,7 +136,9 @@ export function stepItems(state: ItemsState, ask: ItemAsk, rules: ItemRules): It
   if (clock > state.clock) {
     next.karts.forEach((kart, k) => {
       const { press, racing } = karts[k]!;
-      if (judged[k] && racing && press && !kart.pressed && kart.held !== null) decide(useOf(k, kart.held, clock, karts, rules));
+      // A press while spun out is lost, as one before "go" is: a hit costs its whole second.
+      const free = racing && !(effectOf(kart, clock, rules) & EFFECT.spun);
+      if (judged[k] && free && press && !kart.pressed && kart.held !== null) decide(useOf(k, kart.held, clock, karts, rules));
       kart.pressed = press;
     });
     next.karts.forEach((kart, k) => {
@@ -203,7 +205,7 @@ function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged
   for (const [k, kart] of karts.entries()) {
     if (!judged[k] || !kart.racing) continue;
     if (gull ? k !== thing.target : k === thing.owner && thing.kind === 'coconut') continue;
-    if (!gull && (kart.away || shielded(state.karts[k]!, clock, rules))) continue;
+    if (!gull && (kart.away || shielded(state.karts[k]!, clock))) continue;
     if (thing.kind !== 'gull' && Math.abs(kart.off - thing.off) > rules.items[thing.kind].reach) continue;
     const start = k === thing.owner ? Math.max(since, thing.bornAt + rules.steps.arm) : since;
     if (start >= clock) continue;
@@ -221,8 +223,9 @@ function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged
   }
   if (met < 0) return null;
   const items = state.karts[met]!;
-  const blocked = karts[met]!.away || shielded(items, clock, rules) || clock < items.bubbleUntil;
-  return { type: blocked ? 'block' : 'hit', kart: met, clock, item: thing.kind, id: thing.id, along: 0, off: 0, other: thing.owner };
+  // What nothing can hit needs no Bubble, and keeps it.
+  const type = karts[met]!.away || shielded(items, clock) ? 'block' : clock < items.bubbleUntil ? 'pop' : 'hit';
+  return { type, kart: met, clock, item: thing.kind, id: thing.id, along: 0, off: 0, other: thing.owner };
 }
 
 /**
@@ -237,13 +240,8 @@ function entered(now: number, change: number, low: number, high: number): number
 }
 
 /** Whether nothing can hit a kart: in a Gale, or safe after a hit. */
-function shielded(kart: KartItems, clock: number, rules: ItemRules): boolean {
-  return runs(kart.galeUntil, rules.steps.gale, clock) || clock < kart.safeUntil;
-}
-
-/** Whether something that lasts `time` steps and ends at `until` was going on at `clock`. */
-function runs(until: number, time: number, clock: number): boolean {
-  return until - time <= clock && clock < until;
+function shielded(kart: KartItems, clock: number): boolean {
+  return clock < kart.galeUntil || clock < kart.safeUntil;
 }
 
 /**
@@ -289,18 +287,14 @@ function apply(state: ItemsState, news: ItemNews, rules: ItemRules): void {
       kart.safeUntil = Math.max(kart.safeUntil, clock + steps.spin + steps.safe);
       if (kart.gustUntil - steps.gust <= clock) kart.gustUntil = -1;
       return;
-    case 'block': {
+    case 'pop':
       removeThing(state, news);
-      // Only a Bubble stops seaweed or a coconut. A gull is spent on any kart it reaches, and then the Bubble took it
-      // only if there was one and no Gale or earlier hit kept the gull off. A kart waiting to be put back is not told
-      // apart in the news, so its Bubble goes with the gull: every computer then says the same.
-      const safe = runs(kart.safeUntil, steps.spin + steps.safe, clock);
-      const popped = item !== 'gull' || (runs(kart.bubbleUntil, steps.bubble, clock) && !runs(kart.galeUntil, steps.gale, clock) && !safe);
-      if (!popped) return;
       kart.poppedAt = Math.max(kart.poppedAt, clock);
       if (kart.bubbleUntil - steps.bubble <= clock) kart.bubbleUntil = -1;
       return;
-    }
+    case 'block':
+      removeThing(state, news);
+      return;
   }
 }
 
@@ -312,7 +306,7 @@ function addThing(state: ItemsState, thing: Thing, rules: ItemRules): void {
   state.things.splice(at < 0 ? state.things.length : at, 0, thing);
 }
 
-/** Takes away the thing that a hit or a block names. */
+/** Takes away the thing that a hit, a pop or a block names. */
 function removeThing(state: ItemsState, { id, other }: ItemNews): void {
   state.things = state.things.filter((thing) => thing.owner !== other || thing.id !== id);
 }
