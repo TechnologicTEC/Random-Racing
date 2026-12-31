@@ -93,7 +93,7 @@ describe('the items sound files on the page (M9.8)', () => {
     expect(sound.status().files).toEqual({ countdown: 'ready', gravel: 'ready', finish: 'ready' });
     sound.playFile('gull');
     expect(sound.status().played).toEqual({ countdown: 0, finish: 0 });
-    expect(sound.status().items.played).toEqual({ box: 0, gust: 0, seaweed: 0, coconut: 0, gull: 1, bubble: 0 });
+    expect(sound.status().items.played).toEqual({ box: 0, gust: 0, seaweed: 0, coconut: 0, gull: 1, bubble: 0, crab: 0, conch: 0, parrot: 0, wave: 0, tick: 0, land: 0 });
   });
 
   it('play past the silence they begin with, brought to one loudness, times the gain asked for', async () => {
@@ -159,6 +159,11 @@ describe('config.sound.items: on the restrained side (M9.8)', () => {
     expect(gains.squelch).toBeGreaterThan(gains.seaweed);
     expect(gains.knock).toBeGreaterThan(gains.coconut);
     expect(gains.cry).toBeGreaterThan(gains.gull);
+    // The four of M9.16: losing an item is louder than gaining one.
+    expect(gains.nip).toBeGreaterThan(gains.crab);
+    expect(gains.blast).toBeGreaterThan(gains.conch);
+    expect(gains.crash).toBeGreaterThan(gains.wave);
+    expect(gains.robbed).toBeGreaterThan(gains.brought);
     expect(others).toBeLessThan(1);
   });
 

@@ -79,7 +79,7 @@ Music and sound files are by these authors, used unchanged. Thank you.
 
 - **"Raining Bits (low-fi version)"** by **Gundatsch**, https://opengameart.org/content/raining-bits, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 - **"Driving Game Stylish Retro Beat"** by **ISAo**, https://opengameart.org/content/driving-game-stylish-retro-beat, licensed under [OGA-BY 3.0](https://static.opengameart.org/OGA-BY-3.0.txt).
-- Released to the public domain (CC0): "Winning the Race" by section31, "Awake! (Megawall 10)" by cynicmusic, "The Rush" by tebruno99, "Midnight Cruiser" by Zane Little Music, "Race Start Countdown" by kheetor, "Racing Game Finish & Jingle" by MintoDog, "Tires on Gravel Road 2" by OBXJohn, "confirmation_002" and "impactWood_medium_002" by Kenney, "slime_04" and "sfx100v2_air_02" by rubberduck, "Seagull Ambient 4" by Rango Mango, and "pop1" by wubitog.
+- Released to the public domain (CC0): "Winning the Race" by section31, "Awake! (Megawall 10)" by cynicmusic, "The Rush" by tebruno99, "Midnight Cruiser" by Zane Little Music, "Race Start Countdown" by kheetor, "Racing Game Finish & Jingle" by MintoDog, "Tires on Gravel Road 2" by OBXJohn, "confirmation_001" by Kenney, "slime_08" and "sfx100v2_air_02" by rubberduck, "qubodupImpactWood" by qubodup, "Seagull Ambient 4" by Rango Mango, and "pop1" by wubitog.
 
 The power-ups' models and icons, listed in [public/items/LICENSE.md](public/items/LICENSE.md):
 
