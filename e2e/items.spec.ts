@@ -1,32 +1,42 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ITEM_HINTS, ITEM_NAMES } from '../src/app/itemCard';
+import { ITEM_HINTS, ITEM_ICONS, ITEM_NAMES, rollPicture } from '../src/app/itemCard';
+import { ITEM_SOUNDS } from '../src/audio/soundFiles';
 import { config } from '../src/config';
 import { generateWorld } from '../src/gen';
 import { encodeMessage, PROTOCOL } from '../src/net/protocol';
 import { NEUTRAL_INPUT, packInput } from '../src/sim/input';
-import type { ItemNews } from '../src/sim/items/types';
+import { ITEM_KINDS, type ItemNews, type ThingKind } from '../src/sim/items/types';
 import { loadRapier } from '../src/sim/physics/rapier';
 import { createRacing } from '../src/sim/racers';
 import { openRaceCard, startTimeTrial } from './menus';
 
 /**
- * A race with items on the page (M9.9): seed 7's race of 8, its items dealt from seed 7 (`itemseed=`), driven by the
- * inputs of a racer standing in for you in Node, so a box is taken, you are hit and your item is used on the same steps
- * as there; E and the left bumper; the card, the sounds, the boxes drawn, no shader built mid-race, the quality changed
- * mid-race, and races without items.
+ * A race with items on the page (M9.9), all ten of them and the roll (M9.19): seed 7's race of 8, its items dealt from a
+ * seed of their own (`itemseed=`), driven by the inputs of a racer standing in for you in Node, so a box is taken, its
+ * item lands and is used on the same steps as there; E and the left bumper; each new item, a robbery both ways and a
+ * wave's warning in races found in Node; the card, the sounds, the boxes drawn, no shader built mid-race, the quality
+ * changed mid-race, and races without items.
  */
 const body = (page: Page) => page.locator('body');
 const racing = async (page: Page) => (await page.evaluate(() => window.seedCircuit.drive!.racing()))!;
 const drawn = (page: Page) => page.evaluate(() => window.seedCircuit.view!.stats());
 const played = (page: Page) => page.evaluate(() => window.seedCircuit.sound!.status().items.played);
 const card = (page: Page) => page.getByTestId('item-card');
+/** The item card's main part while an item rolls (M9.16). */
+const rolling = (page: Page) => card(page).locator('[data-rolling]');
 const run = (page: Page, steps: number) => page.evaluate((count) => window.seedCircuit.drive!.run(count), steps);
 
-/** Seed 7, 7 Normal racers, grid place 4, items from seed 7: kart 0 takes a Coconut, is hit by a Gull holding it, then uses it. */
-const SEED_7 = 'seed=7&bot=off&mode=racers&racers=7&skill=normal&grid=4&items=1&itemseed=7';
+/**
+ * Seed 7, 7 Normal racers, grid place 4, items from seed 4: kart 0 takes a Conch, which lands two seconds later, and blows
+ * it 97 steps after that, beside two others. No kart uses anything before, so nothing disturbs a test in between.
+ */
+const ITEMS_7 = 4;
+const SEED_7 = `seed=7&bot=off&mode=racers&racers=7&skill=normal&grid=4&items=1&itemseed=${ITEMS_7}`;
+/** The same drawn light, for a race that runs by itself (whole, in software, it takes 2 steps a second beside two other pages), and one stopped at often. */
+const LIVE_7 = `${SEED_7}&quality=low&decor=off&grass=off&water=off&shadows=off`;
 const TAKEN = 775;
-const HIT = 918;
-const USED = 979;
+const LANDED = TAKEN + config.items.roll * config.sim.stepsPerSecond;
+const USED = 992;
 
 async function open(page: Page, query: string, screen = 'race'): Promise<void> {
   await page.goto(`/?${query}`);
@@ -42,7 +52,7 @@ const frames = (page: Page, count: number) =>
 
 /** The first `steps` steps of that race in Node: what the stand-in pressed, everything that happened with the items, the fingerprint. */
 async function inNode(steps: number): Promise<{ inputs: number[]; news: ItemNews[]; hash: string }> {
-  const race = createRacing(await loadRapier(), generateWorld(7, config), config, { racers: 7, skill: 'normal', yourSlot: 3, standIn: true, items: { seed: 7 } });
+  const race = createRacing(await loadRapier(), generateWorld(7, config), config, { racers: 7, skill: 'normal', yourSlot: 3, standIn: true, items: { seed: ITEMS_7 } });
   const inputs: number[] = [];
   for (let step = 0; step < steps; step++) {
     race.step(NEUTRAL_INPUT);
@@ -61,22 +71,44 @@ async function feed(page: Page, inputs: readonly number[], piece = 600): Promise
   }
 }
 
-test('a box taken, a hit and an item used, each drawn, said on the card and heard, on the steps they happen in Node', async ({ page, browserName }) => {
-  test.setTimeout(240_000);
-  const node = await inNode(1000);
-  const yours = node.news.filter((item) => item.kart === 0).map(({ type, clock }) => [type, clock]);
-  expect(yours).toEqual([['take', TAKEN], ['hit', HIT], ['use', USED]]);
+/** Notes the icons a page fetches from now on, by their file names. */
+function iconsFetched(page: Page): Set<string> {
+  const seen = new Set<string>();
+  page.on('requestfinished', (request) => {
+    const file = /items\/icons\/([^/?]+)$/.exec(request.url())?.[1];
+    if (file) seen.add(file);
+  });
+  return seen;
+}
 
-  await open(page, `${SEED_7}&still=1`);
+/** The picture the card shows now, by its file name. */
+const picture = async (page: Page) => /icons\/([^"/]+)"/.exec(await page.getByTestId('item-icon').evaluate((icon) => (icon as HTMLElement).style.maskImage))?.[1];
+
+/** How far a thing on the road is drawn from kart `k`, on the map, in metres. */
+async function fromKart(page: Page, kind: ThingKind, k: number): Promise<number> {
+  const { items, states } = await racing(page);
+  const { position } = items!.shown!.things.find((thing) => thing.kind === kind)!;
+  return Math.hypot(position.x - states[k]!.position.x, position.z - states[k]!.position.z);
+}
+
+test('a box taken, its item rolling, landed and used, each drawn, said on the card and heard, on the steps they happen in Node', async ({ page, browserName }) => {
+  test.setTimeout(240_000);
+  const node = await inNode(1060);
+  const yours = node.news.filter((item) => item.kart === 0).map(({ type, clock, item }) => [type, clock, item]);
+  expect(yours).toEqual([['take', TAKEN, 'conch'], ['use', USED, 'conch']]);
+
+  const icons = iconsFetched(page);
+  await open(page, `${LIVE_7}&still=1`);
   const first = (await racing(page)).items!;
-  expect(first.seed).toBe(7);
+  expect(first.seed).toBe(ITEMS_7);
   await expect(card(page)).toBeHidden();
   await expect(page.getByTestId('world-hint')).toContainText('E uses an item.');
   // Every box drawn from the start.
   expect((await drawn(page)).items.shown).toBe(first.boxes.length);
-  // A key starts the sound, and its files are waited for.
+  // A key starts the sound, and its files are waited for. The roll's ten pictures are in before any box is reached (M9.19).
   await page.keyboard.press('Shift');
-  await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files)), { timeout: 30_000 }).toEqual(Array(6).fill('ready'));
+  await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files)), { timeout: 30_000 }).toEqual(Array(Object.keys(ITEM_SOUNDS).length).fill('ready'));
+  await expect.poll(() => [...icons].sort(), { timeout: 15_000 }).toEqual(Object.values(ITEM_ICONS).sort());
 
   let at = 0;
   const to = async (step: number, piece: number): Promise<void> => {
@@ -84,34 +116,51 @@ test('a box taken, a hit and an item used, each drawn, said on the card and hear
     at = step;
   };
   await to(TAKEN - 5, 300);
-  expect((await played(page)).box).toBe(0);
+  expect(await played(page)).toMatchObject({ box: 0, tick: 0, land: 0 });
   await expect(card(page)).toBeHidden();
 
-  // The box taken: gone from the road, its item on the card with its key and what it does, its sound once.
-  await to(TAKEN + 15, 20);
-  expect((await racing(page)).items!.state.karts[0]!.held).toBe('coconut');
-  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.coconut);
-  await expect(page.getByTestId('item-key')).toHaveText('E');
-  await expect(page.getByTestId('item-hint')).toHaveText(ITEM_HINTS.coconut);
-  await expect(page.getByTestId('item-alert')).toBeHidden();
-  expect((await played(page)).box).toBe(1);
+  // The box taken: gone from the road, its sound once; its item rolls (M9.19): a picture and nothing that says which it is.
+  await to(TAKEN + 15, 5);
+  expect((await racing(page)).items!.state.karts[0]!).toMatchObject({ held: 'conch', readyAt: LANDED });
+  await expect(rolling(page)).toBeVisible();
+  for (const part of ['item-name', 'item-key', 'item-hint', 'item-alert']) await expect(page.getByTestId(part)).toBeHidden();
+  expect(await played(page)).toMatchObject({ box: 1, land: 0 });
   const { state } = (await racing(page)).items!;
   const standing = state.boxes.filter((box) => box.backAt <= state.clock).length;
   expect(standing).toBeLessThan(first.boxes.length);
   expect((await drawn(page)).items.shown).toBe(standing + state.things.length + state.karts.filter((kart) => state.clock < kart.bubbleUntil).length);
+  // The picture of each moment, the same as worked out here, and a tick for each new one.
+  const shown = new Set<string>();
+  for (let step = TAKEN + 20; step < LANDED; step += 5) {
+    await to(step, 5);
+    const { kind, count } = rollPicture({ held: 'conch', tookAt: TAKEN, readyAt: LANDED }, step)!;
+    expect(await picture(page), `the picture at step ${step}`).toBe(ITEM_ICONS[kind]);
+    expect((await played(page)).tick, `ticks by step ${step}`).toBeLessThanOrEqual(count);
+    shown.add(kind);
+  }
+  expect(shown.size).toBeGreaterThan(5);
+  expect((await played(page)).tick).toBeGreaterThan(10);
 
-  // Hit by a gull: said on the card, the item kept, a knock and a cry heard.
-  const before = await played(page);
-  await to(HIT + 5, 20);
-  await expect(page.getByTestId('item-alert')).toHaveText('Hit!');
-  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.coconut);
-  expect((await played(page)).gull).toBeGreaterThan(before.gull);
-  expect((await played(page)).coconut).toBeGreaterThan(before.coconut);
+  // Landed on the item dealt: its name, its key and what it does, a chime once, and no more ticks.
+  await to(LANDED + 5, 5);
+  await expect(rolling(page)).toHaveCount(0);
+  expect(await picture(page)).toBe(ITEM_ICONS.conch);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.conch);
+  await expect(page.getByTestId('item-key')).toHaveText('E');
+  await expect(page.getByTestId('item-hint')).toHaveText(ITEM_HINTS.conch);
+  const { tick, land, box } = await played(page);
+  expect({ land, box }).toEqual({ land: 1, box: 1 });
 
-  // The coconut let go: on the road, and off the card.
-  await to(USED + 5, 20);
-  expect((await racing(page)).items!.state.things.filter((thing) => thing.owner === 0).map((thing) => thing.kind)).toEqual(['coconut']);
+  // The Conch blown: heard once, off the card, its blast on your kart as it drives on, and the karts near you hit.
+  await to(USED + 2, 2);
   await expect(card(page)).toBeHidden();
+  expect((await racing(page)).items!.state.things.filter((thing) => thing.owner === 0).map((thing) => thing.kind)).toEqual(['conch']);
+  expect(await fromKart(page, 'conch', 0)).toBeLessThan(1);
+  await to(USED + 20, 5);
+  expect(await fromKart(page, 'conch', 0)).toBeLessThan(1);
+  expect(node.news.filter((item) => item.type === 'hit' && item.other === 0).length).toBeGreaterThan(0);
+  expect((await played(page)).conch).toBeGreaterThan(0);
+  expect(await played(page)).toMatchObject({ tick, land, box });
 
   await to(node.inputs.length, 20);
   expect(await page.evaluate(() => window.seedCircuit.drive!.hash()), `after ${at} steps in ${browserName}`).toBe(node.hash);
@@ -125,22 +174,96 @@ test('a box taken, a hit and an item used, each drawn, said on the card and hear
   expect(await played(page)).toEqual(heard);
 });
 
+test('nothing of a roll is heard while paused; it goes on from there', async ({ page }) => {
+  test.setTimeout(150_000);
+  const node = await inNode(LANDED + 5);
+  await open(page, `${LIVE_7}&still=1`);
+  await page.keyboard.press('Shift');
+  await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files).every((file) => file === 'ready')), { timeout: 30_000 }).toBe(true);
+  await feed(page, node.inputs.slice(0, TAKEN - 5), 300);
+  await feed(page, node.inputs.slice(TAKEN - 5, TAKEN + 40), 5);
+  await page.keyboard.press('Escape');
+  await expect(body(page)).toHaveAttribute('data-screen', 'paused');
+  await frames(page, 2);
+  const heard = await played(page);
+  expect(heard.tick).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  expect(await played(page)).toEqual(heard);
+  await page.keyboard.press('Escape');
+  await expect(body(page)).toHaveAttribute('data-screen', 'race');
+  await feed(page, node.inputs.slice(TAKEN + 40), 5);
+  const after = await played(page);
+  expect(after.tick).toBeGreaterThan(heard.tick);
+  expect(after).toMatchObject({ box: 1, land: 1 });
+});
+
 /** Whether kart 0 has used its item. */
 const hasUsed = async (page: Page): Promise<boolean> => (await racing(page)).items!.news.some((item) => item.type === 'use' && item.kart === 0);
-
-test('E tapped between two frames uses the item held', async ({ page }) => {
-  test.setTimeout(150_000);
-  const node = await inNode(TAKEN + 5);
-  // Not held still: the page's own loop takes the steps.
-  await open(page, SEED_7);
-  // Down and up again with no frame between: replayed and tapped in one go.
-  await page.evaluate((list) => {
+/** Inputs replayed, then E down and up again with no frame between, in one go. */
+const replayAndTap = (page: Page, inputs: readonly number[]) =>
+  page.evaluate((list) => {
     window.seedCircuit.drive!.reset();
     window.seedCircuit.drive!.replay(list);
     for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyE', key: 'e' }));
-  }, node.inputs);
+  }, [...inputs]);
+const clockNow = async (page: Page): Promise<number> => (await racing(page)).items!.state.clock;
+
+test('E tapped between two frames uses the item held', async ({ page }) => {
+  test.setTimeout(150_000);
+  const node = await inNode(LANDED + 5);
+  // Not held still: the page's own loop takes the steps.
+  await open(page, LIVE_7);
+  await replayAndTap(page, node.inputs);
   await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
   expect((await racing(page)).items!.state.karts[0]!.held).toBeNull();
+});
+
+test('E tapped or held while the item rolls is lost: it is not used by itself once it lands, and the next tap uses it (M9.19)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const node = await inNode(TAKEN + 5);
+  await open(page, LIVE_7);
+  await replayAndTap(page, node.inputs);
+  await expect.poll(() => clockNow(page), { timeout: 60_000 }).toBeGreaterThan(LANDED + 20);
+  expect((await racing(page)).items!.state.karts[0]).toMatchObject({ held: 'conch', usedAt: -1 });
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.conch);
+  await page.keyboard.press('e');
+  await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
+
+  // Held from the roll till after it has landed: nothing either, until it is let go and pressed.
+  await page.evaluate((list) => {
+    window.seedCircuit.drive!.reset();
+    window.seedCircuit.drive!.replay(list);
+  }, node.inputs);
+  await page.keyboard.down('e');
+  await expect.poll(() => clockNow(page), { timeout: 60_000 }).toBeGreaterThan(LANDED + 20);
+  expect(await hasUsed(page)).toBe(false);
+  await page.keyboard.up('e');
+  await page.keyboard.press('e');
+  await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
+});
+
+test('E held on the pause card is not a press as the race goes on, though the key repeats (M9.19)', async ({ page }) => {
+  test.setTimeout(150_000);
+  const node = await inNode(LANDED + 5);
+  await open(page, LIVE_7);
+  await page.evaluate((list) => {
+    window.seedCircuit.drive!.reset();
+    window.seedCircuit.drive!.replay(list);
+  }, node.inputs);
+  await page.keyboard.press('Escape');
+  await expect(body(page)).toHaveAttribute('data-screen', 'paused');
+  await page.keyboard.down('e');
+  await page.getByTestId('menu-choice').filter({ hasText: 'Resume' }).click();
+  await expect(body(page)).toHaveAttribute('data-screen', 'race');
+  await page.waitForFunction(() => document.activeElement === document.body);
+  const from = await clockNow(page);
+  // Down again without having been let go: its repeats.
+  for (let k = 0; k < 3; k++) await page.keyboard.down('e');
+  await expect.poll(() => clockNow(page), { timeout: 20_000 }).toBeGreaterThan(from + 10);
+  expect(await hasUsed(page)).toBe(false);
+  await page.keyboard.up('e');
+  await page.keyboard.press('e');
+  await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
 });
 
 test('the left bumper uses the item held, and the card names it while a controller is used', async ({ page }) => {
@@ -153,8 +276,8 @@ test('the left bumper uses the item held, and the card names it while a controll
     });
   });
   const press = (button: number, value: number) => page.evaluate(([b, v]) => ((window as unknown as { testPad: { buttons: number[] } }).testPad.buttons[b!] = v!), [button, value]);
-  const node = await inNode(TAKEN + 5);
-  await open(page, SEED_7);
+  const node = await inNode(LANDED + 5);
+  await open(page, LIVE_7);
   await page.evaluate((list) => {
     window.seedCircuit.drive!.reset();
     window.seedCircuit.drive!.replay(list);
@@ -163,8 +286,8 @@ test('the left bumper uses the item held, and the card names it while a controll
   // The right trigger, then the bumper.
   await press(7, 1);
   await expect(page.getByTestId('item-key')).toHaveText('LB');
-  // Tapped, not held, until it is used: the race runs on by itself here, and a press while spun out (hit at step 918, for
-  // a second) is lost for as long as the button is down.
+  // Tapped, not held, until it is used: the race runs on by itself here, and a press while spun out is lost for as long as
+  // the button is down.
   await expect(async () => {
     await press(4, 1);
     await frames(page, 2);
@@ -174,9 +297,131 @@ test('the left bumper uses the item held, and the card names it while a controll
   }).toPass({ timeout: 20_000 });
 });
 
-test('builds no shader once the race is drawn, through boxes, seaweed, gulls, coconuts, hits and gales; and the quality changed mid-race keeps the items', async ({ page }) => {
+/**
+ * Races a racer drives for you (`standin=`), each found in Node to have what a test wants at the steps named; `drive.run`
+ * takes them there. `grid=4` and Normal throughout; the items from their own seed.
+ */
+const standIn = (seed: number, itemSeed: number) => `seed=${seed}&still=1&bot=off&mode=racers&racers=7&skill=normal&grid=4&standin=normal&items=1&itemseed=${itemSeed}`;
+
+/** Opens such a race with its sound on, and gives what takes it to a step: a frame every `piece` steps for the last 60, so what happens there is heard. */
+async function openStandIn(page: Page, seed: number, itemSeed: number): Promise<(step: number) => Promise<void>> {
+  await open(page, standIn(seed, itemSeed));
+  await page.keyboard.press('Shift');
+  await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files).every((file) => file === 'ready')), { timeout: 30_000 }).toBe(true);
+  let at = 0;
+  return async (step) => {
+    const quiet = Math.max(at, step - 60);
+    if (quiet > at) await run(page, quiet - at);
+    await frames(page, 2);
+    for (at = quiet; at < step; at = Math.min(step, at + 10)) {
+      await run(page, Math.min(10, step - at));
+      await frames(page, 2);
+    }
+  };
+}
+const kart = async (page: Page, k = 0) => (await racing(page)).items!.state.karts[k]!;
+
+test('a Crab dropped behind you scuttles across the road (M9.19)', async ({ page }) => {
   test.setTimeout(240_000);
-  await open(page, 'seed=42&still=1&bot=off&mode=racers&racers=7&skill=normal&grid=4&standin=normal&items=1&itemseed=7');
+  const to = await openStandIn(page, 7, 2);
+  await to(1790);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.crab);
+  const before = (await played(page)).crab;
+  await to(1800);
+  const place = async () => (await racing(page)).items!.shown!.things.find((thing) => thing.kind === 'crab')!.position;
+  expect((await kart(page)).used).toBe('crab');
+  await expect(card(page)).toBeHidden();
+  expect((await played(page)).crab).toBe(before + 1);
+  const from = await place();
+  expect((await drawn(page)).items.shown).toBeGreaterThan((await racing(page)).items!.boxes.length - 8);
+  await to(1860);
+  const now = await place();
+  // A second at 4 m/s, less a turn at the road's edge.
+  expect(Math.hypot(now.x - from.x, now.z - from.z)).toBeGreaterThan(1);
+  expect(Math.hypot(now.x - from.x, now.z - from.z)).toBeLessThan(4.5);
+});
+
+test('your Parrot flies to a kart and brings its item, ready at once: no roll (M9.19)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const to = await openStandIn(page, 7, 1);
+  await to(1550);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.parrot);
+  const heard = await played(page);
+  await to(1560);
+  await expect(card(page)).toBeHidden();
+  expect((await played(page)).parrot).toBe(heard.parrot + 1);
+  expect(await fromKart(page, 'parrot', 0)).toBeLessThan(await fromKart(page, 'parrot', 1));
+  await to(1612);
+  expect(await fromKart(page, 'parrot', 1)).toBeLessThan(2);
+  expect((await kart(page, 1)).held).toBe('coconut');
+  await to(1620);
+  expect((await kart(page, 1)).held).toBeNull();
+  expect(await kart(page)).toMatchObject({ held: 'coconut', tookAt: 1616, readyAt: 1616 });
+  await expect(rolling(page)).toHaveCount(0);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.coconut);
+  await expect(page.getByTestId('item-key')).toHaveText('E');
+  // Its first time: what it does is said.
+  await expect(page.getByTestId('item-hint')).toHaveText(ITEM_HINTS.coconut);
+  expect(await played(page)).toMatchObject({ parrot: heard.parrot + 2, box: heard.box, tick: heard.tick, land: heard.land });
+});
+
+test('another kart’s Parrot takes the item off your card (M9.19)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const to = await openStandIn(page, 1, 5);
+  await to(2355);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.wave);
+  // About to take it: over your kart as it is drawn.
+  expect(await fromKart(page, 'parrot', 0)).toBeLessThan(2);
+  const heard = (await played(page)).parrot;
+  await to(2360);
+  expect(await kart(page)).toMatchObject({ held: null, robbedAt: 2356 });
+  expect((await kart(page, 2)).held).toBe('wave');
+  await expect(page.getByTestId('item-name')).toBeHidden();
+  expect((await played(page)).parrot).toBe(heard + 1);
+});
+
+test('your Big Wave rolls ahead over the whole road and goes on past a kart it hits (M9.19)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const to = await openStandIn(page, 42, 1);
+  await to(1340);
+  await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.wave);
+  const heard = (await played(page)).wave;
+  await to(1350);
+  await expect(card(page)).toBeHidden();
+  expect((await played(page)).wave).toBe(heard + 1);
+  const wave = async () => (await racing(page)).items!.shown!.things.find((thing) => thing.kind === 'wave');
+  expect((await wave())!.half).toBeGreaterThan(5);
+  // Your own is not warned of.
+  await expect(page.getByTestId('item-alert')).toBeHidden();
+  await to(1440);
+  expect((await kart(page, 6)).hitAt).toBe(1433);
+  expect(await wave()).toBeDefined();
+});
+
+test('a wave coming is warned of on the card and heard, then hits (M9.19)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const to = await openStandIn(page, 1, 9);
+  await to(1910);
+  await expect(page.getByTestId('item-alert')).toBeHidden();
+  const heard = await played(page);
+  await to(1930);
+  await expect(page.getByTestId('item-alert')).toHaveText('Wave behind you!');
+  expect((await played(page)).wave).toBe(heard.wave + 1);
+  // Said once, however long it comes (it hits a kart near you at step 2006, and breaks: another sound of it).
+  await to(2000);
+  await expect(page.getByTestId('item-alert')).toHaveText('Wave behind you!');
+  expect((await played(page)).wave).toBe(heard.wave + 1);
+  await to(2025);
+  await expect(page.getByTestId('item-alert')).toHaveText('Hit!');
+  expect((await kart(page)).hitAt).toBe(2016);
+});
+
+/** Seed 42, items from seed 1: a step at which each of the ten is in use, and one with karts hit. */
+const ALL_TEN = [842, 1349, 1408, 1440, 1566, 1702, 2054, 2072, 2616, 2817, 3969];
+
+test('builds no shader once the race is drawn, through boxes, all ten items and hits; and the quality changed mid-race keeps the items', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, standIn(42, 1));
   await expect(body(page)).toHaveAttribute('data-item-models', 'ready', { timeout: 60_000 });
   await expect(body(page)).toHaveAttribute('data-effects', 'ready', { timeout: 60_000 });
   await frames(page, 3);
@@ -193,13 +438,18 @@ test('builds no shader once the race is drawn, through boxes, seaweed, gulls, co
       if (kart.hitAt >= 0 && state.clock < kart.hitAt + config.items.hit.time * config.sim.stepsPerSecond) seen.add('hit');
     }
   };
-  await run(page, 900);
-  for (let piece = 0; piece < 28; piece++) {
-    await run(page, 75);
+  let at = 0;
+  for (const step of ALL_TEN) {
+    // Drawn on the way too, not only there.
+    while (at < step) {
+      const next = Math.min(step, at + 150);
+      await run(page, next - at);
+      at = next;
+      expect((await drawn(page)).programs, `shaders built by step ${at}`).toBe(atStart);
+    }
     await look();
-    expect((await drawn(page)).programs, `shaders built by step ${900 + 75 * (piece + 1)}`).toBe(atStart);
   }
-  expect([...seen].sort()).toEqual(['bubble', 'coconut', 'gale', 'gull', 'gust', 'hit', 'seaweed']);
+  expect([...seen].sort()).toEqual([...ITEM_KINDS, 'hit'].sort());
 
   // The view is another at the other quality: the same items in it, and the race as it was.
   const before = { items: (await drawn(page)).items.shown, hash: await page.evaluate(() => window.seedCircuit.drive!.hash()), hidden: await card(page).isHidden() };
@@ -208,6 +458,25 @@ test('builds no shader once the race is drawn, through boxes, seaweed, gulls, co
   await expect(body(page)).toHaveAttribute('data-world-quality', 'low');
   await frames(page, 2);
   expect({ items: (await drawn(page)).items.shown, hash: await page.evaluate(() => window.seedCircuit.drive!.hash()), hidden: await card(page).isHidden() }).toEqual(before);
+});
+
+test('a tunnel, and the items in it, are as dark after the quality is changed as on a page opened at it (M9.19)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'one browser is enough for how bright a picture is');
+  test.setTimeout(240_000);
+  /** Seed 11's longest tunnel with a row of boxes in it (`look=items`), at Low: the picture's mean colour. */
+  const mean = async (opened: 'low' | 'high'): Promise<number[]> => {
+    await page.goto(`/?seed=11&still=1&dev=1&look=items&view=tunnel&quality=${opened}`);
+    await expect(body(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 60_000 });
+    await expect(body(page)).toHaveAttribute('data-item-models', 'ready', { timeout: 60_000 });
+    await expect(body(page)).toHaveAttribute('data-effects', 'ready', { timeout: 60_000 });
+    if (opened === 'high') await page.keyboard.press('q');
+    await expect(body(page)).toHaveAttribute('data-world-quality', 'low');
+    await page.evaluate(() => window.seedCircuit.drive!.run(0));
+    return (await page.evaluate(() => window.seedCircuit.view!.pixelCounts())).mean;
+  };
+  const opened = await mean('low');
+  const changed = await mean('high');
+  changed.forEach((value, k) => expect(Math.abs(value - opened[k]!), `colour ${k}: ${changed.join(' ')} against ${opened.join(' ')}`).toBeLessThan(1));
 });
 
 test('each race and each restart deals other items; with Items off, and in a time trial, there are none', async ({ page }) => {
@@ -254,30 +523,40 @@ test('each race and each restart deals other items; with Items off, and in a tim
   await expect(card(page)).toBeHidden();
 });
 
-/** Moments of races a stand-in drives for you, worked out in Node: the race's items' seed, the step, and what the card then shows. */
-const MOMENTS: { seed: number; itemSeed: number; shots: [step: number, name: string, shows: string | null][] }[] = [
-  { seed: 7, itemSeed: 7, shots: [[737, 'row', null], [790, 'held', 'Coconut'], [930, 'hit', 'Hit!'], [990, 'used', null]] },
-  { seed: 7, itemSeed: 11, shots: [[1330, 'bubble', 'Bubble']] },
-  { seed: 1, itemSeed: 7, shots: [[514, 'row', null], [1870, 'held', 'Gale'], [2010, 'gale', 'Gale']] },
-  { seed: 42, itemSeed: 11, shots: [[894, 'row', null], [950, 'held', 'Gull'], [1624, 'gull', 'Gull behind you!'], [1638, 'hit', 'Hit!']] },
-  { seed: 2024, itemSeed: 2, shots: [[533, 'row', null], [2915, 'gull', 'Gull behind you!'], [2950, 'hit', 'Hit!']] },
-  { seed: 2024, itemSeed: 8, shots: [[3640, 'gust', 'Gust'], [4070, 'held', 'Coconut']] },
+/**
+ * Moments of races a stand-in drives for you, worked out in Node: the race's items' seed, the step, and what the card then
+ * says; `''` while an item rolls, null for no card. A roll, a landing, each new item in use and from a kart it catches, a
+ * robbery both ways, a gull and a wave coming, and hits.
+ */
+const MOMENTS: { seed: number; itemSeed: number; shots: [step: number, name: string, says: string | null][] }[] = [
+  { seed: 7, itemSeed: 4, shots: [[737, 'row', null], [800, 'roll', ''], [850, 'roll-later', ''], [900, 'landed', 'Conch'], [1000, 'conch', null]] },
+  { seed: 7, itemSeed: 1, shots: [[1564, 'parrot-away', null], [1612, 'parrot-there', null], [1622, 'parrot-brought', 'Coconut']] },
+  { seed: 7, itemSeed: 2, shots: [[1803, 'crab', null]] },
+  { seed: 1, itemSeed: 9, shots: [[1960, 'wave-behind', 'Wave behind you!'], [2025, 'wave-hit', 'Hit!'], [3570, 'crab-ahead', null], [3586, 'crab-hit', 'Hit!']] },
+  { seed: 1, itemSeed: 3, shots: [[842, 'conch-caught', 'Hit!'], [4325, 'crab-ahead', null]] },
+  { seed: 1, itemSeed: 5, shots: [[1810, 'gale', 'Gale'], [2340, 'parrot-coming', 'Big Wave'], [2353, 'parrot-over-you', 'Big Wave']] },
+  { seed: 42, itemSeed: 1, shots: [[960, 'roll', ''], [1356, 'wave', null], [2072, 'gust', 'Gust']] },
+  { seed: 42, itemSeed: 2, shots: [[1741, 'gull', 'Gull behind you!'], [1755, 'hit', 'Hit!'], [2230, 'held', 'Gale']] },
+  { seed: 2024, itemSeed: 5, shots: [[2300, 'roll', ''], [2510, 'parrot-away', null], [3140, 'held', 'Big Wave'], [3450, 'wave', null]] },
+  { seed: 2024, itemSeed: 4, shots: [[3074, 'gull', 'Gull behind you!'], [3090, 'hit', 'Hit!']] },
 ];
 
-test.describe('pictures of a race with items (M9.9)', () => {
+test.describe('pictures of a race with items (M9.9, M9.19)', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Screenshots are taken in Chromium only');
   for (const { seed, itemSeed, shots } of MOMENTS) {
     test(`the card and the road on seed ${seed}, items from seed ${itemSeed}`, async ({ page }) => {
       test.setTimeout(240_000);
-      await open(page, `seed=${seed}&still=1&bot=off&mode=racers&racers=7&skill=normal&grid=4&standin=normal&items=1&itemseed=${itemSeed}`);
+      await open(page, standIn(seed, itemSeed));
       await expect(body(page)).toHaveAttribute('data-item-models', 'ready', { timeout: 60_000 });
       await expect(body(page)).toHaveAttribute('data-effects', 'ready', { timeout: 60_000 });
       let at = 0;
-      for (const [step, name, shows] of shots) {
+      for (const [step, name, says] of shots) {
         await run(page, step - at);
         at = step;
-        if (shows) await expect(card(page)).toContainText(shows);
-        await page.screenshot({ path: `test-results/screens/race-items-${String(seed).padStart(5, '0')}-${name}.png` });
+        if (says === null) await expect(card(page)).toBeHidden();
+        else if (says === '') await expect(rolling(page)).toBeVisible();
+        else await expect(card(page)).toContainText(says);
+        await page.screenshot({ path: `test-results/screens/race-items-${String(seed).padStart(5, '0')}-${itemSeed}-${name}.png` });
       }
     });
   }

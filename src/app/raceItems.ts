@@ -1,9 +1,12 @@
-import type { ItemsLook } from '../config';
+import type { ItemsLook, ProgressConfig } from '../config';
+import type { CenterLine } from '../gen/types';
 import { onRoad, type ItemsShown } from '../render/itemPlaces';
 import type { KartItemLook } from '../render/kartItems';
 import { effectOf, thingPlace, type ItemRules } from '../sim/items/rules';
-import { EFFECT, type ItemKart, type ItemsState, type KartItems } from '../sim/items/types';
+import { EFFECT, type ItemKart, type ItemsState, type KartItems, type ThingKind } from '../sim/items/types';
 import type { RoadWorld } from '../sim/items/road';
+import type { Vec3 } from '../sim/quat';
+import { placeOnLap } from '../sim/track/progress';
 import type { TimesTaken } from './itemCard';
 
 /**
@@ -30,24 +33,48 @@ export function drawItemSeed(random: () => number): number {
 /** Long enough for a box to have been there for good. */
 const LONG = 1e6;
 
-/** What the view's `setItems` is given for a race: made once for each, as its boxes never move. */
-export function createItemsShown(world: RoadWorld, rules: ItemRules): (state: ItemsState, moment: number, karts: readonly ItemKart[]) => ItemsShown {
+/**
+ * What the view's `setItems` is given for a race: made once for each, as its boxes never move.
+ *
+ * `drawnAt` is where each kart is drawn, in field order (null for one that is not; M9.19): what goes by where a kart is,
+ * a Conch's blast, a Parrot and a Gull, is then drawn by the kart as it is seen. That is up to a step before where the
+ * rules have it, and for one from the network a fifth of a second or so, 10 m on the straight.
+ */
+export function createItemsShown(
+  world: RoadWorld,
+  rules: ItemRules,
+  progress: ProgressConfig,
+): (state: ItemsState, moment: number, karts: readonly ItemKart[], drawnAt?: readonly (Vec3 | null)[]) => ItemsShown {
+  const { line } = world.track.candidates[world.track.winnerIndex]!;
   const spots = rules.boxes.map(({ along, off }) => {
     const { position, normal } = onRoad(world, along, off);
     return { position, normal };
   });
-  return (state, moment, karts) => ({
-    boxes: state.boxes.map(({ backAt }, k) => {
-      const up = backAt <= state.clock;
-      const since = up ? (backAt === 0 ? LONG : moment - backAt) : moment - (backAt - rules.steps.back);
-      return { ...spots[k]!, up, since: Math.max(0, since) };
-    }),
-    things: state.things.map((thing) => {
-      const { along, off } = thingPlace(thing, moment, karts, rules);
-      return { key: `${thing.owner}:${thing.id}`, kind: thing.kind, ...onRoad(world, along, off), age: Math.max(0, moment - thing.bornAt) };
-    }),
-    moment,
-  });
+  return (state, moment, rulesKarts, drawnAt) => {
+    const karts = drawnAt && state.things.some(({ kind }) => FOLLOWS.has(kind)) ? rulesKarts.map((kart, k) => asDrawn(kart, drawnAt[k], line, progress)) : rulesKarts;
+    return {
+      boxes: state.boxes.map(({ backAt }, k) => {
+        const up = backAt <= state.clock;
+        const since = up ? (backAt === 0 ? LONG : moment - backAt) : moment - (backAt - rules.steps.back);
+        return { ...spots[k]!, up, since: Math.max(0, since) };
+      }),
+      things: state.things.map((thing) => {
+        const { along, off } = thingPlace(thing, moment, karts, rules);
+        return { key: `${thing.owner}:${thing.id}`, kind: thing.kind, ...onRoad(world, along, off), age: Math.max(0, moment - thing.bornAt) };
+      }),
+      moment,
+    };
+  };
+}
+
+/** The things that are where a kart is, or go to one: the rest go by their launch and the clock alone. */
+const FOLLOWS: ReadonlySet<ThingKind> = new Set(['conch', 'parrot', 'gull']);
+
+/** A kart as the rules see it, but at the place on the lap where it is drawn. */
+function asDrawn(kart: ItemKart, at: Vec3 | null | undefined, line: CenterLine, progress: ProgressConfig): ItemKart {
+  if (!at) return kart;
+  const { along, off } = placeOnLap(line, at.x, at.z, Math.round(kart.along / line.spacing), progress);
+  return { ...kart, along, off };
 }
 
 /** What the items do to how a kart is drawn at a moment, for `kartPose`; undefined when nothing does, and the kart is then drawn as in a race without items. */

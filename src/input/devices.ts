@@ -59,6 +59,9 @@ export function createDevices(target: Window, cfg: InputConfig, wants: (event: K
     const focus = target.document.activeElement;
     if (focus instanceof HTMLInputElement || focus instanceof HTMLTextAreaElement || focus instanceof HTMLSelectElement || focus instanceof HTMLButtonElement) return;
     if (!wants(event)) return;
+    // E held since before it counted (a card was open) does not use the item by repeating itself (M9.19). The keys that
+    // drive do count again: a driver who holds W through a pause drives on.
+    if (event.code === 'KeyE' && event.repeat && !held.has(event.code)) return;
     held.add(event.code);
     // Arrows and Space would otherwise scroll the page or press a button.
     event.preventDefault();

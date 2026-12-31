@@ -550,10 +550,18 @@ describe('the lobby (M8.7a)', () => {
 
   it('goes into the race when the server’s race has you as a player, and watches it otherwise (joined late, or still loading)', () => {
     const race: RaceView = { seed: 48213, version: 1, skill: 'normal', items: true, startAt: 1000, grid: [0, 1, 2], players: [1, 2], racers: [3] };
-    expect(raceMove(race, 1)).toBe('go');
-    expect(raceMove(race, 2)).toBe('go');
-    expect(raceMove(race, 4)).toBe('watch');
-    expect(raceMove(race, 3)).toBe('watch');
+    const players = [player(1, 'Tane', true, 'racing'), player(2, 'Sam', false, 'racing'), player(4, 'Kiri', false, 'watching')];
+    expect(raceMove(race, 1, players)).toBe('go');
+    expect(raceMove(race, 2, players)).toBe('go');
+    expect(raceMove(race, 4, players)).toBe('watch');
+    expect(raceMove(race, 3, players)).toBe('watch');
+  });
+
+  it('watches a race from the slot of a player who left it, as the room says: that kart is not the late joiner’s (M9.19)', () => {
+    const race: RaceView = { seed: 48213, version: 1, skill: 'normal', items: true, startAt: 1000, grid: [0, 1, 2], players: [1, 2], racers: [3] };
+    expect(raceMove(race, 2, [player(1, 'Tane', true, 'racing'), player(2, 'Kiri', false, 'watching')])).toBe('watch');
+    // One whose page the room last had as loading, ready or gone races on in its own slot.
+    for (const status of ['loading', 'ready', 'gone', 'racing'] as const) expect(raceMove(race, 2, [player(2, 'Sam', false, status)]), status).toBe('go');
   });
 
   it('gives the rows of the online cards that list their own, and none for the race, watching, the online card or the results', () => {
