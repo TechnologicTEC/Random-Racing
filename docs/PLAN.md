@@ -235,7 +235,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
 - **Wave 1** (four sub-agents at once):
   - [x] **M9.2** The rules, pure: box rows, what a box gives, every item (2026-12-31)
   - [x] **M9.3** What an item does to a kart: the spin-out and the pushes (2026-12-31; a Gust 2 s long, a hit costs 1.6 s)
-  - [ ] **M9.4** Room, server and link: events and the Items setting
+  - [x] **M9.4** Room, server and link: events and the Items setting (2026-12-31)
   - [x] **M9.5** The view: boxes and items from online models, the spin, the bubble (2026-12-31)
 - **Wave 2** (three sub-agents at once):
   - [ ] **M9.6** A race with items; racers use them
