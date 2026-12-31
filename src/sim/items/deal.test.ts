@@ -44,7 +44,7 @@ describe('the item dealt (M9.2)', () => {
     expect(near.gale).toBe(0);
     const rest = 100 - deal.back.gale;
     for (const kind of ITEM_KINDS) if (kind !== 'gale') expect(Math.abs(near[kind] - (deal.back[kind] * 100) / rest), kind).toBeLessThanOrEqual(2);
-    expect(shares('back', gale.behind).gale).toBeGreaterThan(30);
+    expect(Math.abs(shares('back', gale.behind).gale - deal.back.gale)).toBeLessThanOrEqual(2);
   });
 
   it('is never the last item used, given that: its share goes to the others in proportion (M9.13)', () => {
@@ -71,17 +71,17 @@ describe('the item dealt (M9.2)', () => {
     expect(dealItem(...base, 'middle', 0, config)).toBe(dealItem(...base, 'middle', 0, config));
     for (let which = 0; which < 4; which++) {
       const seen = new Set<ItemKind>();
-      for (let n = 0; n < 60; n++) {
+      for (let n = 0; n < 200; n++) {
         const args: [number, number, number, number] = [...base];
         args[which] = args[which]! + n;
         seen.add(dealItem(...args, 'middle', 0, config));
       }
-      expect(seen.size, `argument ${which}`).toBe(5);
+      expect(seen.size, `argument ${which}`).toBe(ITEM_KINDS.filter((kind) => deal.middle[kind] > 0).length);
     }
   });
 
   it('is no likelier than chance to be the same for two karts at one box, or for one kart a step later', () => {
-    // By chance the middle's weights give the same item twice in 25.5% of pairs: 0.35² + 0.3² + 0.15² + 0.1² + 0.1², over 1.
+    // By chance the middle's weights give the same item twice in 15.6% of pairs: the sum of their squares.
     const chance = ITEM_KINDS.reduce((sum, kind) => sum + (deal.middle[kind] / 100) ** 2, 0) * 100;
     let kart = 0;
     let step = 0;

@@ -30,8 +30,8 @@ const raceOf = (state: CarState): RaceTakeover => {
 };
 /** Another computer's news of a kart. */
 const news = (over: Partial<ItemNews> & Pick<ItemNews, 'type' | 'kart' | 'clock' | 'item'>): ItemNews => ({ id: 0, along: 0, off: 0, other: -1, ...over });
-/** Puts an item in a kart's hand, as news of a box taken does. */
-const give = (racing: Racing, kart: number, item: ItemNews['item']): void => racing.hear([news({ type: 'take', kart, clock: racing.items()!.clock, item })]);
+/** Puts an item in a kart's hand, as news of a box taken does; taken long enough ago to have landed (M9.14). */
+const give = (racing: Racing, kart: number, item: ItemNews['item']): void => racing.hear([news({ type: 'take', kart, clock: racing.items()!.clock - racing.itemRules!.steps.roll, item })]);
 const run = (racing: Racing, steps: number, input: InputRecord = NEUTRAL_INPUT): void => {
   for (let step = 0; step < steps; step++) racing.step(input);
 };
@@ -104,7 +104,8 @@ describe('a race with items (M9.6)', () => {
     const mine = () => racing.items()!.karts[0]!;
     for (let i = 0; i < 60 * perSecond && mine().held === null; i++) step(true);
     expect(mine().held, 'took a box').not.toBeNull();
-    for (let i = 0; i < 30; i++) step(true);
+    // Held on until what it took has landed, and past that.
+    for (let i = 0; i < racing.itemRules!.steps.roll + 30; i++) step(true);
     expect(mine().usedAt).toBe(-1);
     step(false);
     step(true);
@@ -172,7 +173,7 @@ describe('a race with items (M9.6)', () => {
     // The race of `players.test.ts` (582bdc7e without items), its items dealt from seed 7.
     const result = raceToFinish(rapier, world, config, EIGHT);
     expect(result.totals.every((total) => total !== null)).toBe(true);
-    expect(result.hash).toBe('8544d325');
+    expect(result.hash).toBe('f902004e');
   }, 180_000);
 
   it('runs the same twice, step for step, and otherwise with another seed for its items', () => {
