@@ -2,7 +2,7 @@
  * Test helper (M8.6a): the game server in memory. It runs the room's rules (`room.ts`: `createRoom`, `stepRoom`) as the
  * server does (M8.3), on a shared fake clock, and gives each game a `Link` as the page's will (`src/app/online.ts`): the
  * same messages, packed and read back as they go over the wire, with the hello on connecting, room messages kept until
- * the welcome, kart records only while open, and pings for the shared clock (quick until a few pongs have come back,
+ * the welcome, kart records and item events (M9) only while open, and pings for the shared clock (quick until a few pongs have come back,
  * then every `online.pingEvery`).
  *
  * Each link has its own delay each way, jitter, loss and clock offset. A WebSocket is ordered and reliable, so nothing
@@ -14,9 +14,9 @@
  */
 import type { GameConfig } from '../config';
 import { createRng, type Rng } from '../core/rng';
-import { decodeClient, decodeServer, encodeMessage, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
+import { decodeClient, decodeServer, encodeMessage, EVENT_LIMIT, packEvents, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
 import { createRoom, stepRoom, type RoomState } from '../net/room';
-import type { ClientMessage, ConnId, KartRecord, Link, LinkStatus, RefuseReason, ResultLine, RoomEvent, ServerMessage } from '../net/types';
+import type { ClientMessage, ConnId, EventRecord, KartRecord, Link, LinkStatus, RefuseReason, ResultLine, RoomEvent, ServerMessage } from '../net/types';
 
 /** How a game's connection behaves. Times in ms. */
 export interface LinkConditions {
@@ -30,12 +30,13 @@ export interface LinkConditions {
   offset?: number;
 }
 
-/** What a game has been sent: bytes as they went over the wire (text or packed karts), and how many messages. */
+/** What a game has been sent: bytes as they went over the wire (text, packed karts or packed events), and how many messages. */
 export interface Received {
   bytes: number;
   messages: number;
-  /** Of `bytes`, those in kart messages. */
+  /** Of `bytes`, those in kart messages, and those in item event messages (M9). */
   kartBytes: number;
+  eventBytes: number;
 }
 
 /** A game's link to the fake server, with the test's handles on it. */
@@ -129,6 +130,7 @@ interface LinkImpl extends FakeLink {
   status: LinkStatus;
   messageHandlers: ((message: ServerMessage, receivedAt: number) => void)[];
   kartHandlers: ((records: readonly KartRecord[], receivedAt: number) => void)[];
+  eventHandlers: ((events: readonly EventRecord[], receivedAt: number) => void)[];
   statusHandlers: ((status: LinkStatus) => void)[];
   receivedCount: Received;
   welcomeSlot: number;
@@ -188,6 +190,9 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
         if (from) relayed.push({ at: now, from: from.link.name, records: out.records });
         const bytes = packKarts(out.records);
         for (const id of out.to) toGame(id, bytes);
+      } else if (out.kind === 'events') {
+        const bytes = packEvents(out.events);
+        for (const id of out.to) toGame(id, bytes);
       } else {
         const conn = byId.get(out.conn);
         if (conn) closes.push({ at: now, name: conn.link.name, why: out.why });
@@ -225,9 +230,14 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
     link.receivedCount.bytes += payload.length;
     link.receivedCount.messages += 1;
     if (typeof payload !== 'string') {
-      link.receivedCount.kartBytes += payload.length;
       const read = unpackBinary(payload);
-      if (read?.kind === 'karts') for (const handler of link.kartHandlers) handler(read.records, at);
+      if (read?.kind === 'karts') {
+        link.receivedCount.kartBytes += payload.length;
+        for (const handler of link.kartHandlers) handler(read.records, at);
+      } else if (read?.kind === 'event') {
+        link.receivedCount.eventBytes += payload.length;
+        for (const handler of link.eventHandlers) handler(read.events, at);
+      }
       return;
     }
     const message = decodeServer(payload);
@@ -266,6 +276,20 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
       if (conn.closed || conn.lost) return;
       const read = decodeClient(text);
       apply(read ? { type: 'message', conn: conn.id, message: read, bytes: text.length } : { type: 'unreadable', conn: conn.id, bytes: text.length }, conn);
+    });
+  };
+
+  /** A packed message from a game to the server, dropped unless its link is open. */
+  const toServerPacked = (link: LinkImpl, bytes: Uint8Array): void => {
+    const conn = link.conn;
+    if (!conn || conn.closed || !link.welcomed || link.cutOff) return;
+    schedule(arrival(link, link.up), () => {
+      if (conn.closed || conn.lost) return;
+      const read = unpackBinary(bytes);
+      const from = { conn: conn.id, bytes: bytes.length };
+      if (read?.kind === 'karts') apply({ type: 'karts', records: read.records, ...from }, conn);
+      else if (read?.kind === 'event') apply({ type: 'events', events: read.events, ...from }, conn);
+      else apply({ type: 'unreadable', ...from }, conn);
     });
   };
 
@@ -342,8 +366,9 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
         status: { state: 'connecting' },
         messageHandlers: [],
         kartHandlers: [],
+        eventHandlers: [],
         statusHandlers: [],
-        receivedCount: { bytes: 0, messages: 0, kartBytes: 0 },
+        receivedCount: { bytes: 0, messages: 0, kartBytes: 0, eventBytes: 0 },
         welcomeSlot: 0,
         welcomeToken: token ?? null,
         localNow: () => now + link.conditions.offset,
@@ -353,20 +378,19 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
           else link.kept.push(message);
         },
         sendKarts(records: readonly KartRecord[]) {
-          const conn = link.conn;
-          if (!conn || conn.closed || !link.welcomed || link.cutOff || records.length === 0) return;
-          const bytes = packKarts(records);
-          schedule(arrival(link, link.up), () => {
-            if (conn.closed || conn.lost) return;
-            const read = unpackBinary(bytes);
-            apply(read?.kind === 'karts' ? { type: 'karts', conn: conn.id, records: read.records, bytes: bytes.length } : { type: 'unreadable', conn: conn.id, bytes: bytes.length }, conn);
-          });
+          if (records.length > 0) toServerPacked(link, packKarts(records));
+        },
+        sendEvents(events: readonly EventRecord[]) {
+          for (let k = 0; k < events.length; k += EVENT_LIMIT) toServerPacked(link, packEvents(events.slice(k, k + EVENT_LIMIT)));
         },
         onMessage(handler: (message: ServerMessage, receivedAt: number) => void) {
           link.messageHandlers.push(handler);
         },
         onKarts(handler: (records: readonly KartRecord[], receivedAt: number) => void) {
           link.kartHandlers.push(handler);
+        },
+        onEvents(handler: (events: readonly EventRecord[], receivedAt: number) => void) {
+          link.eventHandlers.push(handler);
         },
         onStatus(handler: (status: LinkStatus) => void) {
           link.statusHandlers.push(handler);
@@ -391,6 +415,7 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
           closeSocket(link);
           link.cutOff = true;
           link.kartHandlers = [];
+          link.eventHandlers = [];
           link.messageHandlers = [];
           link.statusHandlers = [];
         },
