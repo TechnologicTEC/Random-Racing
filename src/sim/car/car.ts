@@ -96,7 +96,8 @@ export interface Car {
    * Straight after a physics step: if the body touched a wall, the gate, a tree or a rock in it, or did within
    * `bump.hold` before it, holds the body's turning to `bump.spin` (Tane, 7c and 10a-6), so a hit never spins the car
    * faster than that, and its upward speed to `bump.lift`, so a hit never throws it up. The whole turning is held, its
-   * roll and pitch with the spin about its up, in proportion.
+   * roll and pitch with the spin about its up, in proportion. With `climbs`, its upward speed is held to `bump.lift` more
+   * than the climb it is driving up takes.
    */
   settle(touch: Touch | null): void;
   /**
@@ -134,8 +135,9 @@ export function holdTurning(physics: KartPhysics, limit: number, car: CarConfig)
  * remembers from one step to the next (`save`, `load`).
  *
  * @param surfaceOf names what a wheel met (`surfaceFinder`)
+ * @param climbs whether the rise held after a touch follows the ground's climb (`FieldOptions.climbs`)
  */
-export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (collider: number, x: number, z: number) => Surface): Car {
+export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (collider: number, x: number, z: number) => Surface, climbs = false): Car {
   const car = cfg.car;
   const dt = 1 / cfg.sim.stepsPerSecond;
   const spring = springOf(cfg);
@@ -179,6 +181,15 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
     return { along, across, travel: sub(scale(along, dcos(b)), scale(across, state.dir * dsin(b))) };
   }
 
+  /** How fast the car rises by following the ground under its wheels up a climb, in m/s: 0 on the level, downhill and in the air. */
+  function climbing(motion: BodyMotion): number {
+    const wheels = feel(motion);
+    const { normals } = steadyNormals(wheels, car.suspension.oddNormal, odd);
+    let ground = { x: 0, y: 0, z: 0 };
+    for (const [i, wheel] of wheels.entries()) if (wheel.touching) ground = add(ground, normals[i]!);
+    return ground.y > 0 ? Math.max(0, 0 - (motion.velocity.x * ground.x + motion.velocity.z * ground.z) / ground.y) : 0;
+  }
+
   const speedOf = (motion: BodyMotion): number => dot(motion.velocity, rotate(motion.rotation, FORWARD));
   /**
    * The top speed with these wheels down, this drift and this push from an item: off the road it is lower (not in a gale),
@@ -215,7 +226,8 @@ export function createCar(physics: KartPhysics, cfg: PhysicsConfig, surfaceOf: (
       const turning = Math.sqrt(dot(motion.spin, motion.spin));
       const limit = car.bump.spin;
       if (turning > limit) physics.twist(twistFor(scale(motion.spin, limit / turning - 1), motion.rotation, car));
-      if (motion.velocity.y > car.bump.lift) physics.push({ x: 0, y: car.mass * (car.bump.lift - motion.velocity.y), z: 0 });
+      const most = climbs ? car.bump.lift + climbing(motion) : car.bump.lift;
+      if (motion.velocity.y > most) physics.push({ x: 0, y: car.mass * (most - motion.velocity.y), z: 0 });
     },
     halt() {
       pushed = null;

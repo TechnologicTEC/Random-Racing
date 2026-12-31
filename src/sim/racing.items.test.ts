@@ -8,7 +8,7 @@ import type { BodyMotion } from './physics/carBody';
 import { loadRapier, type Rapier } from './physics/rapier';
 import { raceMetres } from './places';
 import { raceSteps } from './race';
-import { createRacing, type Racing, type RacingSetup } from './racers';
+import { createRacing, raceToFinish, type Racing, type RacingSetup } from './racers';
 
 /** A race with items (M9.6): the items' rules stepped beside the field, the racers using what they take. Seed 7. */
 let rapier: Rapier;
@@ -166,6 +166,13 @@ describe('a race with items (M9.6)', () => {
     expect(racing.tell().map((told) => told.type)).toEqual(['hit']);
     racing.free();
   });
+
+  it('gives seed 7 with items the fingerprint it was first given, every kart finishing', () => {
+    // The race of `players.test.ts` (582bdc7e without items), its items dealt from seed 7.
+    const result = raceToFinish(rapier, world, config, EIGHT);
+    expect(result.totals.every((total) => total !== null)).toBe(true);
+    expect(result.hash).toBe('21c33005');
+  }, 180_000);
 
   it('runs the same twice, step for step, and otherwise with another seed for its items', () => {
     const race = (seed: number): { hashes: string[]; items: ItemsState } => {

@@ -6,6 +6,7 @@ import { createField, type CarState, type Field } from './field';
 import { gridPoses } from './grid';
 import { BOT } from './bot/bot';
 import { makeInput, NEUTRAL_INPUT, type InputRecord } from './input';
+import { createRacerCare, type RacerCare } from './items/racerCare';
 import { createItemUser, type ItemUser } from './items/racerUse';
 import { createItemRules, hashItems, startItems, stepItems, type ItemRules } from './items/rules';
 import { EFFECT, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type KartItems } from './items/types';
@@ -143,7 +144,7 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
     // The player's slot first, then every other slot in order for the racers.
     slots = [yourSlot, ...poses.map((_, slot) => slot).filter((slot) => slot !== yourSlot)];
   }
-  const inner = createField(rapier, world, cfg, { starts: slots.map((slot) => poses[slot]!), race: true, ...(setup.remote ? { remote: setup.remote } : {}) });
+  const inner = createField(rapier, world, cfg, { starts: slots.map((slot) => poses[slot]!), race: true, ...(setup.remote ? { remote: setup.remote } : {}), climbs: setup.items !== undefined });
   // Each racer's own lane: the racing lane nearest its grid slot's place across the road, the one nearer the middle on a tie.
   const across = cfg.racers.grid.lanes;
   const laneOf = (slot: number): number => {
@@ -174,6 +175,7 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
   const itemRules = setup.items ? createItemRules(world, cfg, setup.items.seed) : null;
   let items = itemRules && startItems(itemRules, count);
   const users: (ItemUser | null)[] = drivers.map((driver, k) => (driver && itemRules ? createItemUser(world, itemRules, isPlayer[k] ? standInSkill : setup.skill) : null));
+  const cares: (RacerCare | null)[] = drivers.map((driver) => (driver && itemRules ? createRacerCare(world, cfg) : null));
   let heard: ItemNews[] = [];
   let told: ItemNews[] = [];
   const passSteps = Math.round(cfg.racers.passThrough * cfg.sim.stepsPerSecond);
@@ -196,7 +198,12 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
     itemRules,
     step(yours, clock) {
       const states = field.states();
-      const asked = drivers.map((driver, k) => (remote[k] ? NEUTRAL_INPUT : driver ? makeInput(driver(k, states, players)) : yours));
+      const asked = drivers.map((driver, k) => {
+        if (remote[k]) return NEUTRAL_INPUT;
+        if (!driver) return yours;
+        const wanted = driver(k, states, players);
+        return makeInput(cares[k]?.(states[k]!, wanted) ?? wanted);
+      });
       if (!itemRules || !items) {
         field.step(asked);
         return;

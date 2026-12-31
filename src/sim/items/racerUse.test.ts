@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../../config';
 import type { Skill } from '../bot/racer';
-import { createItemUser, RACER_USE } from './racerUse';
+import { createItemUser } from './racerUse';
 import type { RoadWorld } from './road';
 import type { RowsWorld } from './rows';
 import { createItemRules, startItems } from './rules';
@@ -20,6 +20,7 @@ const world = (() => {
   return { track: { winnerIndex: 0, candidates: [{ line }] }, road } as unknown as RowsWorld & RoadWorld;
 })();
 const rules = createItemRules(world, config, 5);
+const USE = config.items.racers;
 const perSecond = config.sim.stepsPerSecond;
 const TOP = config.car.engine.topSpeed;
 /** A racer's kart, 1, on the straight. */
@@ -66,22 +67,22 @@ const SKILLS: readonly Skill[] = ['easy', 'normal', 'hard'];
 
 describe('when a racer uses its item (M9.6)', () => {
   it('waits by its skill first: Easy 3 to 6 s, Normal 1.5 to 3 s, Hard not at all; each item its own time in between', () => {
-    expect([RACER_USE.easy.wait, RACER_USE.normal.wait, RACER_USE.hard.wait]).toEqual([[3, 6], [1.5, 3], [0, 0]]);
+    expect([USE.easy.wait, USE.normal.wait, USE.hard.wait]).toEqual([[3, 6], [1.5, 3], [0, 0]]);
     const gale = (skill: Skill, after: number): number => shareUsed(skill, { held: 'gale', after });
     expect(gale('hard', 0)).toBe(1);
     expect(gale('normal', 1.45)).toBe(0);
     expect(gale('easy', 2.95)).toBe(0);
     // Half way through the wait about half of them are over it, less those it misses.
     for (const skill of ['easy', 'normal'] as const) {
-      const [from, to] = RACER_USE[skill].wait;
-      const { notice } = RACER_USE[skill];
+      const [from, to] = USE[skill].wait;
+      const { notice } = USE[skill];
       expect(gale(skill, (from + to) / 2)).toBeCloseTo(notice / 2, 0.9);
       expect(gale(skill, to + 0.1)).toBeCloseTo(notice, 0.9);
     }
   });
 
   it('often misses its moment at Easy, sometimes at Normal, never at Hard', () => {
-    const { easy, normal, hard } = RACER_USE;
+    const { easy, normal, hard } = USE;
     expect(hard.notice).toBe(1);
     expect(easy.notice).toBeLessThan(0.5);
     expect(normal.notice).toBeGreaterThan(easy.notice);
@@ -104,24 +105,24 @@ describe('when a racer uses its item (M9.6)', () => {
     for (const skill of SKILLS) {
       for (const held of ['gust', 'seaweed', 'coconut', 'gull'] as const) {
         expect(presses(skill, { held, after: READY, ...never }), `${skill} ${held}`).toBe(false);
-        expect(presses(skill, { held, after: RACER_USE[skill].longest + 0.1, ...never }), `${skill} ${held}`).toBe(true);
+        expect(presses(skill, { held, after: USE[skill].longest + 0.1, ...never }), `${skill} ${held}`).toBe(true);
       }
-      expect(presses(skill, { held: 'bubble', after: RACER_USE[skill].longest + 0.1 }), `${skill} bubble`).toBe(true);
+      expect(presses(skill, { held: 'bubble', after: USE[skill].longest + 0.1 }), `${skill} bubble`).toBe(true);
     }
   });
 
   it('uses a Gust where no tight corner is just ahead, and not while already boosting', () => {
     const gust = (moment: Partial<Moment>): boolean => presses('hard', { held: 'gust', after: READY, ...moment });
     expect(gust({})).toBe(true);
-    expect(gust({ mine: { along: 1000 - RACER_USE.gust.ahead + 5 } })).toBe(false);
-    expect(gust({ mine: { along: 1000 - RACER_USE.gust.ahead - 5 } })).toBe(true);
+    expect(gust({ mine: { along: 1000 - USE.gust.ahead + 5 } })).toBe(false);
+    expect(gust({ mine: { along: 1000 - USE.gust.ahead - 5 } })).toBe(true);
     expect(gust({ mine: { along: 1070 } })).toBe(true);
     expect(gust({ boosting: true })).toBe(false);
     expect(gust({ acting: { galeUntil: 1e6 } })).toBe(false);
   });
 
   it('drops Seaweed when a kart is close behind it, in or near its lane', () => {
-    const { behind, across } = RACER_USE.seaweed;
+    const { behind, across } = USE.seaweed;
     const weed = (ahead: number, off = 0): boolean => presses('hard', { held: 'seaweed', after: READY, other: { ahead, across: off } });
     expect(weed(-behind + 1)).toBe(true);
     expect(weed(-behind + 1, across - 0.1)).toBe(true);
@@ -132,6 +133,18 @@ describe('when a racer uses its item (M9.6)', () => {
     expect(weed(10)).toBe(false);
   });
 
+  it('drops none in or close to a tight corner, where karts hit would pile up', () => {
+    const { clear } = USE.seaweed;
+    const at = (along: number): boolean => presses('hard', { held: 'seaweed', after: READY, mine: { along }, other: { ahead: -10 } });
+    const { drop } = config.items.seaweed;
+    // The corner is from 1,000 m to 1,060 m; the seaweed lands `drop` behind the kart.
+    expect(at(1000 - clear + drop - 4)).toBe(true);
+    expect(at(1000 - clear + drop + 4)).toBe(false);
+    expect(at(1030)).toBe(false);
+    expect(at(1060 + clear + drop - 6)).toBe(false);
+    expect(at(1060 + clear + drop + 4)).toBe(true);
+  });
+
   it('puts its Bubble up for a gull on its way to it; Hard also for a kart close behind that holds something', () => {
     const gull = (ahead: number): Thing => ({ id: 1, kind: 'gull', owner: 0, bornAt: 1000 + (READY - 1) * perSecond, along: AT - ahead - config.items.gull.speed, off: 0, target: ME });
     for (const skill of ['normal', 'hard'] as const) {
@@ -140,28 +153,28 @@ describe('when a racer uses its item (M9.6)', () => {
     expect(presses('hard', { held: 'bubble', after: READY, things: [gull(60)] })).toBe(true);
     // Flying to somebody else.
     expect(presses('hard', { held: 'bubble', after: READY, things: [{ ...gull(60), target: 0 }] })).toBe(false);
-    const near = -RACER_USE.bubble.behind + 1;
+    const near = -USE.bubble.behind + 1;
     expect(presses('hard', { held: 'bubble', after: READY, other: { ahead: near, holds: 'coconut' } })).toBe(true);
     expect(presses('hard', { held: 'bubble', after: READY, other: { ahead: near } })).toBe(false);
     expect(presses('normal', { held: 'bubble', after: 5, other: { ahead: near, holds: 'coconut' } })).toBe(false);
     // Otherwise after a while; Hard keeps it for its moment.
-    expect(shareUsed('normal', { held: 'bubble', after: RACER_USE.normal.bubble + 0.1 })).toBeGreaterThan(0.5);
-    expect(RACER_USE.hard.bubble).toBeGreaterThan(RACER_USE.normal.bubble);
+    expect(shareUsed('normal', { held: 'bubble', after: USE.normal.bubble + 0.1 })).toBeGreaterThan(0.5);
+    expect(USE.hard.bubble).toBeGreaterThan(USE.normal.bubble);
   });
 
   it('rolls a Coconut at a kart ahead that is lined up, near enough, on road that keeps it so; a looser aim at a lower skill', () => {
-    const { nearest, farthest } = RACER_USE.coconut;
+    const { nearest, farthest } = USE.coconut;
     const roll = (skill: Skill, ahead: number, across = 0, mine: Partial<ItemKart> = {}): boolean => presses(skill, { held: 'coconut', after: READY, other: { ahead, across }, mine });
     expect(roll('hard', 25)).toBe(true);
     expect(roll('hard', farthest + 1)).toBe(false);
     expect(roll('hard', nearest - 1)).toBe(false);
     expect(roll('hard', -25)).toBe(false);
     const reach = config.items.coconut.reach;
-    expect(roll('hard', 25, reach * RACER_USE.hard.aim - 0.05)).toBe(true);
-    expect(roll('hard', 25, reach * RACER_USE.hard.aim + 0.05)).toBe(false);
-    expect(RACER_USE.hard.aim).toBeLessThan(1);
-    expect(RACER_USE.normal.aim).toBeGreaterThan(1);
-    expect(RACER_USE.easy.aim).toBeGreaterThan(RACER_USE.normal.aim);
+    expect(roll('hard', 25, reach * USE.hard.aim - 0.05)).toBe(true);
+    expect(roll('hard', 25, reach * USE.hard.aim + 0.05)).toBe(false);
+    expect(USE.hard.aim).toBeLessThan(1);
+    expect(USE.normal.aim).toBeGreaterThan(1);
+    expect(USE.easy.aim).toBeGreaterThan(USE.normal.aim);
     // It would catch a kart 25 m ahead only after the corner: at 22 m/s nearer a second, about 85 m further on.
     expect(roll('hard', 25, 0, { along: 940 })).toBe(false);
     // Not at a kart that has finished.

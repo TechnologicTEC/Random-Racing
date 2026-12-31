@@ -117,6 +117,12 @@ export interface FieldOptions {
    * at its start until `moveRemote` says where it is.
    */
   remote?: readonly boolean[];
+  /**
+   * After a touch, hold a kart's rise to `car.bump.lift` over what the ground's climb takes, not over the level (M9.6).
+   * Held as on the level, a kart touched going up a hill at speed sinks onto the road, its underside catches it, and it
+   * is thrown up: rare, but a race with items has many more touches. Without this every step is as it was before M9.
+   */
+  climbs?: boolean;
 }
 
 /** How a field is started on any course: as on an island, and where each kart goes back to before it has passed a checkpoint. */
@@ -254,7 +260,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
   const clearance = 2 * Math.sqrt(halfWidth * halfWidth + halfHeight * halfHeight + halfLength * halfLength);
   const karts: Kart[] = starts.map((start, k) => ({
     physics: physics.karts[k]!,
-    car: createCar(physics.karts[k]!, cfg, surfaceOf),
+    car: createCar(physics.karts[k]!, cfg, surfaceOf, options.climbs === true),
     home: options.homes?.[k] ?? start,
     input: NEUTRAL_INPUT,
     touch: null,

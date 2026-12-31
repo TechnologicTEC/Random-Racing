@@ -1047,7 +1047,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     dropSim();
     lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
     // A race against the racers (M7.5b): every kart in one field, the racers driven inside its step.
-    field = againstRacers(screen) && raceSetup ? fieldSim(createRacing(engine, world, tuned, raceSetup)) : null;
+    // Its items are not on the page yet (M9.9): a race here has none.
+    field = againstRacers(screen) && raceSetup ? fieldSim(createRacing(engine, world, tuned, { ...raceSetup, items: undefined })) : null;
     // A race only on the race's screen: the title, free driving and the rest drive with no clock.
     const made = field ?? createSim(engine, world, tuned, { race: screen.name === 'race' });
     // A race is recorded from its first step (M5.4a): it may become the player's ghost. A race started with tuned

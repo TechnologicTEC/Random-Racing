@@ -5,7 +5,7 @@ import { seaOpenings } from '../testing/checkSeeds';
 import { stickToward } from '../testing/lineDriver';
 import { seaDriver } from '../testing/seaDriver';
 import { runUp } from '../testing/simDriving';
-import { flatGround, poseOn } from '../testing/testGrounds';
+import { flatGround, poseOn, rampGround } from '../testing/testGrounds';
 import { createFieldOn, type CarState, type Field } from './field';
 import { makeInput, type RawInput } from './input';
 import { loadRapier, type Rapier } from './physics/rapier';
@@ -27,6 +27,7 @@ const car = config.car;
 const top = car.engine.topSpeed;
 const perSecond = config.sim.stepsPerSecond;
 const { bump, passThrough } = config.racers;
+const bumpLift = car.bump.lift;
 const PASS = Math.round(passThrough * perSecond);
 const DEGREE = Math.PI / 180;
 const riding = car.body.halfHeight + car.suspension.rideHeight;
@@ -308,5 +309,43 @@ describe('passing through after being put back (M7.2)', () => {
     expect(field.states()[0]!.respawn.placedAt).toBe(field.states()[0]!.step - 1);
     expectPassThenMeet(field, 0, 1);
     field.free();
+  });
+});
+
+describe('a touch between karts on a climb (M9.6)', () => {
+  /**
+   * Two karts up the 15% ramp, the one behind closing by about 10 m/s and touching the other's back: how low the lower of
+   * them came over the ramp, and how fast the faster of them rose, in the second after the touch.
+   */
+  const touchOnRamp = (climbs: boolean): { lowest: number; fastest: number; at: number } => {
+    const ground = rampGround();
+    const field = createFieldOn(rapier, ground.course, config, {
+      starts: [poseOn(ground, 0.4, 0, { x: 0, z: -1 }, config), poseOn(ground, 0, -45, { x: 0, z: -1 }, config)],
+      climbs,
+    });
+    const found = { lowest: Infinity, fastest: 0, at: -1 };
+    let left = perSecond;
+    drive(field, 20, [lane(0.4, 42), lane(0, 32)], (states) => {
+      if (found.at < 0 && states.some((state) => state.touch === 'kart')) found.at = -states[0]!.position.z;
+      if (found.at < 0 || left-- <= 0) return;
+      for (const state of states) {
+        found.lowest = Math.min(found.lowest, state.position.y - ground.height(state.position.x, state.position.z));
+        found.fastest = Math.max(found.fastest, state.velocity.y);
+      }
+    });
+    field.free();
+    expect(found.at, 'they touched on the steady climb').toBeGreaterThan(ground.steadyFrom);
+    return found;
+  };
+
+  it('sinks the karts onto the road where their rise is held as on the flat: today, and in every race without items', () => {
+    expect(touchOnRamp(false).lowest).toBeLessThan(riding - 0.2);
+  });
+
+  it('keeps them riding on the road, thrown up by nothing, where the rise held follows the climb', () => {
+    const { lowest, fastest } = touchOnRamp(true);
+    expect(lowest).toBeGreaterThan(riding - 0.12);
+    // 42 m/s up 15% is 6.3 m/s.
+    expect(fastest).toBeLessThan(42 * 0.15 + bumpLift + 0.5);
   });
 });
