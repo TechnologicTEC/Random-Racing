@@ -38,7 +38,7 @@ const HEADER = 2;
 export const KART_BYTES = 57;
 const EVENT_BYTES = 22;
 /** The kinds of event, each sent as its place here plus one. */
-const EVENT_TYPES = ['take', 'use', 'hit', 'block'] as const;
+const EVENT_TYPES = ['take', 'use', 'hit', 'block', 'pop'] as const;
 
 const DRIFT_PHASES = ['none', 'hop', 'slide'] as const;
 const RACE_PHASES = ['countdown', 'racing', 'finished'] as const;

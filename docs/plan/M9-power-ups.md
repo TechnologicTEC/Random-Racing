@@ -61,7 +61,7 @@ Bands: first place is "front", the last third is "back", the rest "middle". Weig
 
 - **Items:** `ItemKind`, `ITEM_KINDS` (fixed order), `itemNumber` / `itemOf` (0 is none), `EFFECT` (the bits of `KartRecord.effect`). `ItemsState { clock; boxes; karts: KartItems[]; things: Thing[] }`, plain data in **whole steps of the item clock** (0 at the countdown's start; online the shared clock's step). Stamps are -1 for never; "until" is up to, not including.
 - **A step:** `ItemAsk` (the clock, every kart as `ItemKart`, which karts are `judged` here, the news `heard`) in; `ItemStep` (the new state, a `KartAid` or null a kart, the news to `told`) out.
-- **News:** `ItemNews { type: 'take' | 'use' | 'hit' | 'block'; kart; clock; item; id; along; off; other }`. `block`: the thing is gone, but a bubble took it or nothing could hit the kart. Over the network it is an `EventRecord`: the same with room slots and shared-clock ms, 22 bytes. `PROTOCOL` is 2.
+- **News:** `ItemNews { type: 'take' | 'use' | 'hit' | 'pop' | 'block'; kart; clock; item; id; along; off; other }`. `pop`: a bubble took the hit and popped. `block`: the thing is gone, but nothing could hit the kart then; its bubble is kept. Over the network it is an `EventRecord`: the same with room slots and shared-clock ms, 22 bytes. `PROTOCOL` is 2.
 - **The button:** `InputRecord.item`, bit 26, E or the left bumper. The field leaves it out of its fingerprint; the rules see the press go down through `KartItems.pressed`.
 - `RoomSettings.items`, `RaceView.items`, `DrawnKart.item` and `.effect`, `config.online.maxRate` 60.
 
