@@ -81,8 +81,8 @@ const NEAR: Scene = {
     { kind: 'seaweed', ahead: 8, off: 3.4 },
     { kind: 'coconut', ahead: 10, off: -2.2 },
     { kind: 'gull', ahead: 12, off: 1 },
-    { kind: 'crab', ahead: 11, off: 5.2 },
-    { kind: 'parrot', ahead: 9, off: -3.6 },
+    { kind: 'crab', ahead: 5, off: 5.4 },
+    { kind: 'parrot', ahead: 5, off: 2.6 },
     { kind: 'wave', ahead: 27, off: 0 },
   ],
   karts: [

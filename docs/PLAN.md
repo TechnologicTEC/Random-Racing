@@ -250,7 +250,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
 - **The second half** (Tane, 2027-01-01: four more items so the leader has a choice, a roll on the card; `docs/plan/M9-power-ups.md`, "The second half"):
   - [x] **M9.13** The shared shapes for ten items; Tane's three sounds (2027-01-01)
   - [x] **M9.14** (2027-01-01) Rules: the roll, Crab, Conch, Parrot, Wave; the new table
-  - [ ] **M9.15** View: the four drawn
+  - [x] **M9.15** (2027-01-01) View: the four drawn
   - [x] **M9.16** (2027-01-01) The rolling card, and the sounds
   - [x] **M9.17** (2027-01-01) Online: robbery, Conch and Wave through the fake relay
   - [x] **M9.18** (2027-01-01) Racers use the four; the 20-seed bars again, all met

@@ -1,6 +1,6 @@
 # Sounds
 
-The recorded sounds and music the game plays (`src/audio/soundFiles.ts`; M6.4g, and the music and the results loop in M6.4h, and the items' in M9.8). Tane picked these by ear from free sound libraries: on 2026-11-30, and the first six in `items/` (M9.8, the power-ups) on 2027-01-01. The last six (M9.16: `crab`, `conch`, `parrot`, `wave`, `tick` and `land`) are Claude's first choices, judged from their length, level and spectrogram and not yet listened to, until Tane picks. The drift's screech, the boost's whoosh, the snow crunch, the bump's thud and the lap chime are made in code (`src/audio/`).
+The recorded sounds and music the game plays (`src/audio/soundFiles.ts`; M6.4g, and the music and the results loop in M6.4h, and the items' in M9.8). Tane picked these by ear from free sound libraries: on 2026-11-30, and the twelve in `items/` (M9.8 and M9.16, the power-ups) on 2027-01-01. The drift's screech, the boost's whoosh, the snow crunch, the bump's thud and the lap chime are made in code (`src/audio/`).
 
 Every file is copied unchanged from its source and pinned by its SHA-256 (`e2e/soundFiles.spec.ts` checks them, with their credits here).
 

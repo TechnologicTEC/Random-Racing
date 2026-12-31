@@ -42,7 +42,7 @@ export const ITEM_MODELS: Readonly<Record<ItemModelKind, ItemModel>> = {
   // Its face along +x in the file, as the gull's beak.
   crab: { file: 'crab.glb', turn: [0, QUARTER, 0], stretch: [1, 1, 1], across: 'x', size: 1.6, stand: 0, bright: 1 },
   // Its spire up in the file; leant over as a shell is held to be blown.
-  conch: { file: 'conch.glb', turn: [0, 0, 0.6], stretch: [1, 1, 1], across: 'y', size: 0.95, stand: 0, bright: 1.2 },
+  conch: { file: 'conch.glb', turn: [0, 0, 0.6], stretch: [1, 1, 1], across: 'y', size: 0.85, stand: 0, bright: 1.2 },
   parrot: { file: 'parrot.glb', turn: [0, QUARTER, 0], stretch: [1, 1, 1], across: 'x', size: 1.7, stand: 0.3, bright: 1 },
 };
 
@@ -198,20 +198,24 @@ export function standInShape(kind: ItemModelKind): Shape {
 
 /**
  * The Big Wave's outline (M9.15), a metre high, from its foot behind over its crest and lip and back down its hollow face
- * to its foot in front: [along, up], along with the way it goes negative, as every front here is; and the colour of each
- * stretch from one point to the next. It hangs below the road, so its foot never shows a gap as it rocks.
+ * to its foot in front: [along, up], along with the way it goes negative, as every front here is. It hangs below the road,
+ * so its foot never shows a gap as it rocks.
  */
 const WAVE_OUTLINE: readonly (readonly [number, number])[] = [
-  [1.25, -0.2], [1.05, 0.08], [0.72, 0.36], [0.4, 0.68], [0.14, 0.92], [-0.14, 1], [-0.42, 0.95], [-0.62, 0.78], [-0.68, 0.58],
-  [-0.5, 0.68], [-0.28, 0.62], [-0.14, 0.42], [-0.2, 0.2], [-0.42, 0.05], [-0.62, -0.2],
+  [1.25, -0.2], [1.05, 0.08], [0.72, 0.36], [0.4, 0.68], [0.16, 0.9], [-0.12, 1], [-0.38, 0.96], [-0.58, 0.82], [-0.66, 0.64],
+  [-0.46, 0.74], [-0.22, 0.62], [-0.1, 0.42], [-0.16, 0.2], [-0.4, 0.04], [-0.62, -0.2],
 ];
-const WAVE_COLOURS: readonly Rgb[] = [
-  WAVE.deep, WAVE.deep, WAVE.back, WAVE.high, WAVE.foam, WAVE.foam, WAVE.foam, WAVE.foam,
-  WAVE.foam, WAVE.hollow, WAVE.hollow, WAVE.hollow, WAVE.high, WAVE.foam,
+/** Its face, from side to side: streaks where the water is drawn up it. */
+const WAVE_STREAKS: readonly Rgb[] = [WAVE.hollow, WAVE.high, WAVE.hollow, WAVE.hollow, WAVE.high];
+/** The colours of each stretch from one point to the next, taken in turn along the wave: its foam broken by the water's own colour. */
+const WAVE_COLOURS: readonly (readonly Rgb[])[] = [
+  [WAVE.deep], [WAVE.deep], [WAVE.back], [WAVE.high, WAVE.back, WAVE.high], [WAVE.foam], [WAVE.foam], [WAVE.spray, WAVE.foam, WAVE.spray, WAVE.spray, WAVE.foam], [WAVE.foam],
+  [WAVE.spray], [WAVE.back], WAVE_STREAKS, WAVE_STREAKS, WAVE_STREAKS, [WAVE.foam],
 ];
-/** How many equal lengths it is made of, and how far its outline shifts from one to the next: the same few again and again, so it is alike all along. */
-const WAVE_LENGTHS = 20;
-const WAVE_SHIFTS = [0, 0.05, -0.03, 0.04, -0.05] as const;
+/** How many equal lengths it is made of, and from one to the next how far its outline shifts, and how far its lip reaches down in fingers of foam: the same few again and again, so it is alike all along. */
+const WAVE_LENGTHS = 24;
+const WAVE_SHIFTS = [0, 0.06, -0.04, 0.05, -0.06] as const;
+const WAVE_FINGERS = [0.02, 0.24, 0.08, 0.3, 0, 0.18, 0.1] as const;
 
 /**
  * The Big Wave, built in code as no free one was good enough (M9.15): a long roller with a curling, foaming lip, in plain
@@ -219,19 +223,22 @@ const WAVE_SHIFTS = [0, 0.05, -0.03, 0.04, -0.05] as const;
  */
 export function waveShape(): Shape {
   const b = createShapeBuilder();
-  /** Point `p` of the outline at the `s`th join: a little ahead or behind, its foam's edge up or down, and lower at the ends. */
+  /** Point `p` of the outline at the `s`th join: a little ahead or behind, its foam's edges ragged, and lower at the ends. */
   const at = (s: number, p: number, colour: Rgb): number => {
     const [along, up] = WAVE_OUTLINE[p]!;
     const shift = WAVE_SHIFTS[s % WAVE_SHIFTS.length]!;
+    const finger = WAVE_FINGERS[s % WAVE_FINGERS.length]!;
     const end = s === 0 || s === WAVE_LENGTHS ? 0.45 : s === 1 || s === WAVE_LENGTHS - 1 ? 0.86 : 1;
-    // Nothing moves at the foot; the edge of the foam behind moves most, so it is ragged.
+    // The edge of the foam on its back; its crest, which only dips; the lip's edge; and the white water at its foot.
+    const drop = p === 4 ? shift * 1.8 : p === 5 ? Math.abs(shift) * 0.8 : p === 8 ? finger : p === 7 || p === 9 ? finger * 0.4 : 0;
+    const out = p === 13 ? -finger * 0.5 : 0;
     const high = Math.max(0, up);
-    const ragged = p === 4 ? shift * 1.8 : 0;
-    return b.vertex((s / WAVE_LENGTHS) * 2 - 1, up < 0 ? up : up * end - ragged, (along + shift * high) * (0.4 + 0.6 * end) + ragged, colour);
+    return b.vertex((s / WAVE_LENGTHS) * 2 - 1, up < 0 ? up : (up - drop) * end, (along + out + shift * high) * (0.4 + 0.6 * end), colour);
   };
   for (let s = 0; s < WAVE_LENGTHS; s++) {
     for (let p = 0; p + 1 < WAVE_OUTLINE.length; p++) {
-      const colour = WAVE_COLOURS[p]!;
+      const turns = WAVE_COLOURS[p]!;
+      const colour = turns[s % turns.length]!;
       const [a, c, d, e] = [at(s, p, colour), at(s, p + 1, colour), at(s + 1, p + 1, colour), at(s + 1, p, colour)];
       // Cut across one way and then the other, as the ground's facets are.
       if ((s + p) % 2 === 0) {
