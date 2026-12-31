@@ -141,11 +141,11 @@ describe('binary messages', () => {
   /** An event with every field away from zero. */
   const event = (over: Partial<EventRecord> = {}): EventRecord => ({ type: 'use', slot: 2, time: 1_797_797_358_319.5, item: 5, id: 65535, along: 1234.5, off: -7.25, other: 8, ...over });
 
-  it('round-trip item events: a box taken, an item used, a kart hit (M9.1)', () => {
-    const events = [event(), event({ type: 'take', slot: 1, id: 3, other: 0 }), event({ type: 'hit', slot: 8, item: 2, along: 0, off: 0 })];
+  it('round-trip item events: a box taken, an item used, a kart hit, a hit blocked, a bubble popped (M9.1)', () => {
+    const events = [event(), event({ type: 'take', slot: 1, id: 3, other: 0 }), event({ type: 'hit', slot: 8, item: 2, along: 0, off: 0 }), event({ type: 'block', along: 0, off: 0 }), event({ type: 'pop', along: 0, off: 0 })];
     expect(unpackBinary(packEvents(events))).toEqual({ kind: 'event', events });
-    // 22 bytes an event and the message's two.
-    expect(packEvents(events)).toHaveLength(2 + 3 * 22);
+    // 22 bytes an event and the message's two: an event for each type.
+    expect(packEvents(events)).toHaveLength(2 + events.length * 22);
   });
 
   it('read an event of an unknown type, item or with a broken number as nothing (M9.1)', () => {

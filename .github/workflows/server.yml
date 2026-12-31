@@ -15,6 +15,7 @@ on:
       - 'src/net/**'
       - 'src/config.ts'
       - 'src/sim/places.ts'
+      - 'src/sim/items/types.ts'
       - 'src/gen/version.ts'
       - '.github/workflows/server.yml'
   workflow_dispatch:

@@ -99,20 +99,23 @@ export interface KartAid {
 
 /** Something that happened with an item, told to the other computers and heard from them. */
 export interface ItemNews {
-  /** A box taken, an item used, a kart hit, or a hit blocked: the thing is gone, but the kart's bubble took it or nothing could hit it. */
-  type: 'take' | 'use' | 'hit' | 'block';
-  /** The kart that took, used, was hit or blocked. */
+  /**
+   * A box taken; an item used; a kart hit; a hit its bubble took, which popped (`pop`); or a thing spent on a kart that
+   * nothing could hit then (`block`: a gale, safe after a hit, waiting to be put back), its bubble, if any, kept.
+   */
+  type: 'take' | 'use' | 'hit' | 'pop' | 'block';
+  /** The kart that took, used, was hit, popped or blocked. */
   kart: number;
   /** The step it happened. */
   clock: number;
   /** What was taken or used, or what met the kart. */
   item: ItemKind;
-  /** take: the box. use: the thing's number (0 for an item that leaves none). hit and block: the number of the thing that met it. */
+  /** take: the box. use: the thing's number (0 for an item that leaves none). hit, pop and block: the number of the thing that met it. */
   id: number;
   /** use: where the thing starts; 0 otherwise. */
   along: number;
   off: number;
-  /** use: the kart a gull flies to. hit and block: the thing's owner. -1 otherwise. */
+  /** use: the kart a gull flies to. hit, pop and block: the thing's owner. -1 otherwise. */
   other: number;
 }
 

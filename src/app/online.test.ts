@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../config';
-import { decodeClient, encodeMessage, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
-import type { ClientMessage, KartRecord, LinkStatus, RefuseReason, RoomView, ServerMessage } from '../net/types';
+import { decodeClient, encodeMessage, EVENT_LIMIT, packEvents, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
+import type { ClientMessage, EventRecord, KartRecord, LinkStatus, RefuseReason, RoomView, ServerMessage } from '../net/types';
 import { busyMessage, createRoom, createServerLink, linkProblem, type LinkOptions, type SocketLike } from './online';
 
 // ---------------------------------------------------------------- Fakes: a clock with timers, a WebSocket, storage
@@ -102,6 +102,8 @@ const RECORD: KartRecord = {
   item: 0,
   effect: 0,
 };
+
+const EVENT: EventRecord = { type: 'use', slot: 2, time: 1234.5, item: 5, id: 678, along: 321.5, off: -2.25, other: 1 };
 
 const welcome = (token = 'tok-1'): ServerMessage => ({ type: 'welcome', slot: 1, token, room: ROOM });
 
@@ -217,7 +219,7 @@ describe('the link to the game server', () => {
     ]);
   });
 
-  it('sends karts packed and hands karts received on; events and unreadable binary are ignored', () => {
+  it('sends karts packed and hands karts received on; unreadable binary is ignored, and events are not karts', () => {
     const { link, socket, time } = setUp();
     const got: { records: readonly KartRecord[]; at: number }[] = [];
     link.onKarts((records, at) => got.push({ records, at }));
@@ -232,9 +234,71 @@ describe('the link to the game server', () => {
     socket().receive(packKarts([RECORD, { ...RECORD, slot: 3 }]));
     socket().receive(Uint8Array.from([2, 1, 0])); // an event message of the wrong length
     socket().receive(Uint8Array.from([9, 1]));
+    socket().receive(packEvents([EVENT]));
     expect(got).toHaveLength(1);
     expect(got[0].at).toBe(20);
     expect(got[0].records.map((r) => r.slot)).toEqual([2, 3]);
+  });
+
+  it('sends events packed and hands events received on to every handler, with the time they came (M9.4)', () => {
+    const { link, socket, time } = setUp();
+    const got: { events: readonly EventRecord[]; at: number }[] = [];
+    const also: number[] = [];
+    let karts = 0;
+    link.onEvents((events, at) => got.push({ events, at }));
+    link.onEvents((events) => also.push(events.length));
+    link.onKarts(() => karts++);
+    socket().open();
+    socket().receive(welcome());
+    const list: EventRecord[] = [EVENT, { ...EVENT, type: 'hit', slot: 3 }];
+    link.sendEvents(list);
+    const binary = socket().sent.filter((d): d is Uint8Array => d instanceof Uint8Array);
+    expect(binary.map((b) => unpackBinary(b))).toEqual([{ kind: 'event', events: list }]);
+    time.advance(35);
+    socket().receive(packEvents(list));
+    socket().receive(Uint8Array.from([2, 1, 0])); // an event message of the wrong length
+    socket().receive(packKarts([RECORD]));
+    expect(got).toEqual([{ events: list, at: 35 }]);
+    expect(also).toEqual([2]);
+    expect(karts).toBe(1);
+  });
+
+  it('splits a list of events too long for one message, in order, and sends nothing for an empty one', () => {
+    const { link, socket } = setUp();
+    socket().open();
+    socket().receive(welcome());
+    const before = socket().sent.length;
+    link.sendEvents([]);
+    expect(socket().sent).toHaveLength(before);
+    const many = Array.from({ length: 2 * EVENT_LIMIT + 1 }, (_, k): EventRecord => ({ ...EVENT, id: k }));
+    link.sendEvents(many);
+    const messages = socket().sent.slice(before).map((d) => unpackBinary(d as Uint8Array));
+    const lists = messages.map((m) => (m?.kind === 'event' ? m.events : []));
+    expect(lists.map((l) => l.length)).toEqual([EVENT_LIMIT, EVENT_LIMIT, 1]);
+    expect(lists.flat()).toEqual(many);
+  });
+
+  it('drops events before the welcome, while reconnecting and once closed, never keeping them', () => {
+    const { link, socket, time } = setUp();
+    const binary = () => FakeSocket.made.flatMap((s) => s.sent).filter((d) => d instanceof Uint8Array);
+    link.sendEvents([EVENT]);
+    socket().open();
+    link.sendEvents([EVENT]);
+    socket().receive(welcome());
+    expect(binary()).toEqual([]);
+    socket().drop();
+    link.sendEvents([EVENT]);
+    time.advance(500);
+    socket().open();
+    link.sendEvents([EVENT]);
+    socket().receive(welcome());
+    expect(FakeSocket.made).toHaveLength(2);
+    expect(binary()).toEqual([]);
+    link.sendEvents([EVENT]);
+    expect(binary()).toHaveLength(1);
+    link.close();
+    link.sendEvents([EVENT]);
+    expect(binary()).toHaveLength(1);
   });
 
   it('keeps the token for this room in session storage, and comes back with it after a drop', () => {

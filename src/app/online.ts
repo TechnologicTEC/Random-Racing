@@ -10,8 +10,8 @@
  * through `LinkOptions`, defaulting to the browser's, so the tests run in Node with a fake socket and a fake clock.
  */
 import type { OnlineConfig } from '../config';
-import { encodeMessage, decodeServer, normaliseCode, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
-import type { ClientMessage, KartRecord, Link, LinkStatus, RefuseReason, ServerMessage } from '../net/types';
+import { encodeMessage, decodeServer, EVENT_LIMIT, normaliseCode, packEvents, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
+import type { ClientMessage, EventRecord, KartRecord, Link, LinkStatus, RefuseReason, ServerMessage } from '../net/types';
 
 /** The parts of a browser WebSocket the link uses. */
 export interface SocketLike {
@@ -151,9 +151,10 @@ export async function createRoom(server: string, deps: Partial<RoomDeps> = {}): 
  *
  * - Status: `connecting` at first and while trying again; `open` once the room has welcomed it; `closed` for good. A
  *   status handler is told the status as it stands when added, then every change.
- * - Room messages sent before the welcome are kept and sent after it, in order; karts are sent only while open.
+ * - Room messages sent before the welcome are kept and sent after it, in order; karts and item events are sent only
+ *   while open, a list of events too long for one message as several.
  * - Every server message reaches `onMessage` (the `welcome`, pongs and a `refused` too), with the game's own time it
- *   came; kart messages reach `onKarts`; event messages (M9) and anything unreadable are dropped.
+ *   came; kart messages reach `onKarts` and event messages (M9) `onEvents`; anything unreadable is dropped.
  * - A drop (the socket closing, not welcomed within 5 s, or a ping unanswered for 5 s) tries again after each of
  *   `cfg.reconnect`'s waits in turn, with the same token, then closes as `unreachable`. The waits start again once a
  *   connection is welcomed. A `refused` closes for good with its reason and forgets the room's token.
@@ -177,6 +178,7 @@ export function createServerLink(
 
   const messageHandlers: ((message: ServerMessage, receivedAt: number) => void)[] = [];
   const kartHandlers: ((records: readonly KartRecord[], receivedAt: number) => void)[] = [];
+  const eventHandlers: ((events: readonly EventRecord[], receivedAt: number) => void)[] = [];
   const statusHandlers: ((status: LinkStatus) => void)[] = [];
 
   let status: LinkStatus = { state: 'connecting' };
@@ -310,8 +312,8 @@ export function createServerLink(
     }
     if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) return;
     const message = unpackBinary(data);
-    if (message?.kind !== 'karts') return;
-    for (const handler of kartHandlers) handler(message.records, at);
+    if (message?.kind === 'karts') for (const handler of kartHandlers) handler(message.records, at);
+    else if (message?.kind === 'event') for (const handler of eventHandlers) handler(message.events, at);
   }
 
   connect();
@@ -326,11 +328,18 @@ export function createServerLink(
       // `packKarts` makes its bytes over a plain ArrayBuffer (never a shared one), as a WebSocket sends.
       if (welcomed && records.length > 0) socket?.send(packKarts(records) as Uint8Array<ArrayBuffer>);
     },
+    sendEvents(events) {
+      if (!welcomed) return;
+      for (let k = 0; k < events.length; k += EVENT_LIMIT) socket?.send(packEvents(events.slice(k, k + EVENT_LIMIT)) as Uint8Array<ArrayBuffer>);
+    },
     onMessage(handler) {
       messageHandlers.push(handler);
     },
     onKarts(handler) {
       kartHandlers.push(handler);
+    },
+    onEvents(handler) {
+      eventHandlers.push(handler);
     },
     onStatus(handler) {
       statusHandlers.push(handler);
