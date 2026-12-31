@@ -129,7 +129,7 @@ function passed(sent: Outgoing[]): Extract<Outgoing, { kind: 'events' }>[] {
 
 /** A Gull used by the kart in `slot`. */
 function news(slot: number, over: Partial<EventRecord> = {}): EventRecord {
-  return { type: 'use', slot, time: T0 + 1234.5, item: 5, id: 678, along: 321.5, off: -2.25, other: 1, ...over };
+  return { type: 'use', slot, time: T0 + 234.5, item: 5, id: 678, along: 321.5, off: -2.25, other: 1, ...over };
 }
 
 function kart(slot: number, race: Partial<KartRace> = {}, time = 0): KartRecord {
@@ -504,8 +504,9 @@ describe('item events (M9.4)', () => {
     const list = [news(2, { type: 'take', id: 4, other: 0 }), news(2), news(2, { type: 'hit', other: 8 }), news(2, { type: 'block', other: 3 })];
     const sent = h.events('b', list);
     expect(sent).toEqual([{ kind: 'events', to: ['a', 'c', 'w'], events: list }]);
-    // Only the sender's message count moves.
+    // Only the sender's counts for its limits move.
     before.members[1]!.rateCount += 1;
+    before.members[1]!.eventCount += 4;
     expect(h.room).toEqual(before);
   });
 
@@ -544,6 +545,57 @@ describe('item events (M9.4)', () => {
     for (const event of bad) expect(h.events('a', [event])).toEqual([]);
     const good = [news(1, { other: 0 }), news(3, { other: 8 })];
     expect(passed(h.events('a', [good[0]!, ...bad, good[1]!]))[0]?.events).toEqual(good);
+  });
+
+  it('drops one dated ahead or long ago, in no possible place, or of no item, so no one can spoil a race for the rest', () => {
+    const h = racingOf(2, 0);
+    h.pass(20, ['a', 'b']);
+    const now = h.now;
+    const at = (over: Partial<EventRecord>): EventRecord => news(2, { time: now, ...over });
+    const bad = [
+      at({ time: now + 1001 }),
+      at({ time: now + 1e12 }),
+      at({ time: now - 10_001 }),
+      at({ time: 0 }),
+      at({ along: -0.01 }),
+      at({ along: 10_000.5 }),
+      at({ off: 100.5 }),
+      at({ off: -100.5 }),
+      at({ id: -1 }),
+      at({ id: 65_536 }),
+      at({ id: 1.5 }),
+      at({ item: 0 }),
+      at({ item: 7 }),
+      at({ item: 2.5 }),
+    ];
+    for (const event of bad) expect(h.events('b', [event]), JSON.stringify(event)).toEqual([]);
+    const good = [
+      at({ time: now + 1000, along: 0, off: -100, id: 0, item: 1 }),
+      at({ time: now - 10_000, along: 10_000, off: 100, id: 65_535, item: 6 }),
+    ];
+    expect(passed(h.events('b', [good[0]!, ...bad, good[1]!]))[0]?.events).toEqual(good);
+    expect(h.status(2)).toBe('racing');
+  });
+
+  it("passes on at most 40 of one connection's in a second, dropping the rest without cutting it off", () => {
+    const h = racingOf(2, 0);
+    h.wait(3);
+    const from = h.now;
+    const run = (count: number, first: number) => Array.from({ length: count }, (_, k) => news(2, { time: from, id: first + k }));
+    const ids = (sent: Outgoing[]) => passed(sent).flatMap((o) => o.events.map((e) => e.id));
+    // Those that would be dropped anyway do not use it up.
+    expect(h.events('b', [news(1), news(2, { item: 9 })])).toEqual([]);
+    expect(ids(h.events('b', run(32, 0)))).toHaveLength(32);
+    const second = h.wait(0.5).events('b', run(32, 32));
+    expect(ids(second)).toEqual([32, 33, 34, 35, 36, 37, 38, 39]);
+    const third = h.wait(0.4).events('b', run(5, 64));
+    expect(third).toEqual([]);
+    // Another connection has its own, and the sender's karts still go through.
+    expect(passed(h.events('a', [news(1, { time: from })]))).toHaveLength(1);
+    expect(relays(h.karts('b', [kart(2)]))).toHaveLength(1);
+    // A new second, by the message limit's own window.
+    expect(ids(h.at(from + S).events('b', run(5, 70)))).toHaveLength(5);
+    expect(h.status(2)).toBe('racing');
   });
 
   it('passes nothing on in the lobby, while loading or in the results', () => {
@@ -621,7 +673,8 @@ describe('item events (M9.4)', () => {
     const h = racingOf(1, 7);
     h.join('w');
     const karts = Array.from({ length: 8 }, (_, k) => kart(k + 1));
-    const events = Array.from({ length: 8 }, (_, k) => news(k + 1));
+    // Two in every message: the 40 a second passed on.
+    const events = [news(1), news(8)];
     h.wait(2); // a fresh second: joining and starting are not in it
     let most = 0;
     let kartBytes = 0;
@@ -634,15 +687,15 @@ describe('item events (M9.4)', () => {
       expect(closes(h.karts('a', karts))).toEqual([]);
       const sent = h.events('a', events);
       expect(closes(sent)).toEqual([]);
-      expect(passed(sent)[0]?.events).toHaveLength(8);
+      expect(passed(sent)[0]?.events).toHaveLength(2);
       // Pings 5 a second: a clock still settling, the most there ever are.
       if (k % 4 === 0) expect(closes(h.say('a', { type: 'ping', t: k }))).toEqual([]);
       most = Math.max(most, h.room.members[0]!.rateCount);
     }
     expect(most).toBe(45);
     expect(most).toBeLessThan(config.online.maxRate);
-    // A second of it: every kart with news in every message, far more than a race has, beside the kart records.
-    expect([eventBytes / 3, kartBytes / 3]).toEqual([3560, 9160]);
+    // A second of it: the most events passed on, beside the kart records.
+    expect([eventBytes / 3, kartBytes / 3]).toEqual([920, 9160]);
   });
 });
 

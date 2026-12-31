@@ -149,12 +149,14 @@ describe('the fake relay (M8.6a)', () => {
       a.sendKarts([record(1, 2 * k + 1)]);
       relay.runTo(relay.now() + 50);
     }
+    // A second and more later: the room passes on 40 a second from one game.
+    relay.runTo(relay.now() + 1500);
     const sizes: number[] = [];
     b.onEvents((events) => sizes.push(events.length));
     a.sendEvents(Array.from({ length: EVENT_LIMIT + 3 }, (_, k) => news(1, 80 + k)));
     relay.runTo(relay.now() + 2000);
     expect(order).toEqual(Array.from({ length: 80 + EVENT_LIMIT + 3 }, (_, k) => k));
-    expect(sizes.slice(-2)).toEqual([EVENT_LIMIT, 3]);
+    expect(sizes).toEqual([EVENT_LIMIT, 3]);
   });
 
   it('drops events before the welcome, while cut off and until welcomed again, both ways', () => {
