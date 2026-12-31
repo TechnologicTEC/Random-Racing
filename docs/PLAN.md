@@ -252,7 +252,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.14** (2027-01-01) Rules: the roll, Crab, Conch, Parrot, Wave; the new table
   - [ ] **M9.15** View: the four drawn
   - [x] **M9.16** (2027-01-01) The rolling card, and the sounds
-  - [ ] **M9.17** Online: robbery, Conch and Wave through the fake relay
+  - [x] **M9.17** (2027-01-01) Online: robbery, Conch and Wave through the fake relay
   - [x] **M9.18** (2027-01-01) Racers use the four; the 20-seed bars again, all met
   - [ ] **M9.19** The page: all of it joined
 - [ ] **M9.12** (last) Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release
