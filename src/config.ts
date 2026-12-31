@@ -2373,6 +2373,53 @@ export interface ItemsConfig {
   gull: { speed: number; time: number; warn: number };
   /** A kart hit is spun out for `time`: no engine, slowed at `rate` m/s2 to `to` times its top speed. Nothing hits it for `safe` after. */
   hit: { time: number; to: number; rate: number; safe: number };
+  /** How the computer racers use their items, and keep out of trouble, in a race with items (M9.6). */
+  racers: RacerItemsConfig;
+}
+
+/** How a computer racer of one skill uses its items (M9.6, `items/racerUse.ts`). Times in seconds since it took the item. */
+export interface ItemUseSkill {
+  /** It uses an item no sooner than this: each item its own time between the two. */
+  wait: readonly [number, number];
+  /** The share of its looks (`look`) in which it sees its moment; it misses the rest. */
+  notice: number;
+  /** How far across from it a kart ahead may be when it lets a Coconut go, as a share of the Coconut's own reach: over 1, some miss. */
+  aim: number;
+  /** With no gull coming, its Bubble goes up after this. */
+  bubble: number;
+  /** Whether it puts its Bubble up for a kart close behind that holds something. */
+  wary: boolean;
+  /** It uses any item after this, whatever is around. */
+  longest: number;
+}
+
+/** The racers in a race with items (M9.6). Distances in metres, times in seconds. */
+export interface RacerItemsConfig {
+  easy: ItemUseSkill;
+  normal: ItemUseSkill;
+  hard: ItemUseSkill;
+  /** A racer looks for its moment once every this many seconds, and sees it or misses it for all of them. */
+  look: number;
+  /** A Gust: no bend tighter than `radius` within `ahead`. */
+  gust: { ahead: number; radius: number };
+  /**
+   * Seaweed: a kart up to `behind` behind (past where the Seaweed lands), and no further than `across` to the side; and no
+   * bend tighter than `radius` within `clear` either side of where it lands, so that karts are not hit in corners, where
+   * they pile up.
+   */
+  seaweed: { behind: number; across: number; clear: number; radius: number };
+  /** A Bubble: a gull no further off than `gull` seconds; for a wary racer, a kart no further than `behind` holding something. */
+  bubble: { gull: number; behind: number };
+  /** A Coconut: a kart from `nearest` to `farthest` ahead, and no bend tighter than `radius` before the Coconut is there. */
+  coconut: { nearest: number; farthest: number; radius: number };
+  /** A Gull: one that needs no more than this share of its time to reach the kart ahead. */
+  gull: { within: number };
+  /**
+   * Keeping out of trouble (`items/racerCare.ts`): a slide turned as wide as it goes that still heads in across the road
+   * by more than `inward` degrees is let go; and a racer more than `beyond` past the road's edge for `lost` seconds puts
+   * itself back, as a player presses R.
+   */
+  care: { inward: number; beyond: number; lost: number };
 }
 
 /**
@@ -3308,6 +3355,18 @@ export const config: GameConfig = {
     gull: { speed: 80, time: 8, warn: 2 },
     // 53 m/s to 21 m/s within the second.
     hit: { time: 1, to: 0.4, rate: 35, safe: 2 },
+    racers: {
+      easy: { wait: [3, 6], notice: 0.35, aim: 2.5, bubble: 7, wary: false, longest: 15 },
+      normal: { wait: [1.5, 3], notice: 0.7, aim: 1.5, bubble: 8, wary: false, longest: 15 },
+      hard: { wait: [0, 0], notice: 1, aim: 0.8, bubble: 20, wary: true, longest: 20 },
+      look: 0.5,
+      gust: { ahead: 100, radius: 110 },
+      seaweed: { behind: 25, across: 2, clear: 25, radius: 110 },
+      bubble: { gull: 6, behind: 30 },
+      coconut: { nearest: 5, farthest: 50, radius: 150 },
+      gull: { within: 0.8 },
+      care: { inward: 15, beyond: 2, lost: 3 },
+    },
   },
   online: {
     sendEvery: 3,
