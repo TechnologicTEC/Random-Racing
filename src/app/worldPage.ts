@@ -150,6 +150,8 @@ export interface RaceItemsState {
   /** Where the boxes stand, in the order of `state.boxes`. */
   boxes: BoxSpot[];
   state: ItemsState;
+  /** What the view was last given of them (M9.19); null when nothing of them is drawn. */
+  shown: ItemsShown | null;
   /** Everything that has happened with them since the race began (`Racing.tell`), the oldest first. */
   news: ItemNews[];
 }
@@ -3354,7 +3356,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
               places: field.places(),
               names: field.states().map((_, k) => racerName(k)),
               over: runOnOver(field.states(), tuned.sim.stepsPerSecond, config.racers.results.after),
-              items: racing?.itemRules ? { seed: itemSeed, boxes: racing.itemRules.boxes, state: racing.items()!, news: [...itemNews] } : null,
+              items: racing?.itemRules ? { seed: itemSeed, boxes: racing.itemRules.boxes, state: racing.items()!, shown: itemsDrawn, news: [...itemNews] } : null,
             }
           : null,
     },
