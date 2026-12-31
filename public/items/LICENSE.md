@@ -1,0 +1,42 @@
+# Item models and icons
+
+The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Until Tane has picked, these are Claude's first choices.
+
+Every file is copied unchanged from its source and pinned by its SHA-256 (`e2e/itemsView.spec.ts` checks them, with their credits here). As the game draws them, the models are turned and sized, the kelp is laid flat, and each triangle's colour is read once from the file's material or picture: no picture of theirs is drawn.
+
+## Models
+
+| File | Drawn as | Title | Author | Licence | Source | SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `crate.glb` | the item box | Crate 1 | CircuitZ | CC0 1.0 | https://poly.pizza/m/uJVMXFRdqJ | `7fb939ec409d430af518c7fb57203c579f7a37ef0776fa6c69d81c3ae1e6c149` |
+| `coconut.glb` | the Coconut | Coconut, Food Kit | Kenney | CC0 1.0 | https://github.com/shorepine/kenney/blob/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/food/coconut.glb | `83b11a829c26c75068db48f4f89dd2e7143a076d00d181630975c73d5608c6c5` |
+| `Textures/colormap.png` | the coconut's colours, read from beside it | colormap, Food Kit | Kenney | CC0 1.0 | https://github.com/shorepine/kenney/blob/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/food/Textures/colormap.png | `75baf74d9483a0fc56ac21ceba346fbe16fc24a2a1bf0524c53e6bbe802e1153` |
+| `gull.glb` | the Gull | Flying seagull | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/6Tpj_vcWP3f | `6cedd0b9b3c26818b34b920c542fd02fac3822d55fab7c2517fb50f1a4766e20` |
+| `kelp.glb` | the Seaweed | Kelp | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/4cFllH6Iazk | `3d8e3071c69e6f701a7061ab820293f63e96023ced132c559cc0cdb12542c7c6` |
+
+## Icons
+
+White shapes on a black square: the square is each file's first path, to be hidden or used as a mask.
+
+| File | For | Title | Author | Licence | Source | SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `icons/wind-slap.svg` | the Gust | wind-slap | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/wind-slap.html | `27a417bf9337eba5b3273a77df6ffa255d58be05811853e1b18222815cf49452` |
+| `icons/algae.svg` | the Seaweed | algae | Delapouite | CC-BY 3.0 | https://game-icons.net/1x1/delapouite/algae.html | `ecbc6ab5887f4d1c275addb73d2a8852a854cce82f0437b2f663a934e737d506` |
+| `icons/bubbles.svg` | the Bubble | bubbles | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/bubbles.html | `796f6ba6654ba2a9b4d6b8f8c250846d1a5d4b94a522aca3ce75ce892c778af9` |
+| `icons/coconuts.svg` | the Coconut | coconuts | Delapouite | CC-BY 3.0 | https://game-icons.net/1x1/delapouite/coconuts.html | `2dc82cc2debb4f8d97b39fa38ab7cd9beeb34fe79d71f831bc4d7bbdaf90505a` |
+| `icons/seagull.svg` | the Gull | seagull | Delapouite | CC-BY 3.0 | https://game-icons.net/1x1/delapouite/seagull.html | `eeeb9ac3a0a86e6db5c20f807fc9991b612fa1703da7490c358851a7f1ff7cc4` |
+| `icons/whirlwind.svg` | the Gale | whirlwind | Lorc | CC-BY 3.0 | https://game-icons.net/1x1/lorc/whirlwind.html | `5ae969795fd335cd06c0de9cbeb2887895358ac072053142288ce1993ef11eef` |
+
+## Credits
+
+These need their authors named (here, and in the game's `README.md`):
+
+- **"Flying seagull"** and **"Kelp"** by **Poly by Google**, https://poly.pizza/m/6Tpj_vcWP3f and https://poly.pizza/m/4cFllH6Iazk, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+- **"wind-slap"**, **"bubbles"** and **"whirlwind"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, https://game-icons.net, licensed under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+
+## The licences
+
+- **CC0** (Creative Commons Zero 1.0, https://creativecommons.org/publicdomain/zero/1.0/): free to use for any purpose, with no credit needed. They are credited here anyway, with thanks.
+- **CC-BY 3.0**: free to use, share and change, as long as the author is credited (above).
+- **From a mirror's README:** `coconut.glb` and `Textures/colormap.png` were copied from a GitHub mirror of Kenney's packs (`shorepine/kenney`), whose README says "All art is Kenney's, released under Creative Commons Zero". Kenney's own site (https://kenney.nl) refused automated reading, so its page was not read. Every other licence was read on the file's own page.
+- The icons' files are from the project's own GitHub repository (`game-icons/icons`, commit `82d9488`).

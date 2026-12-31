@@ -12,6 +12,6 @@ Five files, copied unchanged from the pack's `PNG (Transparent)` folder (512 by 
 | --- | --- | --- |
 | `trace_01.png` | a spark's streak | `34de69bc3f665b23fe9bed15f388efd8e8e4dc1a99f2fc5db9ba8715c525711f` |
 | `star_06.png` | a spark's head, the burst on letting go | `65d3ff5aa87ec0770c11fe1293fdc70cdc5ccf0eabc2e2fd6a1ead922051035e` |
-| `circle_05.png` | the flare where the boost flame leaves the exhaust | `925b8ac284436f74f9cadf0ecd058da1c08fba65c098e4e34fd220603022f02e` |
+| `circle_05.png` | the flare where the boost flame leaves the exhaust; stretched, a spark's streak (M6.5b) and the wind of a gust and a gale (M9.5) | `925b8ac284436f74f9cadf0ecd058da1c08fba65c098e4e34fd220603022f02e` |
 | `muzzle_04.png` | the boost flame's jets | `2acbc729b7bf38330b7e829cb0b13dcf922fec4b163f7eb2965b7b2932f89aeb` |
 | `smoke_06.png` | a puff of tyre smoke | `d988b03bb46797be913333f06b26ff2aad55ec082cfb7d3d18ce86ccb71559b5` |
