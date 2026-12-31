@@ -383,17 +383,15 @@ describe('the Single player card (M7.5a; its three modes alone since M7.7a)', ()
 });
 
 describe('the Race card (M7.7a)', () => {
-  it('offers the Racers and Skill settings with their values, Start and Back', () => {
+  it('offers the Racers, Skill and Items settings with their values, Start and Back', () => {
     const card = raceSetupCard(DEFAULT_SETTINGS);
-    expect(card.map((row) => row.label)).toEqual(['Racers', 'Skill', 'Start', 'Back']);
-    expect(card.map((row) => row.move)).toEqual([null, null, 'racers', 'back']);
-    expect(card.map((row) => row.setting)).toEqual(['racers', 'skill', null, null]);
-    expect(card.map((row) => row.mode)).toEqual([false, false, false, false]);
-    expect(card[0]!.note).toBe('7');
-    expect(card[1]!.note).toBe('Normal');
-    const changed: Settings = { ...DEFAULT_SETTINGS, racers: 2, skill: 'hard' };
-    expect(raceSetupCard(changed)[0]!.note).toBe('2');
-    expect(raceSetupCard(changed)[1]!.note).toBe('Hard');
+    expect(card.map((row) => row.label)).toEqual(['Racers', 'Skill', 'Items', 'Start', 'Back']);
+    expect(card.map((row) => row.move)).toEqual([null, null, null, 'racers', 'back']);
+    expect(card.map((row) => row.setting)).toEqual(['racers', 'skill', 'items', null, null]);
+    expect(card.map((row) => row.mode)).toEqual([false, false, false, false, false]);
+    expect(card.map((row) => row.note)).toEqual(['7', 'Normal', 'On', '', '']);
+    const changed: Settings = { ...DEFAULT_SETTINGS, racers: 2, skill: 'hard', items: false };
+    expect(raceSetupCard(changed).map((row) => row.note)).toEqual(['2', 'Hard', 'Off', '', '']);
   });
 
   it('offers only moves the card allows', () => {
@@ -402,6 +400,9 @@ describe('the Race card (M7.7a)', () => {
 
   it('opens on Start, so Enter twice from the Single player card starts a race; every other card on its first row', () => {
     expect(raceSetupCard(DEFAULT_SETTINGS)[firstChoice(RACE_SETUP)]!.label).toBe('Start');
+    // Three settings above it since the Items row (M9.7), whatever they are set to.
+    expect(firstChoice(RACE_SETUP)).toBe(3);
+    expect(firstChoice(RACE_SETUP, { ...DEFAULT_SETTINGS, racers: 1, items: false })).toBe(3);
     for (const screen of [TITLE, SINGLE, FAVOURITES, settingsFrom('title'), pausedFrom('race'), RESULTS]) expect(firstChoice(screen)).toBe(0);
   });
 
@@ -475,27 +476,29 @@ describe('a room’s link (M8.7a)', () => {
 });
 
 describe('the lobby (M8.7a)', () => {
-  it('gives the host the Island, Racers and Skill rows (left and right change them), Start race and Leave room, on Start race', () => {
+  it('gives the host the Island, Racers, Skill and Items rows (left and right change them), Start race and Leave room, on Start race', () => {
     const card = lobbyCard(THREE, 1);
-    expect(card.map((row) => row.label)).toEqual(['Island', 'Racers', 'Skill', 'Start race', 'Leave room']);
-    expect(card.map((row) => row.move)).toEqual([null, null, null, 'startOnline', 'leave']);
-    expect(card.map((row) => row.room ?? null)).toEqual(['island', 'racers', 'skill', null, null]);
-    expect(card.map((row) => row.note)).toEqual(['v1-48213', '5', 'Normal', '', '']);
+    expect(card.map((row) => row.label)).toEqual(['Island', 'Racers', 'Skill', 'Items', 'Start race', 'Leave room']);
+    expect(card.map((row) => row.move)).toEqual([null, null, null, null, 'startOnline', 'leave']);
+    expect(card.map((row) => row.room ?? null)).toEqual(['island', 'racers', 'skill', 'items', null, null]);
+    expect(card.map((row) => row.note)).toEqual(['v1-48213', '5', 'Normal', 'On', '', '']);
+    expect(lobbyCard(roomOf(THREE.players, { items: false }), 1)[3]).toMatchObject({ label: 'Items', note: 'Off', room: 'items' });
     // Never the player's own settings: the room's are the host's to change, through the server.
-    expect(card.map((row) => row.setting)).toEqual([null, null, null, null, null]);
+    expect(card.map((row) => row.setting)).toEqual([null, null, null, null, null, null]);
     expect(card[firstChoice(LOBBY, DEFAULT_SETTINGS, { view: THREE, slot: 1 })]!.label).toBe('Start race');
     for (const row of card) if (row.move) expect(move(LOBBY, row.move), row.label).not.toBeNull();
   });
 
-  it('gives everyone else only Leave room, with the room’s island, racers and skill to read and who they wait for', () => {
+  it('gives everyone else only Leave room, with the room’s island, racers, skill and items to read and who they wait for', () => {
     expect(lobbyCard(THREE, 2)).toEqual([{ label: 'Leave room', mode: false, note: '', move: 'leave', setting: null }]);
     expect(firstChoice(LOBBY, DEFAULT_SETTINGS, { view: THREE, slot: 2 })).toBe(0);
     expect(roomSettingLines(THREE)).toEqual([
       { label: 'Island', value: 'v1-48213' },
       { label: 'Racers', value: '5' },
       { label: 'Skill', value: 'Normal' },
+      { label: 'Items', value: 'On' },
     ]);
-    expect(roomSettingLines(roomOf(THREE.players, { seed: 7, version: 1, racers: 0, skill: 'hard' })).map((line) => line.value)).toEqual(['v1-7', '0', 'Hard']);
+    expect(roomSettingLines(roomOf(THREE.players, { seed: 7, version: 1, racers: 0, skill: 'hard', items: false })).map((line) => line.value)).toEqual(['v1-7', '0', 'Hard', 'Off']);
     expect(waitingFor(THREE, 2)).toBe('Waiting for Tane');
     expect(waitingFor(THREE, 1)).toBeNull();
     expect(waitingFor(roomOf([player(2, 'Sam')]), 2)).toBe('Waiting for the host');
@@ -536,6 +539,15 @@ describe('the lobby (M8.7a)', () => {
     expect(settings).toEqual(before);
   });
 
+  it('turns the room’s items on and off, either way, and changes nothing else (M9.7)', () => {
+    const settings: RoomSettings = THREE.settings;
+    for (const step of [1, -1] as const) {
+      expect(changeRoomSetting(settings, 'items', step, 3)).toEqual({ ...settings, items: false });
+      expect(changeRoomSetting({ ...settings, items: false }, 'items', step, 3)).toEqual(settings);
+    }
+    expect(settings.items).toBe(true);
+  });
+
   it('goes into the race when the server’s race has you as a player, and watches it otherwise (joined late, or still loading)', () => {
     const race: RaceView = { seed: 48213, version: 1, skill: 'normal', items: true, startAt: 1000, grid: [0, 1, 2], players: [1, 2], racers: [3] };
     expect(raceMove(race, 1)).toBe('go');
@@ -560,25 +572,26 @@ describe('the setup of a race against the racers (M7.5a)', () => {
     drawn.push(karts);
     return 2;
   };
-  const wanted: Pick<Settings, 'racers' | 'skill'> = { racers: 5, skill: 'easy' };
-  const raced: RaceSetup = { racers: 3, skill: 'hard', yourSlot: 1 };
+  const wanted: Pick<Settings, 'racers' | 'skill' | 'items'> = { racers: 5, skill: 'easy', items: false };
+  const raced: RaceSetup = { racers: 3, skill: 'hard', yourSlot: 1, items: true };
 
   it('starts a new race from the Race card with the settings and a place drawn among all the karts', () => {
     drawn.length = 0;
-    expect(setupAfter('racers', RACE_SETUP, null, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2 });
+    expect(setupAfter('racers', RACE_SETUP, null, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2, items: false });
     expect(drawn).toEqual([6]);
     // A race before it is forgotten.
-    expect(setupAfter('racers', RACE_SETUP, raced, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2 });
+    expect(setupAfter('racers', RACE_SETUP, raced, wanted, draw)).toEqual({ racers: 5, skill: 'easy', yourSlot: 2, items: false });
+    expect(setupAfter('racers', RACE_SETUP, null, { ...wanted, items: true }, draw)?.items).toBe(true);
     // Opening the Race card is not a race yet.
     expect(setupAfter('raceSetup', SINGLE, raced, wanted, draw)).toBeNull();
   });
 
-  it('keeps the race’s own racers, skill and place on Restart and Race again, whatever the settings now say', () => {
+  it('keeps the race’s own racers, skill, items and place on Restart and Race again, whatever the settings now say', () => {
     drawn.length = 0;
     expect(setupAfter('restart', RACERS, raced, wanted, draw)).toEqual(raced);
     expect(setupAfter('restart', PAUSED_RACERS, raced, wanted, draw)).toEqual(raced);
     expect(setupAfter('restart', RESULTS_RACERS, raced, wanted, draw)).toEqual(raced);
-    // Through the pause, the settings opened from it (where the racers and skill may be changed), and back.
+    // Through the pause, the settings opened from it (where the racers, skill and items may be changed), and back.
     expect(setupAfter('pause', RACERS, raced, wanted, draw)).toEqual(raced);
     expect(setupAfter('settings', PAUSED_RACERS, raced, wanted, draw)).toEqual(raced);
     expect(setupAfter('back', SETTINGS_RACERS, raced, wanted, draw)).toEqual(raced);
