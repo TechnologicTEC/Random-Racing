@@ -358,9 +358,9 @@ test('your Parrot flies to a kart and brings its item, ready at once: no roll (M
 test('another kart’s Parrot takes the item off your card (M9.19)', async ({ page }) => {
   test.setTimeout(240_000);
   const to = await openStandIn(page, 1, 5);
-  await to(2350);
+  await to(2355);
   await expect(page.getByTestId('item-name')).toHaveText(ITEM_NAMES.wave);
-  // About to reach your kart, over it as it is drawn.
+  // About to take it: over your kart as it is drawn.
   expect(await fromKart(page, 'parrot', 0)).toBeLessThan(2);
   const heard = (await played(page)).parrot;
   await to(2360);
@@ -397,8 +397,8 @@ test('a wave coming is warned of on the card and heard, then hits (M9.19)', asyn
   await to(1930);
   await expect(page.getByTestId('item-alert')).toHaveText('Wave behind you!');
   expect((await played(page)).wave).toBe(heard.wave + 1);
-  // Said once, however long it comes.
-  await to(2010);
+  // Said once, however long it comes (it hits a kart near you at step 2006, and breaks: another sound of it).
+  await to(2000);
   await expect(page.getByTestId('item-alert')).toHaveText('Wave behind you!');
   expect((await played(page)).wave).toBe(heard.wave + 1);
   await to(2025);
@@ -513,30 +513,39 @@ test('each race and each restart deals other items; with Items off, and in a tim
   await expect(card(page)).toBeHidden();
 });
 
-/** Moments of races a stand-in drives for you, worked out in Node: the race's items' seed, the step, and what the card then shows. */
-const MOMENTS: { seed: number; itemSeed: number; shots: [step: number, name: string, shows: string | null][] }[] = [
-  { seed: 7, itemSeed: 7, shots: [[737, 'row', null], [790, 'held', 'Coconut'], [930, 'hit', 'Hit!'], [990, 'used', null]] },
-  { seed: 7, itemSeed: 11, shots: [[1330, 'bubble', 'Bubble']] },
-  { seed: 1, itemSeed: 7, shots: [[514, 'row', null], [1870, 'held', 'Gale'], [2010, 'gale', 'Gale']] },
-  { seed: 42, itemSeed: 11, shots: [[894, 'row', null], [950, 'held', 'Gull'], [1624, 'gull', 'Gull behind you!'], [1638, 'hit', 'Hit!']] },
-  { seed: 2024, itemSeed: 2, shots: [[533, 'row', null], [2915, 'gull', 'Gull behind you!'], [2950, 'hit', 'Hit!']] },
-  { seed: 2024, itemSeed: 8, shots: [[3640, 'gust', 'Gust'], [4070, 'held', 'Coconut']] },
+/**
+ * Moments of races a stand-in drives for you, worked out in Node: the race's items' seed, the step, and what the card then
+ * says; `''` while an item rolls, null for no card. A roll, a landing, each new item in use, a robbery both ways, a gull and
+ * a wave coming, and hits.
+ */
+const MOMENTS: { seed: number; itemSeed: number; shots: [step: number, name: string, says: string | null][] }[] = [
+  { seed: 7, itemSeed: 4, shots: [[737, 'row', null], [800, 'roll', ''], [850, 'roll-later', ''], [900, 'landed', 'Conch'], [1000, 'conch', null]] },
+  { seed: 7, itemSeed: 1, shots: [[1564, 'parrot-away', null], [1612, 'parrot-there', null], [1622, 'parrot-brought', 'Coconut']] },
+  { seed: 7, itemSeed: 2, shots: [[1803, 'crab', null]] },
+  { seed: 1, itemSeed: 9, shots: [[1960, 'wave-behind', 'Wave behind you!'], [2025, 'wave-hit', 'Hit!']] },
+  { seed: 1, itemSeed: 5, shots: [[1810, 'gale', 'Gale'], [2340, 'parrot-coming', 'Big Wave'], [2353, 'parrot-over-you', 'Big Wave']] },
+  { seed: 42, itemSeed: 1, shots: [[960, 'roll', ''], [1356, 'wave', null], [2072, 'gust', 'Gust'], [2616, 'crab-near', null]] },
+  { seed: 42, itemSeed: 2, shots: [[1741, 'gull', 'Gull behind you!'], [1755, 'hit', 'Hit!'], [2230, 'held', 'Gale']] },
+  { seed: 2024, itemSeed: 5, shots: [[2300, 'roll', ''], [2510, 'parrot-away', null], [3140, 'held', 'Big Wave'], [3450, 'wave', null]] },
+  { seed: 2024, itemSeed: 4, shots: [[3074, 'gull', 'Gull behind you!'], [3090, 'hit', 'Hit!']] },
 ];
 
-test.describe('pictures of a race with items (M9.9)', () => {
+test.describe('pictures of a race with items (M9.9, M9.19)', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Screenshots are taken in Chromium only');
   for (const { seed, itemSeed, shots } of MOMENTS) {
     test(`the card and the road on seed ${seed}, items from seed ${itemSeed}`, async ({ page }) => {
       test.setTimeout(240_000);
-      await open(page, `seed=${seed}&still=1&bot=off&mode=racers&racers=7&skill=normal&grid=4&standin=normal&items=1&itemseed=${itemSeed}`);
+      await open(page, standIn(seed, itemSeed));
       await expect(body(page)).toHaveAttribute('data-item-models', 'ready', { timeout: 60_000 });
       await expect(body(page)).toHaveAttribute('data-effects', 'ready', { timeout: 60_000 });
       let at = 0;
-      for (const [step, name, shows] of shots) {
+      for (const [step, name, says] of shots) {
         await run(page, step - at);
         at = step;
-        if (shows) await expect(card(page)).toContainText(shows);
-        await page.screenshot({ path: `test-results/screens/race-items-${String(seed).padStart(5, '0')}-${name}.png` });
+        if (says === null) await expect(card(page)).toBeHidden();
+        else if (says === '') await expect(rolling(page)).toBeVisible();
+        else await expect(card(page)).toContainText(says);
+        await page.screenshot({ path: `test-results/screens/race-items-${String(seed).padStart(5, '0')}-${itemSeed}-${name}.png` });
       }
     });
   }
