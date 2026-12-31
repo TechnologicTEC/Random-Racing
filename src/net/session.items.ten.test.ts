@@ -165,7 +165,7 @@ describe('a Parrot between computers (M9.17)', () => {
     h.free();
   }, 60_000);
 
-  it('leaves the item where it is when the robber has dropped out; one that drops out after takes it along', () => {
+  it('leaves the item where it is when the robber has dropped out before its Parrot arrives', () => {
     const { h, robber, victim } = parked();
     letGo(h, robber, victim.slot, 'gull');
     h.wait(300);

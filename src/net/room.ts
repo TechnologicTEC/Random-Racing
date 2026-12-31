@@ -59,7 +59,8 @@ const EVENT_OFF = 100;
 const EVENT_ID = 65_535;
 /**
  * The most of one connection's events passed on in one window of the rate limit; the rest are dropped. A host with 7
- * racers told of 17 in its busiest second (M9.2's rules, 8 karts bunched up and using every item at once, two hours of it).
+ * racers told of 18 in its busiest second (the ten items' rules, 8 karts bunched up and using every item at once, six
+ * hours of it: a Conch that hit all seven others; 17 with the first six). A computer sends 32 a second at most (`session.ts`).
  */
 const EVENTS_PASSED = 40;
 /** A new room's settings, until the host sends theirs. */
