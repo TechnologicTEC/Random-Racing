@@ -219,6 +219,21 @@ test('a race of 8 against the racers on seed 7 gives the same fingerprint, times
   expect(browser, `seed 7's race of 8 in ${browserName}`).toEqual(node);
 });
 
+/**
+ * M9.9: the same race with items, dealt from seed 7: the boxes taken, the items used and the hits are decided inside the
+ * step too, and are mixed into the fingerprint, which is the one pinned in `src/sim`.
+ */
+test('the same race with items on seed 7 gives the same fingerprint, times and places in this browser as in Node', async ({ page, browserName }) => {
+  test.setTimeout(300_000);
+  const setup: RacingSetup = { racers: 7, skill: 'normal', yourSlot: 3, standIn: true, items: { seed: 7 } };
+  const node = raceToFinish(await loadRapier(), generateWorld(7, config), config, setup);
+  expect(node.hash).toBe('21c33005');
+  await page.goto('/?lab=1&seed=7&dev=1');
+  await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
+  const browser = await page.evaluate(([seed, chosen]) => window.seedCircuit.racingFor(seed, chosen), [7, setup] as const);
+  expect(browser, `seed 7's race of 8 with items in ${browserName}`).toEqual(node);
+});
+
 test('generation runs in a Web Worker, not on the page', async ({ page }) => {
   await page.goto('/?lab=1&seed=1&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
