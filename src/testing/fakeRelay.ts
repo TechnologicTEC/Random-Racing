@@ -651,7 +651,7 @@ export class OnlineHarness {
 export interface ItemsWatch {
   /** To be called after every frame. */
   look(): void;
-  /** What one computer saw happen from shared time `from` up to `until` (ms), in order: boxes, takes, uses, hits and pops, each with its slot and step. */
+  /** What one computer saw happen from shared time `from` up to `until` (ms), in order: boxes, takes, uses, hits, pops and robberies, each with its slot and step. */
   seen(p: OnlinePlayer, until: number, from?: number): string[];
   /** For each hit up to `until`, how long after it happened the last computer running showed it (ms), the soonest first. */
   hitDelays(until: number): number[];
@@ -695,6 +695,7 @@ export function watchItems(h: OnlineHarness, cfg: GameConfig): ItemsWatch {
           note(`use ${slot} ${kart.used}`, kart.usedAt);
           note(`hit ${slot}`, kart.hitAt);
           note(`pop ${slot}`, kart.poppedAt);
+          note(`robbed ${slot}`, kart.robbedAt);
         });
       }
       if (++frames % 6 !== 0) return;

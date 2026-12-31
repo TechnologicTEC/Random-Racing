@@ -78,15 +78,22 @@ describe('an online race with items whose host stops, and one page of which is r
     expect(watch.seen(ben, until, since).length).toBeGreaterThan(10);
     expect(watch.seen(back, until, since)).toEqual(watch.seen(ben, until, since));
 
-    // Nothing is used twice, whoever runs the kart: every use has its own box taken before it.
-    for (const slot of [...race.players, ...race.racers]) {
-      let hands = 0;
-      for (const event of h.relay.events.flatMap((e) => e.events.filter((one) => one.slot === slot))) {
-        if (event.type === 'take') hands++;
-        if (event.type === 'use') hands--;
-        expect(hands, `slot ${slot} at ${event.time - race.startAt} ms`).toBeGreaterThanOrEqual(0);
-        expect(hands, `slot ${slot} at ${event.time - race.startAt} ms`).toBeLessThanOrEqual(1);
-      }
+    // Nothing is used twice, whoever runs the kart: every use has its own box taken before it, or a Parrot that brought it
+    // from a kart that had it (M9.17), which then has it no more. One robbery may be told more than once.
+    const hands = new Map<number, number>();
+    const robberies = new Set<string>();
+    const change = (slot: number, by: number, at: number): void => {
+      hands.set(slot, (hands.get(slot) ?? 0) + by);
+      expect(hands.get(slot), `slot ${slot} at ${at - race.startAt} ms`).toBeGreaterThanOrEqual(0);
+      expect(hands.get(slot), `slot ${slot} at ${at - race.startAt} ms`).toBeLessThanOrEqual(1);
+    };
+    for (const { type, slot, time, id, other } of h.relay.events.flatMap((e) => e.events)) {
+      if (type === 'take') change(slot, 1, time);
+      if (type === 'use') change(slot, -1, time);
+      if (type !== 'rob' || robberies.has(`${slot} ${id} ${other}`)) continue;
+      robberies.add(`${slot} ${id} ${other}`);
+      change(slot, -1, time);
+      change(other, 1, time);
     }
     // Closed by the server: the stopped host's connection, once it had left.
     expect(h.relay.closes.map((c) => [c.name, c.why])).toEqual([['Ana', 'closed']]);

@@ -23,7 +23,8 @@ describe('an online race with items of 3 players and 5 racers on seed 7 (M9.10)'
         { name: 'Ben', conditions: { delay: 100, offset: -7300.5 } },
         { name: 'Cat', conditions: { delay: 100, offset: 123_456.7 } },
       ],
-      { racers: 5, items: true },
+      // A race with a robbery and more hits than most (M9.17).
+      { racers: 5, items: true, seed: 15 },
     );
     const { startAt } = h.players[0]!.race!;
     const watch = watchItems(h, config);
@@ -47,6 +48,7 @@ describe('an online race with items of 3 players and 5 racers on seed 7 (M9.10)'
     const [ana, ben, cat] = h.players.map((p) => watch.seen(p, until));
     expect(ana!.length).toBeGreaterThan(40);
     expect(ana!.filter((one) => one.startsWith('hit')).length).toBeGreaterThan(5);
+    expect(ana!.filter((one) => one.startsWith('robbed')).length).toBeGreaterThan(0);
     expect(ben).toEqual(ana);
     expect(cat).toEqual(ana);
     // Whenever nothing has changed on any computer for 0.5 s, all have the same: boxes, hands, stamps and things on the road.
