@@ -29,6 +29,10 @@
  * karts and ahead of it, and theirs are counted on the next step. What a kart holds and what acts on it go in its record
  * too: they put right what the news lost in a dropped connection would have said, and a racer taken over goes on with
  * them. A kart whose player has left, or that has gone silent, counts for nothing (`goneNow`).
+ * News is kept until a ping sent after it is answered: the server had it by then. What a broken connection lost is sent
+ * again when the link is open, ahead of the first records, and news heard twice counts once. The room takes news of the
+ * racers from its host alone, so a computer that is host no longer goes back on what it had decided for them and never
+ * knew to be taken (`forgetLost`).
  *
  * Pure: the time comes in as arguments (the page's own clock, turned into the shared one by the `Clock`).
  */
@@ -134,6 +138,15 @@ const HISTORY = 40;
 /** A kart whose newest record is older than this (ms) no longer holds back the moment the places are read at. */
 const PLACES_SILENT = 1000;
 
+/** News older than this (ms) is not sent: the room refuses any over 10 s old when it arrives (`room.ts`). */
+const NEWS_KEPT = 9000;
+/** The most events sent in one message and in any one second: the room passes on 40 a second from one connection. */
+const NEWS_AT_ONCE = 32;
+/** A ping to learn that news has arrived goes out this often (ms) at most: they count towards `online.maxRate`. */
+const NEWS_PING = 200;
+/** How long news heard is remembered (ms), so the same sent again is known: longer than it could still be sent. */
+const HEARD_KEPT = 15_000;
+
 /** A piece of news as it is sent (M9.10): its karts as room slots (`slots`, by kart; 0 for none), its step as the time `timeOf` gives. */
 export function eventOf(news: ItemNews, slots: readonly number[], timeOf: (step: number) => number): EventRecord {
   const { type, kart, clock, item, id, along, off, other } = news;
@@ -204,8 +217,16 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     history.set(record.slot, list.length >= HISTORY ? [...list.slice(list.length - HISTORY + 1), record] : [...list, record]);
   };
 
-  /** What has happened to the karts driven here and is not sent yet. */
+  /** What has happened to the karts driven here and is not sent yet (or is to be sent again), and what is sent but not known to have arrived: `ping`, the ping sent after it, null before that. */
   let unsent: ItemNews[] = [];
+  let sent: { news: ItemNews; ping: number | null }[] = [];
+  /** How many events went out when, in the last second; and when the last ping for them did, on the page's own clock. */
+  let lately: { time: number; count: number }[] = [];
+  let pinged = -Infinity;
+  let localTime = 0;
+  let linkOpen = false;
+  /** News heard lately, with its time. */
+  const heard = new Map<string, number>();
   /** The race's players the room last said are gone or have left, by slot. */
   let away: number[] = [];
   /** From when each kart driven elsewhere was to be heard from (shared-clock ms), while nothing has come. */
@@ -237,6 +258,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     switch (message.type) {
       case 'pong':
         if (ownClock) clock.addPong(message.t, message.server, receivedAt);
+        arrived(message.t);
         break;
       case 'host':
         wantHost = message.slot === me.slot && !left;
@@ -270,10 +292,33 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     }
   });
 
-  link.onEvents((events) => {
+  link.onStatus((status) => {
+    linkOpen = status.state === 'open';
+    // Whatever was on its way may be lost.
+    if (!linkOpen) [unsent, sent] = [[...sent.map(({ news }) => news), ...unsent], []];
+  });
+
+  /** A ping of ours answered: the news sent before it arrived. That of racers no longer ours to run may have come too late. */
+  function arrived(ping: number): void {
+    const [there, waiting] = [sent.filter((one) => one.ping === ping), sent.filter((one) => one.ping !== ping)];
+    if (!there.length) return;
+    const taken = there.filter(({ news }) => news.kart === yours || wantHost);
+    sent = [...there.filter((one) => !taken.includes(one)), ...waiting];
+    racing.settle(taken.map(({ news }) => news));
+  }
+
+  link.onEvents((events, receivedAt) => {
     if (freed || !itemRules) return;
+    const at = clock.now(receivedAt);
+    for (const [key, time] of heard) if (time < at - HEARD_KEPT) heard.delete(key);
+    const fresh = events.filter(({ type, slot, time, id, other }) => {
+      const key = `${type} ${slot} ${time} ${id} ${other}`;
+      if (heard.has(key)) return false;
+      heard.set(key, time);
+      return true;
+    });
     racing.hear(
-      events.flatMap(({ type, slot, time, item, id, along, off, other }) => {
+      fresh.flatMap(({ type, slot, time, item, id, along, off, other }) => {
         const kart = slots.indexOf(slot);
         const kind = itemOf(item);
         return kart < 0 || kind === null ? [] : [{ type, kart, clock: stepOf(time), item: kind, id, along, off, other: slots.indexOf(other) }];
@@ -414,13 +459,48 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   /** Whether this computer speaks for a kart: your own, and the racers' on the host's. */
   const speaksFor = (k: number): boolean => (k === yours ? !left : host && isRacer[k]!);
 
+  /** Sends the news waiting, the oldest first, as much as the room takes now, and pings after it. */
+  function sendNews(): void {
+    const time = timeOf(fieldStep + offset);
+    const old = unsent.filter((one) => timeOf(one.clock) < time - NEWS_KEPT);
+    if (old.length) {
+      racing.settle(old);
+      unsent = unsent.filter((one) => !old.includes(one));
+    }
+    lately = lately.filter((one) => one.time > time - 1000);
+    const room = NEWS_AT_ONCE - lately.reduce((sum, one) => sum + one.count, 0);
+    const going = unsent.slice(0, Math.max(0, room));
+    if (going.length) {
+      unsent = unsent.slice(going.length);
+      lately.push({ time, count: going.length });
+      link.sendEvents(going.map((one) => eventOf(one, slots, timeOf)));
+      sent.push(...going.map((news) => ({ news, ping: null })));
+    }
+    if (sent.some((one) => one.ping === null) && localTime - pinged >= NEWS_PING) {
+      pinged = localTime;
+      link.send({ type: 'ping', t: localTime });
+      sent = sent.map((one) => (one.ping === null ? { ...one, ping: localTime } : one));
+    }
+  }
+
+  /** Goes back on news of karts this computer speaks for no longer, unless it is known to have been taken. */
+  function forgetLost(): void {
+    const lost = [...sent.map(({ news }) => news), ...unsent].filter(({ kart }) => !speaksFor(kart));
+    if (!lost.length) return;
+    racing.forget(lost);
+    sent = sent.filter(({ news }) => speaksFor(news.kart));
+    unsent = unsent.filter(({ kart }) => speaksFor(kart));
+  }
+
   /** Your kart, and the racers on the host's computer, sent as one message, after the news of their items as another. */
   function send(): void {
-    const news = unsent;
-    unsent = [];
-    if (results !== null) return;
-    const events = news.filter(({ kart }) => speaksFor(kart)).map((one) => eventOf(one, slots, timeOf));
-    if (events.length) link.sendEvents(events);
+    if (results !== null) {
+      // Nothing more is passed on.
+      racing.settle([...sent.map(({ news }) => news), ...unsent]);
+      [unsent, sent] = [[], []];
+      return;
+    }
+    if (itemRules && linkOpen) sendNews();
     const time = timeOf(fieldStep + offset);
     const records: KartRecord[] = [];
     slots.forEach((slot, k) => {
@@ -550,6 +630,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     now: (localNow) => clock.now(localNow),
     frame(localNow, input) {
       if (freed) return;
+      localTime = localNow;
       const want = stepAt(clock.now(localNow)) - offset;
       if (!begun) {
         begun = true;
@@ -557,6 +638,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
       }
       const behind = stepAt(clock.now(localNow)) - offset - fieldStep;
       followHost(fieldStep + offset + Math.max(0, behind - cfg.sim.maxStepsPerFrame));
+      forgetLost();
       if (behind <= 0) return;
       const steps = Math.min(behind, cfg.sim.maxStepsPerFrame);
       if (behind > steps) skip(behind - steps);

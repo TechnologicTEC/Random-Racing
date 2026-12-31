@@ -188,6 +188,23 @@ describe('the fake relay (M8.6a)', () => {
     expect(atB).toEqual([4]);
   });
 
+  it("tells its status as the page's link does: at once when asked, then each change, open before the welcome is told", () => {
+    const relay = createFakeRelay(config, { seed: 4 });
+    const link = relay.connect('Ana', { delay: 30 });
+    const seen: string[] = [];
+    link.onStatus((status) => seen.push(status.state));
+    link.onMessage((message) => message.type === 'welcome' && seen.push('welcome'));
+    relay.runTo(200);
+    link.onStatus((status) => seen.push(`again ${status.state}`));
+    expect(seen).toEqual(['connecting', 'open', 'welcome', 'again open']);
+    // A line gone dead without a word: what is sent on it is lost, and it still says open.
+    link.cut(false);
+    expect(link.state).toBe('open');
+    link.reconnect();
+    relay.runTo(400);
+    expect(seen.slice(4)).toEqual(['connecting', 'again connecting', 'open', 'again open', 'welcome']);
+  });
+
   it('a page thrown away closes its socket with no leave: its slot is kept for a new link with its token', () => {
     const { relay, b } = racingRoom([30, 30]);
     const token = b.token!;
