@@ -227,7 +227,7 @@ test('the same race with items on seed 7 gives the same fingerprint, times and p
   test.setTimeout(300_000);
   const setup: RacingSetup = { racers: 7, skill: 'normal', yourSlot: 3, standIn: true, items: { seed: 7 } };
   const node = raceToFinish(await loadRapier(), generateWorld(7, config), config, setup);
-  expect(node.hash).toBe('f902004e');
+  expect(node.hash).toBe('c1260a05');
   await page.goto('/?lab=1&seed=7&dev=1');
   await expect(page.locator('body')).toHaveAttribute('data-lab-ready', 'true');
   const browser = await page.evaluate(([seed, chosen]) => window.seedCircuit.racingFor(seed, chosen), [7, setup] as const);

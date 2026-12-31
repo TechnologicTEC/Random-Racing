@@ -3365,7 +3365,7 @@ export const config: GameConfig = {
   // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
   // M9.1, Claude's starting values, for Tane to judge at the check-in. A row every 450 m: 3 to 6 a lap of 1.4 to 3 km. Boxes
   // 4 m apart, three of the five in the racers' lanes (`racers.lanes`), 2 m inside the road's edges. Tane: the leader mostly
-  // Seaweed and Bubble, the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
+  // drops things and shields itself, from six items since M9.14; the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
   items: {
     rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
     back: 6,

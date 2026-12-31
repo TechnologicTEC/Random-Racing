@@ -173,7 +173,7 @@ describe('a race with items (M9.6)', () => {
     // The race of `players.test.ts` (582bdc7e without items), its items dealt from seed 7.
     const result = raceToFinish(rapier, world, config, EIGHT);
     expect(result.totals.every((total) => total !== null)).toBe(true);
-    expect(result.hash).toBe('f902004e');
+    expect(result.hash).toBe('c1260a05');
   }, 180_000);
 
   it('runs the same twice, step for step, and otherwise with another seed for its items', () => {
