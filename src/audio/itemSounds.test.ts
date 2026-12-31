@@ -221,16 +221,16 @@ describe('itemCues: hit by a Crab, a Conch or a Wave (M9.16)', () => {
     expect(change({ away: far }, { karts: hit, things: [thing('conch')], away: far }).map((cue) => cue.sound)).toEqual(['coconut']);
   });
 
-  it('plays a Wave’s crash, the Wave rolling on, but not for the kart that let it go, nor when something else has gone', () => {
+  it('plays a Wave’s crash and the knock, the Wave rolling on, but not for the kart that let it go, nor when something else has gone', () => {
     const out = { things: [thing('wave')] };
-    expect(change(out, { karts: hit, ...out })).toEqual([{ sound: 'wave', gain: gains.crash }]);
+    expect(change(out, { karts: hit, ...out })).toEqual([{ sound: 'coconut', gain: gains.knock }, { sound: 'wave', gain: gains.crash }]);
     expect(change({ things: [thing('wave', { owner: 0 })] }, { karts: hit, things: [thing('wave', { owner: 0 })] })).toEqual([{ sound: 'coconut', gain: gains.knock }]);
     expect(change({ things: [thing('wave'), thing('seaweed', { id: 2 })] }, { karts: hit, ...out })).toEqual([{ sound: 'seaweed', gain: gains.squelch }]);
   });
 
   it('is heard at a distance for the others, one crash for all a Wave reaches in a frame', () => {
     const out = { things: [thing('wave')], away: [7, 500, 0] };
-    expect(change({ ...out, you: null }, { ...out, you: null, karts: [{ hitAt: 101 }, {}, { hitAt: 101 }] })).toEqual([{ sound: 'wave', gain: gains.crash * cfg.others }]);
+    expect(change({ ...out, you: null }, { ...out, you: null, karts: [{ hitAt: 101 }, {}, { hitAt: 101 }] })).toEqual([{ sound: 'coconut', gain: gains.knock * cfg.others }, { sound: 'wave', gain: gains.crash * cfg.others }]);
     const half = change({ things: [thing('crab')] }, { karts: [{}, {}, { hitAt: 101 }], away: [7, 500, (cfg.full + cfg.none) / 2] });
     expect(half.find((cue) => cue.sound === 'crab')!.gain).toBeCloseTo((gains.nip * cfg.others) / 2, 9);
   });

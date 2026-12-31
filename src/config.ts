@@ -2281,7 +2281,7 @@ export interface SoundConfig {
    * Seaweed, Coconut or Gull used, the `warning` cry of a gull nearly at you, a hit by seaweed (`squelch`), a coconut
    * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Since M9.16: a `tick` with each
    * picture as your item rolls and `land` as it stops; your Crab dropped, Conch blown, Parrot or Wave let go; a hit by a
-   * Crab (`nip` and `knock`), a Conch (`blast` and `knock`) or a Wave (`crash`); your item taken by a Parrot (`robbed`),
+   * Crab (`nip` and `knock`), a Conch (`blast` and `knock`) or a Wave (`crash` and `knock`); your item taken by a Parrot (`robbed`),
    * one `brought` by yours; and the `roar` of a Wave nearly at you. Another kart's hits and pops are at `others` of
    * those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or more is heard,
    * nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.

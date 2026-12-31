@@ -84,7 +84,8 @@ const STRUCK: Readonly<Record<Exclude<ThingKind, 'parrot'>, readonly (readonly [
   gull: [['coconut', 'knock'], ['gull', 'cry']],
   crab: [['coconut', 'knock'], ['crab', 'nip']],
   conch: [['coconut', 'knock'], ['conch', 'blast']],
-  wave: [['wave', 'crash']],
+  // The wave takes a moment to break: the knock says it has hit.
+  wave: [['coconut', 'knock'], ['wave', 'crash']],
 };
 
 /**
