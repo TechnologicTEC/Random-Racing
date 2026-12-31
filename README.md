@@ -86,6 +86,7 @@ Music and sound files are by these authors, used unchanged. Thank you.
 The power-ups' models and icons, listed in [public/items/LICENSE.md](public/items/LICENSE.md):
 
 - **"Flying seagull"** (https://poly.pizza/m/6Tpj_vcWP3f) and **"Kelp"** (https://poly.pizza/m/4cFllH6Iazk) by **Poly by Google**, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- **"Seashell"** (https://poly.pizza/m/5ovn4mnRejL) and **"Parrot"** (https://poly.pizza/m/dpl7B31PqWX) by **Poly by Google**, and **"Crab"** (https://poly.pizza/m/bmZ6-LnPmp0) by **jeremy**, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/); all three cut down for the game.
 - The icons **"wind-slap"**, **"bubbles"**, **"whirlwind"**, **"sad-crab"**, **"spiral-shell"**, **"parrot-head"** and **"big-wave"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, from https://game-icons.net, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 - Released to the public domain (CC0): "Crate 1" by CircuitZ, and "Coconut" from the Food Kit by Kenney.
 
