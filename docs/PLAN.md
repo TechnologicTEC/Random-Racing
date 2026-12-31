@@ -230,8 +230,8 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
 Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when"). Tick a part when the lead has merged it.
 
 - **Wave 0** (lead):
-  - [ ] **M9.0** Plan approved; this build order, the milestone's file, STATE.md, the brief; issue #17; the assets gathered and Tane's pick page
-  - [ ] **M9.1** The shared shapes, `config.items`, the item button, protocol 2
+  - [x] **M9.0** Plan approved; this build order, the milestone's file, STATE.md, the brief; issue #17; the assets gathered (2026-12-31; Tane's pick page follows in wave 1)
+  - [x] **M9.1** The shared shapes, `config.items`, the item button, protocol 2 (2026-12-31)
 - **Wave 1** (four sub-agents at once):
   - [ ] **M9.2** The rules, pure: box rows, what a box gives, every item
   - [ ] **M9.3** What an item does to a kart: the spin-out and the pushes

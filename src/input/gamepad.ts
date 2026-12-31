@@ -5,6 +5,7 @@ import type { RawInput } from '../sim/input';
 const RIGHT_TRIGGER = 7;
 const LEFT_TRIGGER = 6;
 const RIGHT_BUMPER = 5;
+const LEFT_BUMPER = 4;
 const BACK = 8;
 const Y = 3;
 const X = 2;
@@ -14,7 +15,8 @@ const LEFT_STICK_ACROSS = 0;
 /**
  * What a controller with the standard layout asks of the car (the brief's
  * controls table): the right trigger accelerates, the left brakes and
- * reverses, the left stick steers, the right bumper drifts and Back resets.
+ * reverses, the left stick steers, the right bumper drifts, the left uses an item (M9)
+ * and Back resets.
  * Nothing is smoothed (brief: input must feel instant).
  *
  * @param axes the pad's axes, from -1 to 1
@@ -27,6 +29,7 @@ export function padToInput(axes: readonly number[], buttons: readonly number[], 
     steer: stick(axes[LEFT_STICK_ACROSS] ?? 0, cfg.deadZone),
     drift: (buttons[RIGHT_BUMPER] ?? 0) > 0.5,
     reset: (buttons[BACK] ?? 0) > 0.5,
+    item: (buttons[LEFT_BUMPER] ?? 0) > 0.5,
   };
 }
 

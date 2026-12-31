@@ -23,8 +23,8 @@ Planned in plan mode and approved by Tane (2026-12-31). The parts, their tests, 
 
 | Part | What | Status |
 | --- | --- | --- |
-| M9.0 | Plan approved; the milestone's file; the build order; this file; the brief; issue #17; the assets gathered | |
-| M9.1 | The shared shapes, `config.items`, the item button, protocol 2 | |
+| M9.0 | Plan approved; the milestone's file; the build order; this file; the brief; issue #17; the assets gathered | **Done** (below; Tane's pick page follows in wave 1) |
+| M9.1 | The shared shapes, `config.items`, the item button, protocol 2 | **Done** (below) |
 | M9.2 | The rules, pure (wave 1) | |
 | M9.3 | What an item does to a kart (wave 1) | |
 | M9.4 | Room, server and link (wave 1) | |
@@ -37,6 +37,10 @@ Planned in plan mode and approved by Tane (2026-12-31). The parts, their tests, 
 | M9.11 | Online on the page (wave 4) | |
 |  | **Check-in with Tane** and friends on the preview address | |
 | M9.12 | Tuning; version 1.3.0; pull request; sign-off; merge; release | |
+
+**M9.0, done 2026-12-31.** `docs/plan/M9-power-ups.md` from the approved plan; the build order; this section; Milestone 8's record moved unchanged to `docs/archive/STATE-milestone-8.md`; the brief's controls, answers and the exception for online assets; the visual bar's second exception; issue #17's "done when". A sub-agent gathered the models, icons, sounds and sprites with their licences into the session's scratchpad; nothing goes into the repository before its part.
+
+**M9.1, done 2026-12-31.** **The shared shapes.** `src/sim/items/types.ts` (the six items in a fixed order, `ItemsState`, `KartItems`, `Thing`, `KartAid`, `ItemNews`, `ItemAsk`, `ItemStep`, the `EFFECT` bits); `config.items` with every starting value, outside `car` and `sim`, so no saved ghost is marked older; the item button (`InputRecord.item`, E or the left bumper), packed in bit 26, so every input saved before reads the same, and left out of the field's fingerprint, so pressing it changes no race without items. Over the network: `EventRecord` is now an item event of 22 bytes (`take`, `use`, `hit`, `block`), read as nothing if any part is wrong; `RoomSettings.items` and `RaceView.items` (on in a new room); `DrawnKart.item` and `effect`; `PROTOCOL` 2, so a page from version 1.2 is told to reload; `online.maxRate` 60 (was 40: a host with 7 racers may send 20 kart messages and 20 of events a second). `src/sim/items/road.ts`: `roadPoint`, a point on the road's own surface from its distance along and across the lap, for everything that stands on the road. Claude's calls: a `block` event besides the plan's three (a bubble took it, or nothing could hit the kart), so no computer has to guess; the item's number is its place in the list plus one. Tests first, seen failing (25 of them): the touched files' tests pass (about 1,900 quick ones, and 36 races, sessions and pins, seed 7's race of 8 still `582bdc7e`), the type check clean; the whole unit suite runs after wave 1. Nothing drawn changed.
 
 ## The plan and the visual bar have their own files
 

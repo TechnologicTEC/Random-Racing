@@ -9,6 +9,7 @@ describe('makeInput', () => {
       steer: STEER_STEPS,
       drift: 1,
       reset: 0,
+      item: 0,
     });
     expect(makeInput({ throttle: 0, brake: 1, steer: -1, drift: false, reset: true })).toEqual({
       throttle: 0,
@@ -16,12 +17,13 @@ describe('makeInput', () => {
       steer: -STEER_STEPS,
       drift: 0,
       reset: 1,
+      item: 0,
     });
   });
 
   it('gives nothing pressed as the neutral record', () => {
     expect(makeInput({})).toEqual(NEUTRAL_INPUT);
-    expect(NEUTRAL_INPUT).toEqual({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0 });
+    expect(NEUTRAL_INPUT).toEqual({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0, item: 0 });
   });
 
   it('holds values to their range, and treats a broken reading as nothing', () => {
@@ -73,6 +75,8 @@ describe('packInput and unpackInput', () => {
     makeInput({ throttle: 0.3, steer: -1, drift: true }),
     makeInput({ brake: 0.8, steer: 0.02, reset: true }),
     makeInput({ steer: -0.01 }),
+    makeInput({ item: true }),
+    makeInput({ throttle: 1, brake: 1, steer: -1, drift: true, reset: true, item: true }),
   ];
 
   it('packs a record into one whole number that fits in 32 bits, and gets the same record back', () => {
@@ -83,6 +87,13 @@ describe('packInput and unpackInput', () => {
       expect(packed).toBeLessThan(2 ** 32);
       expect(unpackInput(packed)).toEqual(record);
     }
+  });
+
+  it('packs the item button above everything a saved ghost holds, so old inputs read the same (M9.1)', () => {
+    // As packed before M9: throttle 255, brake 0, full left, drift and reset down.
+    const old = 255 + 129 * 0x10000 + 0x1000000 + 0x2000000;
+    expect(unpackInput(old)).toEqual({ throttle: 255, brake: 0, steer: -127, drift: 1, reset: 1, item: 0 });
+    expect(packInput({ ...unpackInput(old), item: 1 })).toBe(old + 0x4000000);
   });
 
   it('packs nothing pressed as 0', () => {

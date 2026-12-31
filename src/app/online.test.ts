@@ -83,7 +83,7 @@ const ROOM: RoomView = {
   code: 'KWPT',
   phase: 'lobby',
   players: [{ slot: 1, name: 'Tane', host: true, status: 'ready' }],
-  settings: { seed: 7, version: 1, racers: 3, skill: 'normal' },
+  settings: { seed: 7, version: 1, racers: 3, skill: 'normal', items: true },
   race: null,
   endsAt: null,
 };

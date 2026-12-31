@@ -135,7 +135,7 @@ async function joinAll(code: string, count: number): Promise<Client[]> {
 /** The host picks seed 7 with no racers, everyone loads it, the host presses Start: every player has "go". */
 async function startRace(clients: Client[]): Promise<Message<'go'>> {
   const host = clients[0]!;
-  host.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  host.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal', items: true } });
   for (const c of clients) c.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   await waitFor('everyone ready', () => {
     const view = host.view();
@@ -331,7 +331,7 @@ test('the game\'s own link (M8.6b) makes a room, two join, karts go both ways, p
   expect(Math.abs(pong.server - Date.now())).toBeLessThan(5000);
 
   // A race, so the room passes karts on.
-  a.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  a.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal', items: true } });
   a.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   b.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   await waitFor('both ready', () => a.view()?.settings.seed === 7 && a.view()!.players.every((p) => p.status === 'ready'));

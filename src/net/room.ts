@@ -43,7 +43,7 @@ const TOKEN_COUNTED = 4;
 /** The rate limit counts messages in windows of this many milliseconds ("in one second"). */
 const RATE_WINDOW = 1000;
 /** A new room's settings, until the host sends theirs. */
-const FIRST_SETTINGS: RoomSettings = { seed: 0, version: 1, racers: 7, skill: 'normal' };
+const FIRST_SETTINGS: RoomSettings = { seed: 0, version: 1, racers: 7, skill: 'normal', items: true };
 
 /** Someone in the room: a player, or a watcher of the race under way. */
 export interface RoomMember {
@@ -352,7 +352,7 @@ function message(step: Step, m: RoomMember, msg: ClientMessage): void {
   switch (msg.type) {
     case 'settings':
       if (!isHost || r.phase !== 'lobby') return;
-      r.settings = { seed: msg.settings.seed, version: msg.settings.version, racers: Math.floor(msg.settings.racers), skill: msg.settings.skill };
+      r.settings = { seed: msg.settings.seed, version: msg.settings.version, racers: Math.floor(msg.settings.racers), skill: msg.settings.skill, items: msg.settings.items };
       holdRacers(r, step.cfg.online.maxPlayers);
       return;
     case 'start':
@@ -425,8 +425,8 @@ function go(step: Step): void {
   const places = shuffled(karts.length, step.random);
   const grid = new Array<number>(o.maxPlayers).fill(-1);
   karts.forEach((slot, k) => (grid[slot - 1] = places[k]!));
-  const { seed, version, skill } = r.settings;
-  r.race = { seed, version, skill, startAt: step.now + ms(o.startLead + step.cfg.sim.race.countdown), grid, players, racers };
+  const { seed, version, skill, items } = r.settings;
+  r.race = { seed, version, skill, items, startAt: step.now + ms(o.startLead + step.cfg.sim.race.countdown), grid, players, racers };
   r.lapLength = [...ready].sort((a, b) => a.joined - b.joined)[0]!.loaded!.lapLength;
   r.phase = 'racing';
   r.records = [];

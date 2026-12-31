@@ -46,6 +46,18 @@ describe('a field of one (M7.1b)', () => {
     sim.free();
   });
 
+  it('is not changed by the item button, which only a race with items reads (M9.1)', () => {
+    const pressed = createField(rapier, world, config, { starts: [startPose(world, config)], race: true });
+    const not = createField(rapier, world, config, { starts: [startPose(world, config)], race: true });
+    for (let step = 0; step < 300; step++) {
+      pressed.step([{ ...scriptedInput(step), item: step % 7 < 3 ? 1 : 0 }]);
+      not.step([scriptedInput(step)]);
+      if (step % 50 === 1) expect(pressed.hash(), `step ${step}`).toBe(not.hash());
+    }
+    pressed.free();
+    not.free();
+  });
+
   it('is the time trial with a race too', () => {
     const field = createField(rapier, world, config, { starts: [startPose(world, config)], race: true });
     const sim = createSim(rapier, world, config, { race: true });

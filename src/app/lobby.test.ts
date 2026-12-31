@@ -60,13 +60,13 @@ const view = (over: Partial<RoomView> = {}): RoomView => ({
     { slot: 1, name: 'Tane', host: true, status: 'ready' },
     { slot: 2, name: 'Sam', host: false, status: 'loading' },
   ],
-  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal' },
+  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal', items: true },
   race: null,
   endsAt: null,
   ...over,
 });
 
-const race = (players: number[]): RaceView => ({ seed: 48213, version: 1, skill: 'normal', startAt: 5000, grid: [0, 1, -1, -1, -1, -1, -1, -1], players, racers: [] });
+const race = (players: number[]): RaceView => ({ seed: 48213, version: 1, skill: 'normal', items: true, startAt: 5000, grid: [0, 1, -1, -1, -1, -1, -1, -1], players, racers: [] });
 
 function follow() {
   const fake = fakeLink();
@@ -114,8 +114,8 @@ describe('following a room over its link', () => {
     const { fake, room, changes } = follow();
     fake.hear({ type: 'welcome', slot: 2, token: 't', room: view() });
     const before = changes();
-    fake.hear({ type: 'room', room: view({ settings: { seed: 7, version: 1, racers: 2, skill: 'hard' } }) });
-    expect(room.view()?.settings).toEqual({ seed: 7, version: 1, racers: 2, skill: 'hard' });
+    fake.hear({ type: 'room', room: view({ settings: { seed: 7, version: 1, racers: 2, skill: 'hard', items: true } }) });
+    expect(room.view()?.settings).toEqual({ seed: 7, version: 1, racers: 2, skill: 'hard', items: true });
     expect(changes()).toBeGreaterThan(before);
     expect(room.host()).toBe(false);
     // Made host: the room message that follows says so.
@@ -172,10 +172,10 @@ describe('following a room over its link', () => {
   it('the host’s settings are sent and shown at once; the server’s next room message has the last word', () => {
     const { fake, room } = follow();
     fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
-    room.setSettings({ seed: 9, version: 1, racers: 3, skill: 'easy' });
-    expect(fake.sent).toEqual([{ type: 'settings', settings: { seed: 9, version: 1, racers: 3, skill: 'easy' } }]);
-    expect(room.view()?.settings).toEqual({ seed: 9, version: 1, racers: 3, skill: 'easy' });
-    fake.hear({ type: 'room', room: view({ settings: { seed: 9, version: 1, racers: 2, skill: 'easy' } }) });
+    room.setSettings({ seed: 9, version: 1, racers: 3, skill: 'easy', items: true });
+    expect(fake.sent).toEqual([{ type: 'settings', settings: { seed: 9, version: 1, racers: 3, skill: 'easy', items: true } }]);
+    expect(room.view()?.settings).toEqual({ seed: 9, version: 1, racers: 3, skill: 'easy', items: true });
+    fake.hear({ type: 'room', room: view({ settings: { seed: 9, version: 1, racers: 2, skill: 'easy', items: true } }) });
     expect(room.view()?.settings.racers).toBe(2);
   });
 
@@ -197,7 +197,7 @@ describe('following a room over its link', () => {
 });
 
 describe('telling the room the island is built', () => {
-  const settings = { seed: 7, version: 1, racers: 3, skill: 'normal' as const };
+  const settings = { seed: 7, version: 1, racers: 3, skill: 'normal' as const, items: true };
   it('once the island built is the room’s, with its lap’s length', () => {
     expect(loadedToSend(settings, { seed: 7, version: 1, lapLength: 2610.5 }, null)).toEqual({
       message: { type: 'loaded', seed: 7, version: 1, lapLength: 2610.5 },
@@ -245,8 +245,8 @@ describe('the host’s Island row', () => {
 
 describe('the settings a new room starts with', () => {
   it('the island shown, and the host’s own racers and skill, the racers held to the places left', () => {
-    expect(hostSettings(42, 1, { racers: 7, skill: 'hard' }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard' });
-    expect(hostSettings(42, 1, { racers: 3, skill: 'easy' }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy' });
+    expect(hostSettings(42, 1, { racers: 7, skill: 'hard' }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard', items: true });
+    expect(hostSettings(42, 1, { racers: 3, skill: 'easy' }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy', items: true });
   });
 });
 

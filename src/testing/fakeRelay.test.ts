@@ -27,7 +27,7 @@ function racingRoom(delays: [number, number]) {
   const a = relay.connect('Ana', { delay: delays[0], offset: 5000 });
   const b = relay.connect('Ben', { delay: delays[1], offset: -2000 });
   relay.runTo(500);
-  a.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  a.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal', items: true } });
   for (const link of [a, b]) link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   a.send({ type: 'start' });
   relay.runTo(1000);

@@ -6,7 +6,7 @@ import { mergeInputs } from './merge';
 
 /** The keys that drive the car (`keysToInput`), by `KeyboardEvent.code`. */
 export const DRIVING_KEYS: ReadonlySet<string> = new Set([
-  'KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyR',
+  'KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyR', 'KeyE',
 ]);
 
 /** The controller's buttons for the page that went down since the last look. */

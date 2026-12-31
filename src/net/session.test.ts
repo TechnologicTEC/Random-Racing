@@ -69,7 +69,7 @@ class Harness {
     this.wait(1000);
     this.players.forEach((p, i) => expect(p.slot).toBe(i + 1));
     const host = this.players[0]!;
-    host.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers, skill: 'normal' } });
+    host.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers, skill: 'normal', items: true } });
     for (const p of this.players) p.link.send({ type: 'loaded', seed: 7, version: 1, lapLength });
     host.link.send({ type: 'start' });
     while (this.players.some((p) => !p.session)) this.frame();

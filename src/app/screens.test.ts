@@ -417,7 +417,7 @@ const roomOf = (players: PlayerView[], settings: Partial<RoomSettings> = {}): Ro
   code: 'KWPT',
   phase: 'lobby',
   players,
-  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal', ...settings },
+  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal', items: true, ...settings },
   race: null,
   endsAt: null,
 });
@@ -537,7 +537,7 @@ describe('the lobby (M8.7a)', () => {
   });
 
   it('goes into the race when the server’s race has you as a player, and watches it otherwise (joined late, or still loading)', () => {
-    const race: RaceView = { seed: 48213, version: 1, skill: 'normal', startAt: 1000, grid: [0, 1, 2], players: [1, 2], racers: [3] };
+    const race: RaceView = { seed: 48213, version: 1, skill: 'normal', items: true, startAt: 1000, grid: [0, 1, 2], players: [1, 2], racers: [3] };
     expect(raceMove(race, 1)).toBe('go');
     expect(raceMove(race, 2)).toBe('go');
     expect(raceMove(race, 4)).toBe('watch');

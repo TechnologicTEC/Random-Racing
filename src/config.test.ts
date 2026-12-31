@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { config, GENERATOR_VERSION } from './config';
+import { ITEM_KINDS } from './sim/items/types';
+import { hashHandling } from './sim/record';
 
 describe('config', () => {
   it('uses generator version 1, the released one (M6.8)', () => {
@@ -217,7 +219,7 @@ describe('online (M8)', () => {
       maxPlayers: 8,
       nameMax: 12,
       tagRange: 80,
-      maxRate: 40,
+      maxRate: 60,
       maxBytes: 1024,
       pingEvery: 2,
       reconnect: [0.5, 1, 2, 4],
@@ -237,5 +239,38 @@ describe('online (M8)', () => {
     const { tags } = config.render.online;
     expect(Object.keys(tags)).not.toContain('range');
     expect(tags.fullWithin + tags.fade).toBeLessThan(config.online.tagRange);
+  });
+});
+
+describe('config.items (M9.1)', () => {
+  it('sits outside the handling fingerprint, so no saved ghost is marked older', () => {
+    expect(Object.keys(config.car)).not.toContain('items');
+    expect(Object.keys(config.sim)).not.toContain('items');
+    const changed = { ...config, items: { ...config.items, back: config.items.back + 1 } };
+    expect(hashHandling(changed)).toBe(hashHandling(config));
+  });
+
+  it('gives each band the items Tane chose: the front traps and shields, the back the Gull and the Gale', () => {
+    const { front, middle, back } = config.items.deal;
+    const total = (band: Record<string, number>): number => Object.values(band).reduce((a, b) => a + b, 0);
+    for (const band of [front, middle, back]) {
+      expect(Object.keys(band).sort()).toEqual([...ITEM_KINDS].sort());
+      expect(total(band)).toBe(100);
+    }
+    expect(front.seaweed + front.bubble).toBeGreaterThanOrEqual(80);
+    expect(back.gull + back.gale).toBeGreaterThanOrEqual(60);
+    expect([front.gale, front.gull, front.coconut, middle.gale, back.seaweed, back.bubble]).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('puts five boxes across the road, inside its edges', () => {
+    const { boxes, reach } = config.items.rows;
+    expect(boxes).toHaveLength(5);
+    for (const off of boxes) expect(Math.abs(off) + reach).toBeLessThanOrEqual(config.track.roadWidth / 2);
+  });
+
+  it('flies the Coconut and the Gull faster than any kart, a Gale included', () => {
+    const fastest = config.car.engine.topSpeed * config.items.gale.top;
+    expect(config.items.coconut.speed).toBeGreaterThan(fastest);
+    expect(config.items.gull.speed).toBeGreaterThan(fastest);
   });
 });

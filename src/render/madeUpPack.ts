@@ -113,6 +113,8 @@ export function madeUpPack(world: LapWorld, cfg: PhysicsConfig & Pick<GameConfig
       steer: doing.steer,
       drift: doing.drift,
       flags: { passing: false, respawning: false },
+      item: 0,
+      effect: 0,
       fade: slot === address.fade ? PACK_FADE : 1,
     };
   });

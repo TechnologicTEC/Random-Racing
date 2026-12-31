@@ -535,6 +535,8 @@ function drawnOf(slot: number, a: CarState, b: CarState, x: number): DrawnKart {
     steer: b.input.steer,
     drift: { phase: d.phase, dir: d.dir, tier: d.tier, boostTier: d.boostTier },
     flags: { passing: false, respawning: b.respawn.waitLeft > 0 },
+    item: 0,
+    effect: 0,
     fade: 1,
   };
 }

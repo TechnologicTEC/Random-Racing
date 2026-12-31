@@ -6,6 +6,7 @@
  * an argument, which keeps generation pure and easy to test.
  */
 
+import type { ItemKind } from './sim/items/types';
 import type { CloudCover, CoastKind, LandformKind, LayoutStyle, ReliefKind, RouteKind, TreeKind, WidthKind, WoodsKind } from './gen/types';
 
 export { GENERATOR_VERSION } from './gen/version';
@@ -2266,6 +2267,7 @@ export interface GameConfig {
   sim: SimConfig;
   car: CarConfig;
   racers: RacersConfig;
+  items: ItemsConfig;
   input: InputConfig;
   ghost: GhostConfig;
   render: RenderConfig;
@@ -2273,6 +2275,48 @@ export interface GameConfig {
   sound: SoundConfig;
   settings: SettingsConfig;
   online: OnlineConfig;
+}
+
+/**
+ * The power-ups (M9, `src/sim/items/`; Tane's six, 2026-12-31). Outside `car` and `sim`, so not in the handling
+ * fingerprint: a race without items, the time trial included, never reads it. Times in seconds, distances in metres.
+ */
+export interface ItemsConfig {
+  /** Rows of boxes across the road, placed by the race along the lap (`rows.ts`), never by the generator. */
+  rows: {
+    /** About one row every this many metres, and at least and at most this many a lap. */
+    every: number;
+    least: number;
+    most: number;
+    /** Where the boxes of a row stand, right of the centre line. */
+    boxes: readonly number[];
+    /** A kart whose middle passes within this far of a box, along and across, takes it. */
+    reach: number;
+    /** No row within this far past the start line, or before it. */
+    clearStart: number;
+    /** No row within this far of a lap gate, or of a tunnel's mouth. */
+    clearGate: number;
+    /** Rows stand where the road curves no tighter than this radius. */
+    minRadius: number;
+  };
+  /** A box taken is back after this long. */
+  back: number;
+  /** What a box gives by place, in per cent: first place is the front, the last `backShare` of the karts the back, the rest the middle. */
+  deal: { backShare: number; front: Readonly<Record<ItemKind, number>>; middle: Readonly<Record<ItemKind, number>>; back: Readonly<Record<ItemKind, number>> };
+  /** A boost: `top` times the kart's own top speed, pushed at `accel` m/s2, for `time`. */
+  gust: { top: number; accel: number; time: number };
+  /** As a gust, for longer; not slowed off the road, and nothing hits it. Dealt only this far or more behind the leader. */
+  gale: { top: number; accel: number; time: number; behind: number };
+  /** Takes one hit for its kart, or pops after `time`. */
+  bubble: { time: number };
+  /** Left `drop` behind the kart; a kart within `reach` of it is hit; it cannot hit its owner for `arm`; gone after `time`. */
+  seaweed: { drop: number; reach: number; arm: number; time: number };
+  /** Rolls along the road at `speed` m/s where it was let go, for `time`; hits the first kart within `reach` across. */
+  coconut: { speed: number; reach: number; time: number };
+  /** Flies along the road at `speed` m/s to the kart one place ahead, for `time` at most; that kart is warned `warn` before it arrives. */
+  gull: { speed: number; time: number; warn: number };
+  /** A kart hit is spun out for `time`: no engine, slowed at `rate` m/s2 to `to` times its top speed. Nothing hits it for `safe` after. */
+  hit: { time: number; to: number; rate: number; safe: number };
 }
 
 /**
@@ -3163,6 +3207,27 @@ export const config: GameConfig = {
     camera: { near: 0.8, middle: 1, far: 1.3 },
   },
   // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
+  // M9.1, Claude's starting values, for Tane to judge at the check-in. A row every 450 m: 3 to 6 a lap of 1.4 to 3 km. Boxes
+  // 4 m apart, three of the five in the racers' lanes (`racers.lanes`), 2 m inside the road's edges. Tane: the leader mostly
+  // Seaweed and Bubble, the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
+  items: {
+    rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
+    back: 6,
+    deal: {
+      backShare: 1 / 3,
+      front: { gust: 10, seaweed: 50, bubble: 40, coconut: 0, gull: 0, gale: 0 },
+      middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0 },
+      back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35 },
+    },
+    gust: { top: 1.15, accel: 20, time: 1.5 },
+    gale: { top: 1.25, accel: 20, time: 4, behind: 60 },
+    bubble: { time: 8 },
+    seaweed: { drop: 3, reach: 1.4, arm: 1, time: 45 },
+    coconut: { speed: 75, reach: 1.3, time: 5 },
+    gull: { speed: 80, time: 8, warn: 2 },
+    // 53 m/s to 21 m/s within the second.
+    hit: { time: 1, to: 0.4, rate: 35, safe: 2 },
+  },
   online: {
     sendEvery: 3,
     drawBehind: 0.1,
@@ -3179,7 +3244,8 @@ export const config: GameConfig = {
     maxPlayers: 8,
     nameMax: 12,
     tagRange: 80,
-    maxRate: 40,
+    // 60 since M9.1 (was 40): 20 kart messages and up to 20 of item events a second from a host with 7 racers, and pings.
+    maxRate: 60,
     maxBytes: 1024,
     pingEvery: 2,
     reconnect: [0.5, 1, 2, 4],

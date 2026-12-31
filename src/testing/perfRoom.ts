@@ -151,7 +151,7 @@ export function createPerfRoom(cfg: GameConfig, options: { seed: number; version
   });
   const host = friends[0]!.link;
   // Kept by the link until the host is welcomed.
-  host.send({ type: 'settings', settings: { seed, version, racers: 0, skill: 'hard' } });
+  host.send({ type: 'settings', settings: { seed, version, racers: 0, skill: 'hard', items: false } });
   let race: RaceView | null = null;
   host.onMessage((message) => {
     if (message.type === 'go') race = message.race;

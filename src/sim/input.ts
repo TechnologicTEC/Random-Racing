@@ -19,6 +19,8 @@ export interface InputRecord {
   drift: 0 | 1;
   /** 1 while the reset button is held. */
   reset: 0 | 1;
+  /** 1 while the item button is held (M9): the race's items read it; the car never does. */
+  item: 0 | 1;
 }
 
 /** A pedal has this many steps above zero: one byte. */
@@ -27,7 +29,7 @@ export const PEDAL_STEPS = 255;
 export const STEER_STEPS = 127;
 
 /** Nothing pressed. */
-export const NEUTRAL_INPUT: InputRecord = Object.freeze({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0 });
+export const NEUTRAL_INPUT: InputRecord = Object.freeze({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0, item: 0 });
 
 /** What a device reads: pedals from 0 to 1, steering from -1 (left) to 1 (right). Anything left out is not pressed. */
 export interface RawInput {
@@ -36,6 +38,7 @@ export interface RawInput {
   steer?: number;
   drift?: boolean;
   reset?: boolean;
+  item?: boolean;
 }
 
 /** Makes a record from what a device reads, holding each value to its range and rounding it to the nearest step. */
@@ -46,6 +49,7 @@ export function makeInput(raw: RawInput): InputRecord {
     steer: steps(raw.steer, -1, STEER_STEPS),
     drift: raw.drift ? 1 : 0,
     reset: raw.reset ? 1 : 0,
+    item: raw.item ? 1 : 0,
   };
 }
 
@@ -64,13 +68,14 @@ export function inputFractions(input: InputRecord): { throttle: number; brake: n
 }
 
 /**
- * A record as one whole number of 26 bits, for saving and for fingerprints:
+ * A record as one whole number of 27 bits, for saving and for fingerprints:
  * the throttle in the lowest byte, then the brake, then the steering (as a
- * signed byte), then the drift and reset buttons. Nothing pressed is 0.
+ * signed byte), then the drift, reset and item buttons. Nothing pressed is 0. The item button
+ * came last (M9.1), so inputs saved before it read the same.
  */
 export function packInput(input: InputRecord): number {
   const steer = input.steer < 0 ? input.steer + 256 : input.steer;
-  return input.throttle + input.brake * 0x100 + steer * 0x10000 + input.drift * 0x1000000 + input.reset * 0x2000000;
+  return input.throttle + input.brake * 0x100 + steer * 0x10000 + input.drift * 0x1000000 + input.reset * 0x2000000 + input.item * 0x4000000;
 }
 
 /** The record a packed number stands for. */
@@ -82,5 +87,6 @@ export function unpackInput(packed: number): InputRecord {
     steer: steer > STEER_STEPS ? steer - 256 : steer,
     drift: (Math.floor(packed / 0x1000000) % 2) as 0 | 1,
     reset: (Math.floor(packed / 0x2000000) % 2) as 0 | 1,
+    item: (Math.floor(packed / 0x4000000) % 2) as 0 | 1,
   };
 }

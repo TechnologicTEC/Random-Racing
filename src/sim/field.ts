@@ -434,7 +434,8 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     const { touch, progress, respawn, race } = kart;
     const slope = touch?.normal ?? NO_SLOPE;
     hasher
-      .numbers([packInput(kart.input)])
+      // Without the item button (M9.1): the car never reads it, so pressing it changes no race that has no items.
+      .numbers([packInput({ ...kart.input, item: 0 })])
       .numbers([position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w])
       .numbers([velocity.x, velocity.y, velocity.z, spin.x, spin.y, spin.z])
       .numbers([PHASES.indexOf(d.phase), d.dir, d.charge, d.hopLeft, d.slide, d.boostLeft, d.boostTier, d.held ? 1 : 0, TOUCHES.indexOf(touch?.thing ?? null)])

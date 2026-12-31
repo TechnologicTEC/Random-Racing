@@ -694,7 +694,7 @@ test.describe('the race on the page (M8.7d)', () => {
     // others are solid); the race clock running on the shared clock.
     await guest.keyboard.down('w');
     await guest.waitForTimeout(2000);
-    expect(await guest.evaluate(() => window.seedCircuit.drive!.state()!.input)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0 });
+    expect(await guest.evaluate(() => window.seedCircuit.drive!.state()!.input)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: 0, reset: 0, item: 0 });
     await guest.keyboard.up('w');
     await expect(body(guest)).toHaveAttribute('data-screen', 'onlineMenu');
     const clock = await guest.evaluate(() => window.seedCircuit.drive!.state()!.race!.clock);

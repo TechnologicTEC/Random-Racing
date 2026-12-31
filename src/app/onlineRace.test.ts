@@ -34,6 +34,8 @@ function drawn(slot: number, x = 0, extra: Partial<DrawnKart> = {}): DrawnKart {
     steer: 0,
     drift: { phase: 'none', dir: 0, tier: 0, boostTier: 0 },
     flags: { passing: false, respawning: false },
+    item: 0,
+    effect: 0,
     fade: 1,
     ...extra,
   };

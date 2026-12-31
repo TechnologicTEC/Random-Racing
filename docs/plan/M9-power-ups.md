@@ -55,17 +55,23 @@ Bands: first place is "front", the last third is "back", the rest "middle". Weig
 - What a kart holds and what acts on it travel in `KartRecord.item` and `effect`, kept free for this in M8, so a new host takes the racers over with their items.
 - **What an item does to a kart is an "aid"** passed into the field's step, as the race start's launch is, so the car remembers nothing new and a race without items is untouched.
 
-### Shared shapes (built first, M9.1)
+### Shared shapes (built 2026-12-31, M9.1)
 
-- `ItemKind = 'gust' | 'seaweed' | 'bubble' | 'coconut' | 'gull' | 'gale'`; `ITEM_KINDS` in a fixed order (0 on the wire is none).
-- `ItemsState { clock; boxes: { backAt }[]; karts: KartItems[]; things: Thing[] }`, plain data. `KartItems { held; bubbleUntil; galeUntil; gustUntil; hitAt; safeUntil; warned }`: step stamps, not one-step flags, since the page sees only the last step of a frame. `Thing { id; kind; owner; bornAt; along; off; target }`.
-- `KartAid { push: { top; accel; anyGround } | null; slow: { to; rate } | null; hit: boolean }`; `Field.step(inputs, aids?)`.
-- `stepItems(state, ask, rules): { state, aids, told: ItemEvent[] }`, `ask` holding the karts, places, presses, which karts are judged here, and events heard.
-- `ItemEvent { type: 'take' | 'use' | 'hit'; slot; time; item; id; along; off; other }`, 22 bytes. `PROTOCOL` 2.
-- `RacingSetup.items?: { seed: number }` (absent: none). `Racing.items(): ItemsState | null`, `Racing.hear(events)`, `Racing.tell(): ItemEvent[]`.
-- `InputRecord.item: 0 | 1`, packed in bit 26, so every saved ghost reads as before. `RoomSettings.items` and `RaceView.items: boolean`.
-- `Link.sendEvents`, `Link.onEvents`; `Outgoing` gains `events`; `DrawnKart` gains `item`, `effect`.
-- `config.items` for every number. **Never in `config.car` or `config.sim`**, which would mark every ghost "older version".
+`src/sim/items/types.ts`, `src/net/types.ts`, `src/net/protocol.ts`, `src/sim/input.ts` and `config.items` are the reference; this is the short of it.
+
+- **Items:** `ItemKind`, `ITEM_KINDS` (fixed order), `itemNumber` / `itemOf` (0 is none), `EFFECT` (the bits of `KartRecord.effect`). `ItemsState { clock; boxes; karts: KartItems[]; things: Thing[] }`, plain data in **whole steps of the item clock** (0 at the countdown's start; online the shared clock's step). Stamps are -1 for never; "until" is up to, not including.
+- **A step:** `ItemAsk` (the clock, every kart as `ItemKart`, which karts are `judged` here, the news `heard`) in; `ItemStep` (the new state, a `KartAid` or null a kart, the news to `told`) out.
+- **News:** `ItemNews { type: 'take' | 'use' | 'hit' | 'block'; kart; clock; item; id; along; off; other }`. `block`: the thing is gone, but a bubble took it or nothing could hit the kart. Over the network it is an `EventRecord`: the same with room slots and shared-clock ms, 22 bytes. `PROTOCOL` is 2.
+- **The button:** `InputRecord.item`, bit 26, E or the left bumper. The field leaves it out of its fingerprint; the rules see the press go down through `KartItems.pressed`.
+- `RoomSettings.items`, `RaceView.items`, `DrawnKart.item` and `.effect`, `config.online.maxRate` 60.
+
+**Names each part gives the others** (build to these):
+
+- **M9.2** (`src/sim/items/`): `rows.ts`: `placeBoxes(world, cfg): BoxSpot[]`. `deal.ts`: `bandOf(place, count, cfg): 'front' | 'middle' | 'back'`, `dealItem(seed, kart, box, clock, band, behindLeader, cfg): ItemKind` (a hash of its arguments, no state kept). `rules.ts`: `createItemRules(world, cfg, seed): ItemRules` (`ItemRules.boxes: BoxSpot[]`), `startItems(rules, count): ItemsState`, `stepItems(state, ask, rules): ItemStep`, `thingPlace(thing, clock, karts, rules): { along; off }` (where a thing is now, for drawing and judging; a gull eases across to its target), `gullArrives(state, kart, karts, rules): number | null` (seconds until a gull reaches it, for the warning and the racers), `effectOf(items, clock, rules): number` (the `EFFECT` bits), `hashItems(hasher, state)`.
+- **M9.3**: `Field.step(inputs, aids?: readonly (KartAid | null)[])`; `Car.step(input, touch, launch, aid)`; `DRIFT_ENDS` gains `'item'`, last.
+- **M9.4**: `Link.sendEvents(events: readonly EventRecord[])`, `Link.onEvents(handler: (events, receivedAt) => void)`; `RoomEvent` gains `{ type: 'events'; conn; events; bytes }`; `Outgoing` gains `{ kind: 'events'; to; events }`. M9.4 adds these to `src/net/types.ts` itself, the one shared file it may edit.
+- **M9.5** (`src/render/`): `ItemsShown { boxes: { position; up: boolean; since: number }[]; things: { key: string; kind: ThingKind; position; heading: number; age: number }[]; moment: number }` and `WorldView.setItems(shown: ItemsShown | null)`; a kart's own share through its pose: `KartItemLook { spin: number /* 0 to 1 through the spin-out, or 0 */; bubble: number /* 0 to 1, how whole */; gust: boolean; gale: boolean; hitFor: number /* steps since a hit, or -1 */ }`, given to `kartPose` and `shownKart` as an optional last argument; `roadPoint(world, along, off): { position; forward; right }` and `roadUp` are in `src/sim/items/road.ts` (built in M9.1).
+- **M9.6**: `RacingSetup.items?: { seed: number }`; `Racing.items(): ItemsState | null`, `Racing.itemRules: ItemRules | null`, `Racing.hear(news)`, `Racing.tell(): ItemNews[]`, `Racing.step(yours, clock?)`.
 
 ## The parts
 
@@ -97,7 +103,7 @@ Wave 4 (1 + lead)   M9.11 online page and perf cases │ lead: the heavy runs
 ```
 
 - **Files are owned by one part a wave.** `worldPage.ts` belongs to M9.5 in wave 1 (its test address only), M9.9 in wave 3, M9.11 in wave 4, never two at once. `field.ts`, `car.ts` and `drift.ts` are M9.3's; `racers.ts` and `racer.ts` M9.6's; `src/render/` M9.5's.
-- **Lead only:** STATE.md, PLAN.md, the milestone file, CLAUDE.md, `config.ts`, `src/net/types.ts`, `protocol.ts`, `src/sim/items/types.ts`, `src/sim/input.ts` and `src/input/` after wave 0. A sub-agent that needs one changed says so in its report.
+- **Lead only:** STATE.md, PLAN.md, the milestone file, CLAUDE.md, `config.ts`, `src/net/types.ts` (but for M9.4 in wave 1), `protocol.ts`, `src/sim/items/types.ts`, `src/sim/input.ts` and `src/input/` after wave 0. A sub-agent that needs one changed says so in its report.
 - **Milestone 8's rules carry over unchanged** (`docs/plan/M8-online.md`, "Rules for parallel work" and "How the lead uses sub-agents"): each part in its own worktree and branch (`m9/9.2-rules`), `npm ci` there and no `node_modules` junction, tests first and seen failing, only its own tests with `--maxWorkers=2`, one commit, no Claude attribution, a report under 400 words. One reviewer sub-agent reads each wave; the lead merges with `--no-ff` and gives Tane one short report a wave.
 - **Heavy runs are the lead's, one at a time:** the whole unit suite and type check after each wave, `npm run e2e` after waves 3 and 4.
 

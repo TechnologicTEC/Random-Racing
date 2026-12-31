@@ -18,10 +18,12 @@ describe('mergeInputs', () => {
     expect(mergeInputs({ drift: true }, { drift: false }).drift).toBe(true);
     expect(mergeInputs({}, { reset: true }).reset).toBe(true);
     expect(mergeInputs({}, {}).drift).toBe(false);
+    expect(mergeInputs({ item: true }, {}).item).toBe(true);
+    expect(mergeInputs({}, { item: true }).item).toBe(true);
   });
 
   it('treats anything left out as not pressed', () => {
-    expect(mergeInputs({}, {})).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false });
+    expect(mergeInputs({}, {})).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false, item: false });
   });
 
   it('gives the same answer either way round', () => {

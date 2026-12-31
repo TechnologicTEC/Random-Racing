@@ -228,7 +228,7 @@ describe('joining', () => {
 });
 
 describe('settings, host only', () => {
-  it('lets only the host change the island, racers and skill', () => {
+  it('lets only the host change the island, racers, skill and items', () => {
     const h = new Harness();
     h.join('a');
     h.join('b');
@@ -236,8 +236,8 @@ describe('settings, host only', () => {
     const ignored = h.settings('b', { seed: 99, racers: 2, skill: 'hard' });
     expect(h.view().settings).toEqual(before);
     expect(ignored).toEqual([]);
-    const sent = h.settings('a', { seed: 99, version: 1, racers: 2, skill: 'hard' });
-    expect(h.view().settings).toEqual({ seed: 99, version: 1, racers: 2, skill: 'hard' });
+    const sent = h.settings('a', { seed: 99, version: 1, racers: 2, skill: 'hard', items: false });
+    expect(h.view().settings).toEqual({ seed: 99, version: 1, racers: 2, skill: 'hard', items: false });
     expect(ofType(sent, 'b', 'room')[0]?.room.settings.seed).toBe(99);
   });
 
@@ -803,11 +803,11 @@ describe('an idle room', () => {
 });
 
 describe('limits', () => {
-  it('closes a connection sending over 40 messages in a second, unreadable ones counted', () => {
+  it('closes a connection sending over 60 messages in a second, unreadable ones counted (40 until M9.1)', () => {
     const h = new Harness();
     h.join('a'); // its first message
     h.join('b');
-    for (let k = 0; k < 38; k++) expect(closes(h.wait(0.02).say('a', { type: 'ping', t: k }))).toEqual([]);
+    for (let k = 0; k < config.online.maxRate - 2; k++) expect(closes(h.wait(0.016).say('a', { type: 'ping', t: k }))).toEqual([]);
     expect(closes(h.step({ type: 'unreadable', conn: 'a', bytes: 10 }))).toEqual([]);
     const sent = h.step({ type: 'unreadable', conn: 'a', bytes: 10 });
     expect(closes(sent)).toEqual([{ conn: 'a', why: 'rate' }]);
@@ -815,10 +815,10 @@ describe('limits', () => {
     expect(h.view().players.find((p) => p.host)?.slot).toBe(2);
   });
 
-  it('lets 40 messages a second go on and on', () => {
+  it('lets 60 messages a second go on and on', () => {
     const h = new Harness();
     h.join('a');
-    for (let k = 1; k < 200; k++) expect(closes(h.wait(0.025).say('a', { type: 'ping', t: k }))).toEqual([]);
+    for (let k = 1; k < 300; k++) expect(closes(h.wait(1 / config.online.maxRate).say('a', { type: 'ping', t: k }))).toEqual([]);
   });
 
   it('closes a connection sending a message over 1 KB', () => {

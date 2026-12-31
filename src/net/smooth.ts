@@ -154,6 +154,8 @@ export function createSmoother(cfg: OnlineConfig): AdaptiveSmoother {
         steer: near.steer,
         drift: { ...near.drift },
         flags: { ...near.flags },
+        item: near.item,
+        effect: near.effect,
         fade: fadeOf(now - heard, fadeAfter),
       };
     },
