@@ -865,6 +865,140 @@ describe('news from other computers (M9.2)', () => {
   });
 });
 
+describe('news no honest race sends (M9.2)', () => {
+  const elsewhere = { judged: [true, false, false] };
+  const listening = () => {
+    const game = race({ along: 1500 }, { along: 100 }, { along: 200 });
+    game.state = { ...game.state, clock: 999 };
+    game.step(elsewhere);
+    return game;
+  };
+  const laid = (kart: number, clock: number, id = clock): ItemNews => news({ type: 'use', kart, clock, item: 'seaweed', id, along: 700 });
+
+  it('leaves no more than 16 things an owner on the road, the newest, whatever order it came in', () => {
+    // 40 of kart 1's at different steps and 24 more at one step; 3 of kart 2's, older than all of them.
+    const flood = [...Array.from({ length: 40 }, (_, i) => laid(1, 900 + i)), ...Array.from({ length: 24 }, (_, i) => laid(1, 930, 5000 + i))];
+    const others = [laid(2, 700), laid(2, 701), laid(2, 702)];
+    const orders = [
+      [...others, ...flood],
+      [...flood, ...others].reverse(),
+      // Shuffled, the same each time: 67 and 29 have no factor in common.
+      Array.from({ length: 67 }, (_, i) => [...others, ...flood][(i * 29) % 67]!),
+    ];
+    const states = orders.flatMap((order) =>
+      [1, 5, order.length].map((batch) => {
+        const game = listening();
+        for (let i = 0; i < 67; i++) game.step({ ...elsewhere, heard: i % batch === 0 ? order.slice(i, i + batch) : [] });
+        return game.state;
+      }),
+    );
+    for (const state of states) expect(state.things).toEqual(states[0]!.things);
+    const owned = (owner: number): string[] => states[0]!.things.filter((thing) => thing.owner === owner).map((thing) => `${thing.bornAt}/${thing.id}`);
+    expect(owned(2)).toEqual(['700/700', '701/701', '702/702']);
+    // 9 from after step 930, then the highest numbers of step 930.
+    expect(owned(1)).toEqual([...Array.from({ length: 7 }, (_, i) => `930/${5017 + i}`), ...Array.from({ length: 9 }, (_, i) => `${931 + i}/${931 + i}`)]);
+  });
+
+  it('is the newer of two things given one number, whichever is heard first', () => {
+    for (const order of [[laid(1, 900, 7), laid(1, 910, 7)], [laid(1, 910, 7), laid(1, 900, 7)]]) {
+      const game = listening();
+      for (const one of order) game.step({ ...elsewhere, heard: [one] });
+      expect(game.state.things.map((thing) => thing.bornAt)).toEqual([910]);
+    }
+  });
+
+  it('is passed over when dated more than 2 s ahead: a box is not shut, or left standing, for good', () => {
+    const far = (clock: number): ItemNews[] => [
+      news({ type: 'take', kart: 1, clock, item: 'gust', id: 7 }),
+      laid(1, clock),
+      news({ type: 'use', kart: 1, clock, item: 'gale' }),
+      news({ type: 'hit', kart: 2, clock, item: 'gull', id: 3, other: 1 }),
+      news({ type: 'pop', kart: 2, clock, item: 'gull', id: 3, other: 1 }),
+    ];
+    const game = listening();
+    const quiet = listening();
+    quiet.step(elsewhere);
+    game.step({ ...elsewhere, heard: [...far(1001 + steps(2) + 1), ...far(1e9)] });
+    expect(game.state).toEqual(quiet.state);
+    // Up to 2 s ahead counts, and that is from the step being taken, as after a jump.
+    game.step({ ...elsewhere, by: 500, heard: [news({ type: 'take', kart: 1, clock: 1501 + steps(2), item: 'gust', id: 7 })] });
+    expect(game.state.karts[1]!.held).toBe('gust');
+    expect(game.state.boxes[7]!.backAt).toBe(1501 + steps(2) + steps(items.back));
+  });
+});
+
+describe('a kart gone from the race (M9.2)', () => {
+  const spot = rules.boxes[2]!;
+  /** What the kart listed last takes from a box, over many steps. */
+  const dealt = (...placed: Placed[]): string[] => {
+    const seen = new Set<string>();
+    for (let clock = 0; clock < 400; clock++) {
+      const game = race(...placed, { along: spot.along, off: spot.off, place: placed.length + 1, metres: 400 });
+      game.state = { ...game.state, clock };
+      seen.add(game.step().state.karts[placed.length]!.held!);
+    }
+    return [...seen].sort();
+  };
+
+  it('counts for no place and no number when a box deals', () => {
+    // Behind two that have gone: the leader, alone, and so dealt from the front.
+    expect(dealt({ along: 0, gone: true }, { along: 10, gone: true })).toEqual(['bubble', 'gust', 'seaweed']);
+    // Fourth of six is the middle; with the last two gone it is fourth of four, the back.
+    const field = (gone: boolean): string[] => {
+      const seen = new Set<string>();
+      for (let clock = 0; clock < 400; clock++) {
+        const game = race({ along: 0 }, { along: 5 }, { along: 10 }, { along: spot.along, off: spot.off }, { along: 15, gone }, { along: 20, gone });
+        game.state = { ...game.state, clock };
+        seen.add(game.step().state.karts[3]!.held!);
+      }
+      return [...seen].sort();
+    };
+    expect(field(false)).toEqual(['bubble', 'coconut', 'gull', 'gust', 'seaweed']);
+    expect(field(true)).toEqual(['gull', 'gust']);
+  });
+
+  it('is not the leader a Gale is measured from', () => {
+    expect(dealt({ along: 0, metres: 900 }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gale', 'gull', 'gust']);
+    expect(dealt({ along: 0, metres: 900, gone: true }, { along: 10, metres: 420 }, { along: 20, metres: 410 })).toEqual(['gull', 'gust']);
+  });
+
+  it('is passed over by a Gull, which goes to the next kart ahead still there', () => {
+    const target = (...placed: Placed[]): number => {
+      const game = race(...placed, {});
+      return game.use(placed.length, 'gull').told[0]!.other;
+    };
+    const ahead = { along: CLEAR + 100 };
+    expect(target(ahead, ahead)).toBe(1);
+    expect(target(ahead, { ...ahead, gone: true })).toBe(0);
+    expect(target({ ...ahead, gone: true }, { ...ahead, gone: true })).toBe(-1);
+    // The next one still there has finished.
+    expect(target({ ...ahead, racing: false }, { ...ahead, gone: true })).toBe(-1);
+  });
+
+  it('is met by nothing: a Gull on its way to it flies on, warning nobody, and what lies on the road stays', () => {
+    for (const kind of ['seaweed', 'coconut', 'gull'] as const) {
+      const game = race({ along: CLEAR + 40 }, { along: kind === 'seaweed' ? CLEAR + 40 + items.seaweed.drop : CLEAR });
+      if (kind === 'seaweed') game.karts[0]!.gone = true;
+      game.use(1, kind);
+      if (kind === 'gull') expect(gullArrives(game.state, 0, game.karts, rules)).not.toBeNull();
+      game.karts[0]!.gone = true;
+      expect(gullArrives(game.state, 0, game.karts, rules)).toBeNull();
+      game.steps(100);
+      expect(typesOf(game.told), kind).toEqual(['use']);
+      expect(game.state.things, kind).toHaveLength(1);
+    }
+  });
+
+  it('takes nothing and uses nothing, but keeps what it had, should its player come back', () => {
+    const game = race({ along: spot.along, off: spot.off, gone: true });
+    expect(game.step().told).toEqual([]);
+    game.give(0, 'gale');
+    game.karts[0]!.press = true;
+    expect(game.step().told).toEqual([]);
+    expect(game.state.karts[0]!.held).toBe('gale');
+  });
+});
+
 /**
  * A made-up race of 8 for the whole of the rules at once: karts at 40 to 60 m/s weaving over the road, pressing the
  * button now and then, put back now and then, three of them finishing before the end.
