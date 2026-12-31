@@ -139,8 +139,8 @@ export interface WorldView {
    * karts' own: they come with each kart's pose (`KartPose.bubble`).
    */
   setItems(shown: ItemsShown | null): void;
-  /** The shape an item box or item is drawn with, once its file is there (`loadItemModels`); a plain stand-in until then. */
-  setItemModel(kind: ItemModelKind, shape: Shape): void;
+  /** The shape an item box or item is drawn with, once its file is there (`loadItemModels`); a plain stand-in until then. Gives back whether that changes the picture. */
+  setItemModel(kind: ItemModelKind, shape: Shape): boolean;
   /** The pictures the drift's effects are drawn with, once loaded (`loadEffectTextures`). */
   setEffectTextures(textures: EffectTextures): void;
   /** The speed lines over the picture while a boost runs (`speedLines`); none for an empty list. */
@@ -579,7 +579,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     setItemModel(kind, shape) {
       // Drawn with the shaders its stand-in had, so there is nothing to build (`warm`).
-      items.setModel(kind, shape);
+      return items.setModel(kind, shape);
     },
 
     setEffectTextures(textures) {

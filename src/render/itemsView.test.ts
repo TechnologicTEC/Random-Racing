@@ -87,6 +87,16 @@ describe('the items’ view (M9.5)', () => {
     view.dispose();
   });
 
+  it('says whether a model that comes changes the picture: only when its kind is on show', () => {
+    const view = createItemsView(config.render.items);
+    const model = { positions: new Float32Array(9), colors: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), top: 0, reach: 0 };
+    expect(view.setModel('box', model)).toBe(false);
+    view.set({ boxes: [box(0)], things: [], moment: 0 }, null);
+    expect(view.setModel('gull', model)).toBe(false);
+    expect(view.setModel('box', model)).toBe(true);
+    view.dispose();
+  });
+
   it('draws one of every kind, too small to see, while warming, then just what it showed', () => {
     const view = createItemsView(config.render.items);
     view.set({ boxes: [box(0), box(4)], things: [], moment: 0 }, null);

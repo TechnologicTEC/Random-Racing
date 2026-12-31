@@ -602,8 +602,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     itemsAsked = true;
     void loadItemModels(import.meta.env.BASE_URL, (kind, shape) => {
       itemModels.set(kind, shape);
-      view.setItemModel(kind, shape);
-      dirty = true;
+      // A still page is drawn again only for a model on show: a frame drawn in software takes a second or more in the tests.
+      if (view.setItemModel(kind, shape)) dirty = true;
     }).then((missing) => {
       document.body.dataset.itemModels = missing.length === 0 ? 'ready' : `missing ${missing.sort().join(' ')}`;
     });

@@ -18,8 +18,8 @@ export interface ItemsView {
   set(shown: ItemsShown | null, lightAt: LightAt): void;
   /** Draws a bubble round each of these karts. */
   setBubbles(bubbles: readonly BubbleSpot[], lightAt: LightAt): void;
-  /** A kind's own shape, once its file is there (`loadItemModels`), in place of its stand-in. */
-  setModel(kind: ItemModelKind, shape: Shape): void;
+  /** A kind's own shape, once its file is there (`loadItemModels`), in place of its stand-in. Gives back whether that changes the picture: whether any of the kind is on show. */
+  setModel(kind: ItemModelKind, shape: Shape): boolean;
   /** Draws one of every kind too small to see, for a frame that builds their shaders before a race (M7.6); false puts back what was shown. */
   warm(on: boolean): void;
   /** What it draws now: instances, draw calls and triangles. */
@@ -218,6 +218,7 @@ export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Mate
     setModel(kind, shape) {
       make(kind, toGeometry(shape), kinds[kind].mesh.instanceMatrix.count);
       set(last.shown, last.lightAt);
+      return kinds[kind].mesh.visible;
     },
     warm(on) {
       if (!on) {
