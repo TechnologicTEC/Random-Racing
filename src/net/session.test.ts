@@ -351,6 +351,30 @@ describe('M8.7d fixes', () => {
     h.free();
   }, 120_000);
 
+  it('a player away too long who is given their old slot again, the room being full, is out of the race: nothing is driven for nobody to see (M9.17)', () => {
+    // As above, all eight held, but it is Ben who comes back, his tab hidden past `rejoinWithin`.
+    const h = new OnlineHarness(rapier, world, config, [
+      { name: 'Ana', conditions: { delay: 40 } },
+      { name: 'Ben', conditions: { delay: 50 }, standIn: false },
+    ], { racers: 6, items: true });
+    const [ana, ben] = h.players as [Player, Player];
+    h.until(() => h.now() > ana.race!.startAt + 2000, 10_000);
+    for (const name of ['C', 'D', 'E', 'F', 'G', 'H']) h.join({ name, conditions: { delay: 40 } });
+    h.wait(500);
+    expect(ben.session!.left).toBe(false);
+    ben.running = false;
+    h.wait((config.online.rejoinWithin + 7) * 1000);
+    ben.link.reconnect();
+    h.wait(500);
+    ben.running = true;
+    h.wait(1000);
+    expect(h.relay.room().members.find((m) => m.slot === 2)).toMatchObject({ name: 'Ben', racing: false });
+    expect(ben.session!.left).toBe(true);
+    // Ana, who never left, races on.
+    expect(ana.session!.left).toBe(false);
+    h.free();
+  }, 120_000);
+
   it('after skips (a hidden tab) in the countdown and on lap 1, the lap and sector times count the skipped time, as the race total does', () => {
     // Ben, parked, is there for the server to pass Ana's records on to.
     const h = new Harness(

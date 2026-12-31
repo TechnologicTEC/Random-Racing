@@ -286,8 +286,9 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
         seeRoom(message.room);
         break;
       case 'welcome':
-        // Back after a drop: the same slot carries on; another means you had left, and now watch.
-        if (message.slot !== me.slot) {
+        // Back after a drop: the same slot carries on; another means you had left, and now watch. So does your own given
+        // again to watch from, with all eight held (M9.17): the room would pass on nothing of a kart you drove.
+        if (message.slot !== me.slot || (yours >= 0 && message.room.players.find((p) => p.slot === me.slot)?.status === 'watching')) {
           left = true;
           wantHost = false;
         }
