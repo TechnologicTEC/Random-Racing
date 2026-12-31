@@ -81,14 +81,27 @@ describe('a perf race with items (M9.10)', () => {
     room.prepare(rapier, world);
     link.send({ type: 'loaded', seed: 7, version: world.generatorVersion, lapLength: world.track.candidates[world.track.winnerIndex]!.line.length });
     const goAt = (): number => race!.startAt + 5000 - 1000;
+    /** What there is on the page to draw, frame by frame after "go" (M9.11). */
+    const seen = new Set<string>();
+    let frames = 0;
+    let withThings = 0;
     while (!race || local < goAt() + AFTER_GO * 1000) {
       local += FRAME;
       room.pump(local);
       if (race && !session) session = createSession(rapier, world, config, link, { slot: 8, host: false, race, clock, standIn: 'hard' });
       session?.frame(local, NEUTRAL_INPUT);
+      if (!session || local < goAt()) continue;
+      frames++;
+      const { things } = session.items()!;
+      if (things.length) withThings++;
+      for (const thing of things) seen.add(thing.kind);
+      for (const { effect } of session.kartsToDraw(local)) for (const [name, bit] of Object.entries(EFFECT)) if (effect & bit) seen.add(name);
     }
     expect(room.race!.items).toBe(true);
-    // Few on this seed: racers take only the boxes that stand in their lane.
+    // Enough to time the drawing of: every kind of thing and effect, and something on the road most of the time (M9.11).
+    expect([...seen].sort()).toEqual(['bubble', 'coconut', 'gale', 'gull', 'gust', 'seaweed', 'spun']);
+    console.log(`perf race with items: something on the road in ${((100 * withThings) / frames).toFixed(0)}% of frames`);
+    expect(withThings / frames).toBeGreaterThan(0.5);
     expect(new Set(heard.map((event) => event.type))).toContain('take');
     expect(new Set(heard.map((event) => event.type))).toContain('use');
     expect(heard.every((event) => event.slot <= 7)).toBe(true);

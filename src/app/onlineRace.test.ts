@@ -10,6 +10,7 @@ import {
   createOnlineDrawing,
   easeSmoke,
   endsLine,
+  kartsAway,
   leadingPlayer,
   nameTags,
   onlinePlace,
@@ -172,6 +173,19 @@ describe('the smoke of a pack online (M8.7d)', () => {
     const next = easeSmoke(first, apart, 0.1, near, ease);
     expect(next.get(1)).toBeCloseTo(1 / Math.SQRT2 + 0.1 / ease, 9);
     expect(next.get(3)).toBe(1);
+  });
+});
+
+describe('how far each kart is from the camera (M9.11)', () => {
+  const eye = { x: 0, y: 0.4, z: 0 };
+
+  it('is by kart in field order, yours where it is drawn and the others where they are, one faded out or not drawn too far to hear', () => {
+    const away = kartsAway([1, 3, 4, 6, 8], 1, { x: 0, y: 0.4, z: -12 }, [drawn(6, 40), drawn(1, 25), drawn(8, 5, { fade: 0 })], eye);
+    expect(away).toEqual([25, 12, Infinity, 40, Infinity]);
+  });
+
+  it('has no kart of yours while watching', () => {
+    expect(kartsAway([1, 2], -1, null, [drawn(1, 3), drawn(2, 4)], eye)).toEqual([3, 4]);
   });
 });
 

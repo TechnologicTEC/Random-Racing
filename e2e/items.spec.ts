@@ -163,8 +163,15 @@ test('the left bumper uses the item held, and the card names it while a controll
   // The right trigger, then the bumper.
   await press(7, 1);
   await expect(page.getByTestId('item-key')).toHaveText('LB');
-  await press(4, 1);
-  await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
+  // Tapped, not held, until it is used: the race runs on by itself here, and a press while spun out (hit at step 918, for
+  // a second) is lost for as long as the button is down.
+  await expect(async () => {
+    await press(4, 1);
+    await frames(page, 2);
+    await press(4, 0);
+    await frames(page, 2);
+    expect(await hasUsed(page)).toBe(true);
+  }).toPass({ timeout: 20_000 });
 });
 
 test('builds no shader once the race is drawn, through boxes, seaweed, gulls, coconuts, hits and gales; and the quality changed mid-race keeps the items', async ({ page }) => {

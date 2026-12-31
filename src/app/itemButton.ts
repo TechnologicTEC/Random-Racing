@@ -13,7 +13,10 @@ export interface ItemButton {
   read(held: boolean): boolean;
   /** Whether the frame took any step with what `read` gave. */
   taken(stepped: boolean): void;
-  /** Forgets a tap not yet used: paused, or a new race. */
+  /**
+   * Forgets a tap not yet used, as a card opens or a race begins. A button then held counts for nothing until it is let
+   * go or its key goes down anew (M9.11): it was pressed for something else.
+   */
   clear(): void;
 }
 
@@ -23,11 +26,16 @@ export function createItemButton(): ItemButton {
   /** What the last step was given, and what this frame's are. */
   let last = false;
   let given = false;
+  /** Held since before the last `clear`, so far as is known. */
+  let stale = false;
   return {
     press() {
       tapped = true;
+      stale = false;
     },
-    read(now) {
+    read(down) {
+      stale &&= down;
+      const now = down && !stale;
       // A controller says nothing between frames: its press is seen here.
       if (now && !held) tapped = true;
       held = now;
@@ -41,6 +49,7 @@ export function createItemButton(): ItemButton {
     },
     clear() {
       tapped = false;
+      stale = true;
     },
   };
 }

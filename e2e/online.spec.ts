@@ -1,8 +1,10 @@
 import { chromium, expect, firefox, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { ITEM_HINTS, ITEM_NAMES } from '../src/app/itemCard';
 import { slotCss } from '../src/app/lobby';
 import { RACER_NAMES } from '../src/app/racersCard';
 import { decodeServer, encodeMessage, PROTOCOL } from '../src/net/protocol';
 import type { RoomSettings } from '../src/net/types';
+import { config } from '../src/config';
 import { openMultiplayer } from './menus';
 
 /**
@@ -359,6 +361,58 @@ const LIGHT_RACE = `${RACE}&decor=off&grass=off&water=off&shadows=off`;
 const SMALL = { width: 640, height: 360 };
 const SKILLS = ['Easy', 'Normal', 'Hard'] as const;
 const raceState = (page: Page) => page.evaluate(() => window.seedCircuit.view!.online.race());
+/** The race's items as a page has them, and as it last drew them (M9.11); null without them. */
+const itemsOf = (page: Page) => page.evaluate(() => window.seedCircuit.view!.online.items());
+const itemsDrawn = (page: Page) => page.evaluate(() => window.seedCircuit.view!.stats().items.shown);
+const itemCard = (page: Page) => page.getByTestId('item-card');
+const itemSounds = (page: Page) => page.evaluate(() => window.seedCircuit.sound!.status().items.played);
+
+/** What a page has seen of a race's items, frame by frame (`followItems`): each thing that happened as its kart and step. */
+interface ItemsSeen {
+  takes: string[];
+  uses: string[];
+  hits: string[];
+  /** The names the item card has shown, and its warnings. */
+  held: string[];
+  alerts: string[];
+  /** How many shaders there were once everything was loaded and the race on, and the most since. */
+  programs: number;
+  most: number;
+}
+
+/** Watches a page's items from now on: a hit is cleared from the state as its kart finishes, so each is noted as it comes. */
+async function followItems(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen = { takes: [] as string[], uses: [] as string[], hits: [] as string[], held: [] as string[], alerts: [] as string[], programs: 0, most: 0 };
+    (window as unknown as { itemsSeen: typeof seen }).itemsSeen = seen;
+    const note = (list: string[], what: string): void => {
+      if (what && !list.includes(what)) list.push(what);
+    };
+    const look = (): void => {
+      requestAnimationFrame(look);
+      const items = window.seedCircuit.view?.online.items();
+      if (!items) return;
+      items.state.karts.forEach((kart, k) => {
+        if (kart.tookAt >= 0) note(seen.takes, `${k}@${kart.tookAt}`);
+        if (kart.usedAt >= 0) note(seen.uses, `${k}@${kart.usedAt} ${kart.used}`);
+        if (kart.hitAt >= 0) note(seen.hits, `${k}@${kart.hitAt}`);
+      });
+      const text = (id: string): string => {
+        const element = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+        return element.offsetParent === null ? '' : (element.textContent ?? '');
+      };
+      note(seen.held, text('item-name'));
+      note(seen.alerts, text('item-alert'));
+      const { itemModels, effects } = document.body.dataset;
+      if (itemModels !== 'ready' || effects !== 'ready' || items.state.clock < 300) return;
+      const { programs } = window.seedCircuit.view!.stats();
+      seen.programs ||= programs;
+      seen.most = Math.max(seen.most, programs);
+    };
+    look();
+  });
+}
+const itemsSeen = (page: Page) => page.evaluate(() => (window as unknown as { itemsSeen: ItemsSeen }).itemsSeen);
 const pad = (seed: number) => String(seed).padStart(5, '0');
 
 /**
@@ -392,9 +446,9 @@ test.afterEach(() => {
 
 /**
  * The host: opens seed `seed` named `name` (`extra`: `&standin=normal`, say), Host a room from the Multiplayer card, and
- * in the lobby sets the racers and their skill. Gives the room's code and link.
+ * in the lobby sets the racers and their skill, and turns the items off if asked. Gives the room's code and link.
  */
-async function hostRace(page: Page, seed: number, name: string, extra: string, racers: number, skill: (typeof SKILLS)[number], drawn = LIGHT_RACE): Promise<{ code: string; link: string }> {
+async function hostRace(page: Page, seed: number, name: string, extra: string, racers: number, skill: (typeof SKILLS)[number], drawn = LIGHT_RACE, items = true): Promise<{ code: string; link: string }> {
   await page.goto(`/?seed=${seed}&${drawn}&name=${name}${extra}`);
   await expect(body(page)).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
   await expect(body(page)).toHaveAttribute('data-screen', 'title');
@@ -433,9 +487,13 @@ async function hostRace(page: Page, seed: number, name: string, extra: string, r
     await page.keyboard.press(order.indexOf(was) > order.indexOf(want) ? 'ArrowLeft' : 'ArrowRight');
   }
   await page.keyboard.press('ArrowDown');
+  if (!items) {
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => (await settled()).items).toBe(false);
+  }
   await page.keyboard.press('ArrowDown');
   await expect(choices(page).filter({ hasText: 'Start race' })).toBeFocused();
-  await expect(page.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${seed}$`), String(racers), skill, 'On']);
+  await expect(page.getByTestId('room-row-value')).toHaveText([new RegExp(`v1-${seed}$`), String(racers), skill, items ? 'On' : 'Off']);
   await expect.poll(async () => (await state(page)).room?.settings.racers).toBe(racers);
   const { code, link } = await state(page);
   return { code: code!, link: link! };
@@ -473,6 +531,92 @@ async function drawnMoves(page: Page, slot: number, ms: number): Promise<number>
   return Math.hypot(to.x - from.x, to.z - from.z);
 }
 
+/**
+ * Drives your kart by its keys from the grid to the first row of boxes, steered at the nearest one, until it holds an
+ * item, then lets everything go.
+ */
+async function driveToBox(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const down = new Set<string>();
+    const key = (code: string, press: boolean): void => {
+      if (press === down.has(code)) return;
+      if (press) down.add(code);
+      else down.delete(code);
+      window.dispatchEvent(new KeyboardEvent(press ? 'keydown' : 'keyup', { code }));
+    };
+    const drive = (): void => {
+      const items = window.seedCircuit.view!.online.items();
+      const state = window.seedCircuit.drive!.state();
+      const yours = window.seedCircuit.view!.online.race()?.yours ?? -1;
+      if (!items?.shown || !state || items.state.karts[yours]?.held) {
+        for (const code of [...down]) key(code, false);
+        return;
+      }
+      const { x, y, z, w } = state.rotation;
+      // The way the kart faces: its own -z turned by its rotation.
+      const facing = { x: -2 * (x * z + w * y), z: -(1 - 2 * (x * x + y * y)) };
+      const row = items.shown.boxes.filter((_, k) => items.boxes[k]!.row === 0).map(({ position }) => ({ x: position.x - state.position.x, z: position.z - state.position.z }));
+      const to = row.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]!;
+      const turn = Math.atan2(facing.x * to.z - facing.z * to.x, facing.x * to.x + facing.z * to.z);
+      key('KeyW', true);
+      key('KeyD', turn > 0.02);
+      key('KeyA', turn < -0.02);
+      requestAnimationFrame(drive);
+    };
+    drive();
+  });
+}
+
+/**
+ * Takes a picture once a page shows what is wanted, looked for every frame: `held`, your kart holding an item; `others`,
+ * another kart spun out or in a bubble within 35 m in front of the camera, 8 s or more into the race.
+ */
+async function photograph(page: Page, want: 'held' | 'others', path: string): Promise<void> {
+  await page.waitForFunction(
+    (what) => {
+      const view = window.seedCircuit.view!;
+      const items = view.online.items();
+      const race = view.online.race();
+      if (!items || !race) return false;
+      const { karts, clock } = items.state;
+      const yours = karts[race.yours]!;
+      if (what === 'held') return yours.held !== null && clock > yours.tookAt + 20;
+      // Past the crowd on the grid.
+      if (clock < 720) return false;
+      const { eye } = view.camera();
+      const { position: you } = race.karts[race.yours]!;
+      const ahead = { x: you.x - eye.x, z: you.z - eye.z };
+      return race.drawn.some(({ slot, position }) => {
+        const kart = karts[race.slots.indexOf(slot)]!;
+        const spun = kart.hitAt >= 0 && clock > kart.hitAt + 6 && clock < kart.hitAt + 25;
+        const bubble = clock < kart.bubbleUntil - 30 && clock > kart.bubbleUntil - 460;
+        const to = { x: position.x - eye.x, z: position.z - eye.z };
+        const away = Math.hypot(to.x, to.z);
+        return (spun || bubble) && away < 35 && (to.x * ahead.x + to.z * ahead.z) / (away * Math.hypot(ahead.x, ahead.z)) > 0.9;
+      });
+    },
+    want,
+    { timeout: 150_000, polling: 'raf' },
+  );
+  await page.screenshot({ path });
+}
+
+/** A watcher's picture: the camera moved on (right) to a kart in a bubble, a gust or a gale with a second and a half of it left. */
+async function photographWatched(page: Page, path: string): Promise<void> {
+  await expect(async () => {
+    const { acted, watched } = await page.evaluate(() => {
+      const { state } = window.seedCircuit.view!.online.items()!;
+      const race = window.seedCircuit.view!.online.race()!;
+      const until = state.clock + 90;
+      return { acted: race.slots.filter((_, k) => Math.max(state.karts[k]!.bubbleUntil, state.karts[k]!.gustUntil, state.karts[k]!.galeUntil) > until), watched: race.watched };
+    });
+    expect(acted.length).toBeGreaterThan(0);
+    if (!acted.includes(watched!)) await page.keyboard.press('ArrowRight');
+    expect(acted).toContain(watched);
+    await page.screenshot({ path });
+  }).toPass({ timeout: 150_000, intervals: [50] });
+}
+
 /** The results' rows as a page lists them: each kart's slot, name (without "(you)") and time, in place order. */
 async function resultRows(page: Page): Promise<{ slot: string; name: string; time: string }[]> {
   const rows = page.getByTestId('results-row');
@@ -495,7 +639,7 @@ async function serverResults(page: Page, ms: number): Promise<void> {
 }
 
 test.describe('the race on the page (M8.7d)', () => {
-  test('two players in Chromium and Firefox race seed 7 with 2 racers: each sees the other move with their name over them, the same results on both; a third page joining mid-race watches, then sits in the lobby', async ({
+  test('two players in Chromium and Firefox race seed 7 with 2 racers: each sees the other move with their name over them, the same items and results on both; a third page joining mid-race watches, then sits in the lobby', async ({
     browser,
     browserName,
   }) => {
@@ -513,6 +657,20 @@ test.describe('the race on the page (M8.7d)', () => {
       await expectPlayers(host, ['Tane (you)', 'Sam'], [1, 2]);
       await startRace(host, [host, guest], 2);
       say('racing');
+      for (const page of [host, guest]) {
+        await followItems(page);
+        // A key starts a page's sound; its item sounds are in before the first boxes.
+        await page.keyboard.press('Shift');
+        await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files)), { timeout: 15_000 }).toEqual(Array(6).fill('ready'));
+      }
+      // Its boxes on both (M9.11), all standing, no item card yet, and its key said.
+      for (const page of [host, guest]) {
+        await expect.poll(() => itemsDrawn(page)).toBeGreaterThan(0);
+        expect(await itemsDrawn(page)).toBe((await itemsOf(page))!.boxes.length);
+        await expect(itemCard(page)).toBeHidden();
+        await expect(page.getByTestId('world-hint')).toContainText('E uses an item.');
+      }
+      expect((await itemsOf(guest))!.boxes).toEqual((await itemsOf(host))!.boxes);
 
       // Four karts: two players, two racers, every page the same field in slot order; yours is your slot's.
       const hostRace0 = (await raceState(host))!;
@@ -560,6 +718,10 @@ test.describe('the race on the page (M8.7d)', () => {
       // The watcher tags both players.
       await expect.poll(async () => [...(await raceState(watcher))!.tags].sort()).toEqual(['Sam', 'Tane']);
       await watcher.screenshot({ path: 'test-results/screens/race-00007-watching.png' });
+      // It sees the race's boxes and items (M9.11), with no card and no warnings of its own.
+      await followItems(watcher);
+      await expect.poll(() => itemsDrawn(watcher)).toBeGreaterThan(0);
+      await expect(watcher.getByTestId('world-hint')).not.toContainText('item');
       // Seen from the host's lobby list: three in the room.
       expect((await state(host)).room?.players.map((p) => p.name)).toEqual(['Tane', 'Sam', 'Kiri']);
 
@@ -571,6 +733,9 @@ test.describe('the race on the page (M8.7d)', () => {
       say('the race ends in 60 s');
       for (const page of [host, guest, watcher]) await serverResults(page, 120_000);
       say('the results');
+      const [hostSaw, guestSaw, watcherSaw] = [await itemsSeen(host), await itemsSeen(guest), await itemsSeen(watcher)];
+      const [hostItems, guestItems] = [(await itemsOf(host))!, (await itemsOf(guest))!];
+      const quiet = await itemSounds(host);
       // Your row in the accent (checked before the room goes back to its lobby, `online.resultsFor` later).
       await expect(guest.getByTestId('results-row').filter({ hasText: 'Sam (you)' })).toHaveClass(/world-race-accent/);
       const rows = await resultRows(host);
@@ -578,6 +743,31 @@ test.describe('the race on the page (M8.7d)', () => {
       expect(await resultRows(guest)).toEqual(rows);
       expect(await resultRows(watcher)).toEqual(rows);
       expect(rows.map((r) => r.name).sort()).toEqual([...hostRace0.names].sort());
+      // The same items on both players' pages, to the step (M9.11): every box taken, item used and hit, and the boxes as
+      // they were left. A player whose kart took one saw it on the card and heard it (in some lanes a racer's kart takes
+      // none all race: "E tapped" has a box taken for certain).
+      const inOrder = ({ takes, uses, hits }: ItemsSeen) => ({ takes: [...takes].sort(), uses: [...uses].sort(), hits: [...hits].sort() });
+      expect(inOrder(guestSaw)).toEqual(inOrder(hostSaw));
+      expect(hostSaw.takes.length).toBeGreaterThan(0);
+      expect(hostSaw.uses.length).toBeGreaterThan(0);
+      expect(guestItems.state.boxes).toEqual(hostItems.state.boxes);
+      expect(guestItems.state.things).toEqual(hostItems.state.things);
+      for (const [page, k, saw] of [[host, hostRace0.yours, hostSaw], [guest, guestRace0.yours, guestSaw]] as const) {
+        const took = saw.takes.some((what) => what.startsWith(`${k}@`));
+        expect(saw.held.length > 0, `kart ${k}'s items on its card`).toBe(took);
+        expect((await itemSounds(page)).box > 0, `kart ${k}'s boxes heard`).toBe(took);
+        expect(saw.programs).toBeGreaterThan(0);
+        expect(saw.most, 'shaders built during the race').toBe(saw.programs);
+      }
+      // What happened while the watcher was there it saw as they did; nothing on its card, and no box of its own to hear.
+      expect(watcherSaw.takes.length + watcherSaw.uses.length).toBeGreaterThan(0);
+      for (const hit of watcherSaw.hits) expect(hostSaw.hits).toContain(hit);
+      expect([watcherSaw.held, watcherSaw.alerts]).toEqual([[], []]);
+      expect((await itemSounds(watcher)).box).toBe(0);
+      // Behind the results nothing more of them is heard, nor shown on a card.
+      expect(await itemSounds(host)).toEqual(quiet);
+      await expect(itemCard(host)).toBeHidden();
+      console.log(`items: ${hostSaw.takes.length} boxes taken, ${hostSaw.uses.length} items used, ${hostSaw.hits.length} hits; the watcher saw ${watcherSaw.hits.length}; shaders ${hostSaw.programs} and ${guestSaw.programs}`);
       // The first player in has a time; a player more than 60 s behind (a page drawing slowly in software) is placed by
       // distance with none.
       const playerRows = rows.filter((r) => r.name === 'Tane' || r.name === 'Sam');
@@ -666,6 +856,24 @@ test.describe('the race on the page (M8.7d)', () => {
     expect(['racing', 'finished']).toContain(back.phase);
     // Where it was when the page went (the server's record of it is at most a send old), not on the grid.
     expect(Math.hypot(back.position.x - was.position.x, back.position.z - was.position.z)).toBeLessThan(30);
+    // Its items are drawn at the race's own moment (M9.11), the shared clock's step, not its own steps since it came back.
+    const again = await guest.evaluate(() => ({ items: window.seedCircuit.view!.online.items()!, step: window.seedCircuit.drive!.state()!.step }));
+    expect(again.items.state.clock - again.step).toBeGreaterThan(600);
+    expect(again.items.shown!.moment).toBeGreaterThanOrEqual(again.items.state.clock - 1);
+    expect(again.items.shown!.moment).toBeLessThanOrEqual(again.items.state.clock);
+    // The next box taken is drawn gone since the step it was taken.
+    await expect
+      .poll(
+        () =>
+          guest.evaluate((back) => {
+            const { state, shown } = window.seedCircuit.view!.online.items()!;
+            const k = shown!.boxes.findIndex((box) => !box.up);
+            if (k < 0) return null;
+            return Math.abs(shown!.boxes[k]!.since - (shown!.moment - (state.boxes[k]!.backAt - back))) < 1e-6 && shown!.boxes[k]!.since <= back;
+          }, config.items.back * config.sim.stepsPerSecond),
+        { timeout: 120_000 },
+      )
+      .toBe(true);
     // It races on and finishes, with its time on the results.
     await serverResults(guest, 420_000);
     const rows = await resultRows(guest);
@@ -729,6 +937,144 @@ test.describe('the race on the page (M8.7d)', () => {
     }
     await host.context().close();
     await guest.context().close();
+    await done();
+  });
+
+  test('E tapped uses the item held, seen on the other page; a tap in the lobby or under the room’s card is not kept (M9.11)', async ({ browser, browserName }) => {
+    test.setTimeout(300_000);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    const guest = await racePage(racing);
+    // Seed 1, whose first boxes stand down the straight ahead of the grid. Neither has a stand-in: the host stays put.
+    const { link } = await hostRace(host, 1, 'Tane', '', 0, 'Normal');
+    await joinRace(guest, link, 'Sam', '', 2);
+    await guest.keyboard.press('e');
+    await startRace(host, [host, guest], 2);
+    const k = (await raceState(guest))!.yours;
+    const yours = async (page: Page) => (await itemsOf(page))!.state.karts[k]!;
+    // Under the room's card, where nothing pressed drives.
+    const tapUnderCard = async (): Promise<void> => {
+      await guest.keyboard.press('Escape');
+      await expect(body(guest)).toHaveAttribute('data-screen', 'onlineMenu');
+      await guest.keyboard.press('e');
+      await guest.keyboard.press('Escape');
+      await expect(body(guest)).toHaveAttribute('data-screen', 'online');
+      // The card's button keeps the focus, and so the keys, until the browser next draws.
+      await guest.waitForFunction(() => document.activeElement === document.body);
+    };
+    await tapUnderCard();
+    await driveToBox(guest);
+    await expect.poll(async () => (await yours(guest)).held, { timeout: 60_000 }).not.toBeNull();
+    const taken = await yours(guest);
+    await expect(guest.getByTestId('item-name')).toHaveText(ITEM_NAMES[taken.held!]);
+    await expect(guest.getByTestId('item-key')).toHaveText('E');
+    await expect(guest.getByTestId('item-hint')).toHaveText(ITEM_HINTS[taken.held!]);
+    // Kept: neither the taps before it nor one under the card now use it.
+    await tapUnderCard();
+    await guest.waitForTimeout(700);
+    expect(await yours(guest)).toMatchObject({ held: taken.held, tookAt: taken.tookAt, usedAt: -1 });
+    // Down and up again with no frame between.
+    await guest.evaluate(() => {
+      for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyE', key: 'e' }));
+    });
+    await expect.poll(async () => (await yours(guest)).used, { timeout: 10_000 }).toBe(taken.held);
+    const used = await yours(guest);
+    expect(used.held).toBeNull();
+    await expect(guest.getByTestId('item-name')).toBeHidden();
+    // The host's page has it taken and used on the same steps, and no card of its own for it.
+    await expect.poll(async () => (await yours(host)).usedAt, { timeout: 10_000 }).toBe(used.usedAt);
+    expect(await yours(host)).toMatchObject({ held: null, tookAt: used.tookAt, used: used.used });
+    await expect(itemCard(host).getByTestId('item-name')).toBeHidden();
+    await host.context().close();
+    await guest.context().close();
+    await done();
+  });
+
+  test('Items turned off in the lobby: no boxes, no card and nothing to use, on either page (M9.11)', async ({ browser, browserName }) => {
+    test.setTimeout(300_000);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const host = await racePage(racing);
+    const guest = await racePage(racing);
+    const { link } = await hostRace(host, 1, 'Tane', '&standin=normal', 2, 'Normal', LIGHT_RACE, false);
+    await joinRace(guest, link, 'Sam', '', 2);
+    await startRace(host, [host, guest], 2);
+    await expect.poll(async () => (await yourKart(guest)).phase, { timeout: 30_000 }).toBe('racing');
+    await guest.keyboard.down('w');
+    // Past the first boxes there would be, E pressed on the way.
+    for (let k = 0; k < 8; k++) {
+      await guest.keyboard.press('e');
+      await guest.waitForTimeout(1000);
+      for (const page of [host, guest]) {
+        expect(await itemsOf(page)).toBeNull();
+        expect(await itemsDrawn(page)).toBe(0);
+        await expect(itemCard(page)).toBeHidden();
+      }
+    }
+    await guest.keyboard.up('w');
+    for (const page of [host, guest]) {
+      await expect(page.getByTestId('world-hint')).not.toContainText('item');
+      expect(Object.values(await itemSounds(page)).every((count) => count === 0)).toBe(true);
+    }
+    await host.context().close();
+    await guest.context().close();
+    await done();
+  });
+
+  test('the room played in the page for `npm run perf` races with items, or without when asked (M9.11)', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'npm run perf runs in Chromium');
+    test.setTimeout(240_000);
+    const { racing, done } = await racingBrowser(browser, browserName);
+    for (const [asked, items] of [['1', true], ['0', false]] as const) {
+      const page = await racePage(racing);
+      await page.goto(`/?seed=7&${LIGHT_RACE}&bot=off&room=PERF&name=You&fakeroom=1&standin=hard&items=${asked}`);
+      await expect(body(page)).toHaveAttribute('data-online-race', 'racing', { timeout: 90_000 });
+      if (items) {
+        await expect.poll(() => itemsDrawn(page), { timeout: 30_000 }).toBeGreaterThan(0);
+        // The friends' items reach the page: something of theirs on the road soon after "go".
+        await expect.poll(async () => (await itemsOf(page))!.shown!.things.length, { timeout: 40_000 }).toBeGreaterThan(0);
+      } else {
+        expect(await itemsOf(page)).toBeNull();
+        expect(await itemsDrawn(page)).toBe(0);
+      }
+      await page.context().close();
+    }
+    await done();
+  });
+
+  test('pictures of an online race with items on seeds 1, 7 and 42: yours with the card, another kart hit or in a bubble, and a watcher’s (M9.11)', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'pictures in Chromium only');
+    test.setTimeout(1_200_000);
+    const FULL = { width: 1280, height: 720 };
+    const { racing, done } = await racingBrowser(browser, browserName);
+    const WHOLE = 'quality=high&still=1&dev=1';
+    for (const seed of [1, 7, 42]) {
+      const shots = (name: string) => `test-results/screens/online-items-${pad(seed)}-${name}.png`;
+      // Your view: driven to a box, as a racer in some lanes takes none.
+      const host = await racePage(racing);
+      const guest = await racePage(racing, FULL);
+      const first = await hostRace(host, seed, 'Tane', '&standin=normal', 0, 'Normal');
+      await joinRace(guest, first.link, 'Sam', '', 2, WHOLE);
+      await startRace(host, [host, guest], 2);
+      await driveToBox(guest);
+      await photograph(guest, 'held', shots('held'));
+      for (const page of [host, guest]) await page.context().close();
+      // A watcher's, of a race with racers.
+      const racer = await racePage(racing);
+      const watcher = await racePage(racing, FULL);
+      const second = await hostRace(racer, seed, 'Tane', '&standin=normal', 7, 'Normal');
+      await startRace(racer, [racer], 1);
+      await watcher.goto(`${second.link}&${WHOLE}&name=Kiri`);
+      await expect(body(watcher)).toHaveAttribute('data-online-race', 'watching', { timeout: 60_000 });
+      await expect(body(watcher)).toHaveAttribute('data-item-models', 'ready', { timeout: 60_000 });
+      await photographWatched(watcher, shots('watching'));
+      for (const page of [racer, watcher]) await page.context().close();
+      // Another kart's: among seven friends with items in plenty (`npm run perf`'s room), one near you is soon hit or in a bubble.
+      const pack = await racePage(racing, FULL);
+      await pack.goto(`/?seed=${seed}&${WHOLE}&bot=off&room=PERF&name=You&fakeroom=1&standin=hard&items=1`);
+      await expect(body(pack)).toHaveAttribute('data-online-race', 'racing', { timeout: 90_000 });
+      await photograph(pack, 'others', shots('others'));
+      await pack.context().close();
+    }
     await done();
   });
 
