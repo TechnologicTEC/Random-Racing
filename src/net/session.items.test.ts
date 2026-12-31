@@ -42,6 +42,11 @@ const press = (h: OnlineHarness, p: OnlinePlayer): void => {
   h.frame();
   p.input = before;
 };
+/** Seaweed of nobody's making laid under a kart, on the computers given: it is hit on the next step of the one that drives it. */
+const weedUnder = (h: OnlineHarness, on: readonly OnlinePlayer[], driver: OnlinePlayer, slot: number, owner: number, id: number): void => {
+  const { along, off } = driver.session!.itemKarts()[driver.session!.kartOf(slot)]!;
+  for (const p of on) p.link.give([{ type: 'use', slot: owner, time: h.now() - 2000, item: itemNumber('seaweed'), id, along, off, other: 0 }]);
+};
 /** A slot's kart as one player's computer has its items. */
 const itemsOf = (p: OnlinePlayer, slot: number): KartItems => p.session!.items()!.karts[p.session!.kartOf(slot)]!;
 const pastGo = (h: OnlineHarness, ms: number): void => h.until(() => h.now() > h.players[0]!.race!.startAt + ms, 20_000);
@@ -253,6 +258,144 @@ describe('items in an online race (M9.10)', () => {
     ben.link.reconnect();
     h.wait(600);
     expect([itemsOf(ben, 1).held, itemsOf(ben, 3).held]).toEqual(['gull', null]);
+    // What the others did meanwhile he missed, and it rights itself when the Seaweed's time is up: he has none of it, they do.
+    expect(ana.session!.items()!.things).toEqual(cat.session!.items()!.things);
+    expect([ana, ben].map((p) => p.session!.items()!.things.length)).toEqual([1, 0]);
+    h.free();
+  }, 60_000);
+
+  it.each([true, false])('tells what happened while it was cut off once it is back, whether the link noticed (%s): its hit clears the road and its Seaweed is there for all', (noticed) => {
+    const h = room(PARKED.slice(0, 3));
+    const [ana, ben, cat] = h.players as [OnlinePlayer, OnlinePlayer, OnlinePlayer];
+    pastGo(h, 2500);
+    give(h, cat, 'seaweed');
+    give(h, ana, 'gull');
+    h.wait(300);
+    cat.link.cut(noticed);
+    h.wait(100);
+    weedUnder(h, h.players, cat, 3, 1, 77);
+    h.frame();
+    press(h, cat);
+    h.wait(1200);
+    press(h, cat);
+    h.wait(1000);
+    // Hit first, then its own Seaweed dropped once it could: nobody else knows of either.
+    expect(itemsOf(cat, 3).hitAt).toBeGreaterThan(0);
+    expect(cat.session!.items()!.things.map((thing) => cat.session!.slots[thing.owner])).toEqual([3]);
+    for (const p of [ana, ben]) expect(p.session!.items()!.things.map((thing) => p.session!.slots[thing.owner]), p.name).toEqual([1]);
+    cat.link.reconnect();
+    h.wait(600);
+    same(h);
+    expect(ana.session!.items()!.things).toEqual([expect.objectContaining({ kind: 'seaweed', owner: 2 })]);
+    expect(itemsOf(ana, 3).hitAt).toBeGreaterThan(0);
+    // Each told once, in order, and none again later.
+    h.wait(1000);
+    expect(h.relay.events.flatMap((e) => e.events.map((event) => [e.from, event.type]))).toEqual([['Cat', 'hit'], ['Cat', 'use']]);
+    h.free();
+  }, 60_000);
+
+  it('counts news told twice once: a line that breaks just after it carried some does not bring a spent thing back', () => {
+    const h = room(PARKED.slice(0, 2));
+    const [ana, ben] = h.players as [OnlinePlayer, OnlinePlayer];
+    pastGo(h, 200);
+    give(h, ben, 'seaweed');
+    h.wait(200);
+    press(h, ben);
+    // Taken by the server, its answer not yet back.
+    h.until(() => h.relay.events.length > 0, 500);
+    ben.link.cut();
+    h.wait(200);
+    const [weed] = ana.session!.items()!.things;
+    expect(weed).toMatchObject({ kind: 'seaweed', owner: 1 });
+    // Ana drives over it, as she tells everyone (given here), and Ben has used something else since.
+    ana.link.give([{ type: 'block', slot: 1, time: h.now(), item: itemNumber('seaweed'), id: weed!.id, along: 0, off: 0, other: 2 }]);
+    ana.link.give([{ type: 'use', slot: 2, time: h.now(), item: itemNumber('gust'), id: 0, along: 0, off: 0, other: 0 }]);
+    h.wait(100);
+    expect(ana.session!.items()!.things).toEqual([]);
+    ben.link.reconnect();
+    h.wait(600);
+    expect(h.relay.events.filter((e) => e.from === 'Ben').length).toBeGreaterThan(1);
+    expect(ana.session!.items()!.things).toEqual([]);
+    h.free();
+  }, 60_000);
+
+  it('sends a long backlog no faster than the server takes it, and none too old to be taken', () => {
+    const h = room(PARKED.slice(0, 2));
+    const [ana, ben] = h.players as [OnlinePlayer, OnlinePlayer];
+    pastGo(h, 200);
+    ben.link.cut();
+    give(h, ben, 'bubble');
+    h.frame();
+    press(h, ben);
+    const old = itemsOf(ben, 2).usedAt;
+    h.wait(8000);
+    const used: number[] = [];
+    for (let k = 0; k < 45; k++) {
+      give(h, ben, 'gust');
+      h.frame();
+      press(h, ben);
+      used.push(itemsOf(ben, 2).usedAt);
+    }
+    expect(new Set(used).size).toBe(45);
+    ben.link.reconnect();
+    h.wait(3000);
+    const zero = ana.race!.startAt - config.sim.race.countdown * 1000;
+    const told = h.relay.events.flatMap((e) => e.events.map((event) => Math.round(((event.time - zero) * stepsPerSecond) / 1000)));
+    expect(told).toEqual(used);
+    expect(told).not.toContain(old);
+    expect(h.relay.closes.map((c) => c.why)).toEqual(['closed']);
+    expect(itemsOf(ana, 2).usedAt).toBe(used.at(-1));
+    h.free();
+  }, 60_000);
+
+  it("a host whose tab is hidden with a racer's news unsent forgets it, and keeps what it had told: all have the same", () => {
+    const h = room(PARKED.slice(0, 2), { racers: 2 });
+    const [ana, ben] = h.players as [OnlinePlayer, OnlinePlayer];
+    pastGo(h, 2500);
+    const [first, second] = ana.race!.racers as [number, number];
+    weedUnder(h, h.players, ana, first, 2, 71);
+    h.wait(400);
+    for (const p of h.players) expect(itemsOf(p, first).hitAt, p.name).toBeGreaterThan(0);
+    // The other one hit on a step that sends nothing, the last before the tab is hidden.
+    h.until(() => ana.session!.items()!.clock % config.online.sendEvery === 0, 200);
+    weedUnder(h, h.players, ana, second, 2, 72);
+    h.frame();
+    expect(itemsOf(ana, second).hitAt).toBe(ana.session!.items()!.clock);
+    expect(ana.session!.items()!.things).toEqual([]);
+    ana.running = false;
+    h.wait(2600);
+    expect(ben.session!.host).toBe(true);
+    ana.running = true;
+    h.wait(300);
+    expect(ana.session!.host).toBe(false);
+    expect(itemsOf(ana, second).hitAt).toBe(-1);
+    expect(itemsOf(ana, first).hitAt).toBeGreaterThan(0);
+    expect(ana.session!.items()!.things.map((thing) => thing.id)).toEqual([72]);
+    same(h);
+    h.free();
+  }, 60_000);
+
+  it.each([true, false])("a host cut off for some seconds (noticed: %s) forgets what it decided for the racers meanwhile, and tells what happened to its own kart", (noticed) => {
+    const h = room(PARKED.slice(0, 2), { racers: 1 });
+    const [ana, ben] = h.players as [OnlinePlayer, OnlinePlayer];
+    pastGo(h, 2200);
+    const [racer] = ana.race!.racers as [number];
+    give(h, ana, 'seaweed');
+    h.wait(200);
+    ana.link.cut(noticed);
+    h.wait(100);
+    weedUnder(h, h.players, ana, racer, 2, 73);
+    press(h, ana);
+    h.wait(300);
+    expect(itemsOf(ana, racer).hitAt).toBeGreaterThan(0);
+    h.wait(2000);
+    expect(ben.session!.host).toBe(true);
+    ana.link.reconnect();
+    h.wait(600);
+    expect(ana.session!.host).toBe(false);
+    expect(itemsOf(ana, racer).hitAt).toBe(-1);
+    expect(ana.session!.items()!.things.map((thing) => ana.session!.slots[thing.owner])).toEqual([2, 1]);
+    same(h);
     h.free();
   }, 60_000);
 

@@ -107,6 +107,16 @@ export interface Racing {
   hear(news: readonly ItemNews[]): void;
   /** What has happened to the karts driven here since this was last asked, for the other computers and the sounds. */
   tell(): ItemNews[];
+  /**
+   * Online: news from `tell` that is settled, as every other computer has it or never needs it. Until then the race can
+   * go back on it (`forget`).
+   */
+  settle(news: readonly ItemNews[]): void;
+  /**
+   * Online: goes back on news from `tell`, not yet settled, that the others will never hear of (decided for the racers
+   * after the room had made another computer the host): the items are as if it had not happened, and all else had.
+   */
+  forget(news: readonly ItemNews[]): void;
   /** The field's fingerprint; with items, theirs mixed in after it. */
   hash(): string;
   /** Hands the physics engine's memory back. */
@@ -208,6 +218,17 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
   /** What the records of karts driven elsewhere say of their items, for the next step. */
   let corrections: { k: number; told: ItemsTold }[] = [];
   const nobody = remote.map(() => false);
+  /**
+   * In a race with karts moved from the network, what is needed to go back on news told and not settled (`unsettled`): the
+   * items before the first of it, and all news counted since, in order. Null and none while all is settled.
+   */
+  const unsettled = new Set<ItemNews>();
+  let before: ItemsState | null = null;
+  let since: ItemNews[] = [];
+  const settled = (news: readonly ItemNews[]): void => {
+    for (const one of news) unsettled.delete(one);
+    if (unsettled.size === 0) [before, since] = [null, []];
+  };
   const passSteps = Math.round(cfg.racers.passThrough * cfg.sim.stepsPerSecond);
   /** Every kart as the items' rules see it, the button as it was on the last step. */
   const seen = (states: readonly CarState[]): ItemKart[] => {
@@ -258,6 +279,11 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
         if (!judged[k] && karts[k]!.racing) items = withKart(items, k, corrected(items.karts[k]!, record));
       }
       corrections = [];
+      if (setup.remote && (before || next.told.length)) {
+        before ??= now;
+        since.push(...heard, ...next.told);
+        for (const one of next.told) unsettled.add(one);
+      }
       heard = [];
       told.push(...next.told);
       field.step(inputs, next.aids);
@@ -291,6 +317,15 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
       const news = told;
       told = [];
       return news;
+    },
+    settle: settled,
+    forget(news) {
+      if (!itemRules || !items || !before || !news.length) return;
+      const gone = new Set(news);
+      since = since.filter((one) => !gone.has(one));
+      // News alone makes the state (`rules.ts`), so counting the rest again from there gives what the others have.
+      items = stepItems(before, { clock: items.clock, karts: seen(field.states()), judged: nobody, heard: since }, itemRules).state;
+      settled(news);
     },
     hash() {
       if (!items) return field.hash();

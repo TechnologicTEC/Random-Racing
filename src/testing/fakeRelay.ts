@@ -58,8 +58,11 @@ export interface FakeLink extends Link {
   readonly token: string | null;
   readonly state: LinkStatus['state'];
   readonly received: Received;
-  /** Cut off from now: nothing gets through either way, what is on its way included. */
-  cut(): void;
+  /**
+   * Cut off from now: nothing gets through either way, what is on its way included. The link says so (`connecting`),
+   * unless `noticed` is false: a dead line the page still takes for open until it connects again.
+   */
+  cut(noticed?: boolean): void;
   /** The cut over: connects again with its token (`hello` with it), as the page's link does after a drop. */
   reconnect(): void;
   /** The page thrown away: its socket closes after what it already sent, with no `leave`. Nothing more reaches it. */
@@ -270,9 +273,11 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
       link.welcomeToken = message.token;
     } else if (message.type === 'pong') link.pongs += 1;
     else if (message.type === 'refused') link.welcomeToken = null;
+    // Open first, then the welcome told, then what waited: in the order of the page's link (`online.ts`).
+    const opened = message.type === 'welcome' && link.status.state !== 'open';
+    if (opened) setStatus(link, { state: 'open' });
     for (const handler of link.messageHandlers) handler(message, at);
-    if (message.type === 'welcome' && link.status.state !== 'open') {
-      setStatus(link, { state: 'open' });
+    if (opened) {
       const kept = link.kept;
       link.kept = [];
       for (const m of kept) toServer(link, m);
@@ -416,15 +421,17 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
         },
         onStatus(handler: (status: LinkStatus) => void) {
           link.statusHandlers.push(handler);
+          handler(link.status);
         },
         close() {
           if (link.conn && link.welcomed) toServer(link, { type: 'leave' });
           closeSocket(link);
           setStatus(link, { state: 'closed', why: 'left' });
         },
-        cut() {
+        cut(noticed = true) {
           if (link.conn) link.conn.lost = true;
           link.cutOff = true;
+          if (!noticed) return;
           link.welcomed = false;
           setStatus(link, { state: 'connecting' });
         },
