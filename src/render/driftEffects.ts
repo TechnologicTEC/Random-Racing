@@ -12,8 +12,8 @@ import { FLAME, SPARK, SPARK_HOT, toLinear, type Rgb } from './palette';
  * +x, the roof +y.
  */
 
-/** Which picture a sprite is drawn with (`public/effects/`): a spark's streak, a bright star, a soft glow, a flame jet, a puff of smoke. */
-export type SpriteKind = 'streak' | 'star' | 'glow' | 'flame' | 'smoke';
+/** Which picture a sprite is drawn with (`public/effects/`): a spark's streak, a bright star, a soft glow, a flame jet, a puff of smoke, a streak of wind (M9.5). */
+export type SpriteKind = 'streak' | 'star' | 'glow' | 'flame' | 'smoke' | 'wind';
 
 /** One sprite: a picture facing the camera, `width` across and `length` along `axis` (both halves), or round with no axis. */
 export interface Sprite {
@@ -77,7 +77,7 @@ export function driftSprites(input: EffectInput, look: KartViewConfig, boosts: r
   const tier = drift.boostTier;
   if (drift.boostLeft > 0 && tier !== 0) {
     burst(input, tier, boosts[tier - 1] - drift.boostLeft, look, out);
-    flame(drift, input.step, look, out);
+    boostFlame(drift, input.step, look, out);
   }
   return out;
 }
@@ -174,9 +174,9 @@ function burst({ rear }: EffectInput, tier: 1 | 2 | 3, age: number, look: KartVi
 /**
  * Two jets pointing back from the exhaust and out to their own sides in the tier's colour, each with a pale core and a
  * flare where it leaves: level, splayed out so the chase camera straight behind sees their length (M6.5c; the lift
- * taken out at check-in 2, Tane: straight back).
+ * taken out at check-in 2, Tane: straight back). An item's boost burns the same (`kartItems.ts`, M9.5).
  */
-function flame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite[]): void {
+export function boostFlame(drift: DriftView, step: number, look: KartViewConfig, out: Sprite[]): void {
   const length = flameLength(drift, step, look);
   const tier = drift.boostTier as 1 | 2 | 3;
   const { width, core, spread, splay } = look.flame;

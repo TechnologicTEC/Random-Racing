@@ -92,12 +92,14 @@ export interface RacingAddress {
   grid: number | null;
   /** `standin=easy`, `normal` or `hard`: your kart driven by a racer of that skill (M7.6, for `npm run perf`). */
   standIn: Skill | null;
+  /** `items=1` or `items=0`: with item boxes or without (M9.7), whatever the settings say. */
+  items: boolean | null;
 }
 
 const SKILL_WORDS: readonly Skill[] = ['easy', 'normal', 'hard'];
 
 /**
- * Reads `racers=`, `skill=`, `grid=` and `standin=`: the race `mode=racers` opens, and `grid=` your place in every race
+ * Reads `racers=`, `skill=`, `items=`, `grid=` and `standin=`: the race `mode=racers` opens, and `grid=` your place in every race
  * against the racers (for tests); `standin=` hands your kart in the race `mode=racers` opens to a racer (M7.6, for tests).
  */
 export function racingAddress(params: URLSearchParams): RacingAddress {
@@ -110,11 +112,13 @@ export function racingAddress(params: URLSearchParams): RacingAddress {
   const grid = whole('grid');
   const skill = params.get('skill');
   const standIn = params.get('standin');
+  const items = params.get('items');
   return {
     racers: racers !== null && racers >= 1 && racers <= 7 ? racers : null,
     skill: SKILL_WORDS.includes(skill as Skill) ? (skill as Skill) : null,
     grid: grid !== null && grid >= 1 ? grid : null,
     standIn: SKILL_WORDS.includes(standIn as Skill) ? (standIn as Skill) : null,
+    items: items === '1' ? true : items === '0' ? false : null,
   };
 }
 

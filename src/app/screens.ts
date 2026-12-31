@@ -3,7 +3,7 @@ import { formatSeedCode } from '../core/seedCode';
 import { normaliseCode } from '../net/protocol';
 import type { PlayerView, RaceView, RoomSettings, RoomView } from '../net/types';
 import type { Skill } from '../sim/racers';
-import { settingRow, SKILLS, skillName, type SettingRow, type Settings } from './settings';
+import { DEFAULT_SETTINGS, itemsName, settingRow, SKILLS, skillName, type SettingRow, type Settings } from './settings';
 
 /**
  * The screens of the 3D page as a pure state machine (M4.4): the title, a new island loading, a race (its countdown
@@ -23,7 +23,7 @@ export type Screen =
   | { name: 'title' }
   /** The Single player card (M7.5a): its three modes, a race against the racers, the time trial and free driving (M7.7a). */
   | { name: 'single' }
-  /** The Race card (M7.7a), opened from the Single player card's Race: the racers and their skill, and Start. */
+  /** The Race card (M7.7a), opened from the Single player card's Race: the racers, their skill and the items, and Start. */
   | { name: 'raceSetup' }
   /**
    * A new island on its way from the worker. It comes in on the title card (Tane, M4.0: the plain address and N open
@@ -422,18 +422,18 @@ export interface SingleRow {
   /** The move a choice makes; null for a setting. */
   move: Move | null;
   /** The setting a row changes (as on the settings card: left, right, and Enter a step on); null for a choice. */
-  setting: Extract<SettingRow, 'racers' | 'skill'> | null;
+  setting: Extract<SettingRow, 'racers' | 'skill' | 'items'> | null;
   /** What is typed on the row (M8.7a): your name, or a room's code to join. Only on rows typed in. */
   typed?: 'name' | 'code';
   /**
-   * The room's setting the row changes (M8.7a, the host's lobby): left and right step the racers and skill
-   * (`changeRoomSetting`) and choose the island, sent to the server, never the player's own settings. Only on those rows.
+   * The room's setting the row changes (M8.7a, the host's lobby): left and right step the racers, skill and
+   * items (`changeRoomSetting`) and choose the island, sent to the server, never the player's own settings. Only on those rows.
    */
   room?: RoomRow;
 }
 
 /** The room's settings on the host's lobby (M8.7a). */
-export type RoomRow = 'island' | 'racers' | 'skill';
+export type RoomRow = 'island' | 'racers' | 'skill' | 'items';
 
 const choiceRow = (label: string, note: string, m: Move, mode = false): SingleRow => ({ label, mode, note, move: m, setting: null });
 
@@ -450,13 +450,13 @@ export function singleCard(_settings: Settings): SingleRow[] {
   ];
 }
 
-/** The Race card's rows, in order (M7.7a): the Racers and Skill settings with their values, Start, Back. */
+/** The Race card's rows, in order (M7.7a): the Racers, Skill and Items (M9.7) settings with their values, Start, Back. */
 export function raceSetupCard(settings: Settings): SingleRow[] {
-  const setting = (row: 'racers' | 'skill'): SingleRow => {
+  const setting = (row: 'racers' | 'skill' | 'items'): SingleRow => {
     const view = settingRow(settings, row);
     return { label: view.label, mode: false, note: view.value, move: null, setting: row };
   };
-  return [setting('racers'), setting('skill'), choiceRow('Start', '', 'racers'), choiceRow('Back', '', 'back')];
+  return [setting('racers'), setting('skill'), setting('items'), choiceRow('Start', '', 'racers'), choiceRow('Back', '', 'back')];
 }
 
 /**
@@ -507,13 +507,14 @@ export interface LobbyRoom {
 const leaveRow = (): SingleRow => choiceRow('Leave room', '', 'leave');
 
 /**
- * The lobby's rows, in order (M8.7a). The host's: the Island, Racers and Skill rows (the room's settings, left and right
- * change them), Start race, Leave room. Everyone else's: Leave room alone, the room's settings shown as lines
+ * The lobby's rows, in order (M8.7a). The host's: the Island, Racers, Skill and Items rows (the room's settings, left and
+ * right change them), Start race, Leave room. Everyone else's: Leave room alone, the room's settings shown as lines
  * (`roomSettingLines`) with who they wait for (`waitingFor`).
  */
 export function lobbyCard(view: RoomView, slot: number): SingleRow[] {
   if (!isHost(view, slot)) return [leaveRow()];
-  const rows: RoomRow[] = ['island', 'racers', 'skill'];
+  // In the order of the lines, which they are paired with.
+  const rows: RoomRow[] = ['island', 'racers', 'skill', 'items'];
   return [
     ...roomSettingLines(view).map((line, k): SingleRow => ({ label: line.label, mode: false, note: line.value, move: null, setting: null, room: rows[k]! })),
     choiceRow('Start race', '', 'startOnline'),
@@ -521,13 +522,14 @@ export function lobbyCard(view: RoomView, slot: number): SingleRow[] {
   ];
 }
 
-/** The room's island, racers and skill as the lobby says them (M8.7a): the island by its code (`v1-48213`). */
+/** The room's island, racers, skill and items as the lobby says them (M8.7a): the island by its code (`v1-48213`). */
 export function roomSettingLines(view: RoomView): Array<{ label: string; value: string }> {
-  const { seed, version, racers, skill } = view.settings;
+  const { seed, version, racers, skill, items } = view.settings;
   return [
     { label: 'Island', value: formatSeedCode(seed, version) },
     { label: 'Racers', value: String(racers) },
     { label: 'Skill', value: skillName(skill) },
+    { label: 'Items', value: itemsName(items) },
   ];
 }
 
@@ -575,8 +577,8 @@ export function roomRacersMost(view: RoomView, cfg: { online: Pick<OnlineConfig,
 
 /**
  * The room's settings after one step on the host's lobby (M8.7a; 1 right, -1 left): the racers one more or fewer, held
- * from 0 to the places left by `players`; the skill easier or harder, held at the ends. The island is chosen by the page.
- * The settings given are never changed.
+ * from 0 to the places left by `players`; the skill easier or harder, held at the ends; the items on or off, either
+ * way (M9.7). The island is chosen by the page. The settings given are never changed.
  */
 export function changeRoomSetting(
   settings: RoomSettings,
@@ -585,12 +587,18 @@ export function changeRoomSetting(
   players: number,
   cfg: { online: Pick<OnlineConfig, 'maxPlayers'> } = config,
 ): RoomSettings {
-  if (row === 'skill') {
-    const k = Math.min(SKILLS.length - 1, Math.max(0, SKILLS.indexOf(settings.skill) + step));
-    return { ...settings, skill: SKILLS[k]! };
+  switch (row) {
+    case 'racers': {
+      const most = Math.max(0, cfg.online.maxPlayers - players);
+      return { ...settings, racers: Math.min(most, Math.max(0, settings.racers + step)) };
+    }
+    case 'skill': {
+      const k = Math.min(SKILLS.length - 1, Math.max(0, SKILLS.indexOf(settings.skill) + step));
+      return { ...settings, skill: SKILLS[k]! };
+    }
+    case 'items':
+      return { ...settings, items: !settings.items };
   }
-  const most = Math.max(0, cfg.online.maxPlayers - players);
-  return { ...settings, racers: Math.min(most, Math.max(0, settings.racers + step)) };
 }
 
 /** What the server's race means for you (M8.7a): `go` when it has you as a player, `watch` otherwise (joined late, or still loading). */
@@ -626,38 +634,39 @@ export function cardRows(screen: Screen, settings: Settings, room?: LobbyRoom | 
  * other on its first.
  */
 export function firstChoice(screen: Screen, settings?: Settings, room?: LobbyRoom | null): number {
-  if (screen.name === 'raceSetup') return 2;
+  if (screen.name === 'raceSetup') return Math.max(0, raceSetupCard(settings ?? DEFAULT_SETTINGS).findIndex((row) => row.move === 'racers'));
   if (screen.name === 'multiplayer') return settings && settings.name !== '' ? 1 : 0;
   if (screen.name === 'lobby' && room) return Math.max(0, lobbyCard(room.view, room.slot).findIndex((row) => row.move === 'startOnline'));
   return 0;
 }
 
-/** How a race against the racers is set up (M7.5a): how many, how well they drive, and your place on the grid (0 the front). */
+/** How a race against the racers is set up (M7.5a): how many, how well they drive, your place on the grid (0 the front), and whether it has item boxes (M9.7). */
 export interface RaceSetup {
   racers: number;
   skill: Skill;
   yourSlot: number;
+  items: boolean;
   /** Your kart driven by a racer of this skill (`standin=`, M7.6, for tests); only in the race the address opens. */
   standIn?: Skill;
 }
 
 /**
  * The setup of the race against the racers a move leads to (M7.5a), or null when it leads off such a race. Start on the
- * Race card (M7.7a) starts a new one: the racers and skill set, and your place drawn by the page among all the karts
+ * Race card (M7.7a) starts a new one: the racers, skill and items set, and your place drawn by the page among all the karts
  * (`draw(karts)`, a slot from 0; the simulation never draws a number). Every other move on such a race keeps the race's
- * own, so Restart and Race again keep its racers, skill and place even when the settings were changed on its pause card:
+ * own, so Restart and Race again keep its racers, skill, items and place even when the settings were changed on its pause card:
  * those are for the next race from the Race card. A move the screen does not allow changes nothing.
  */
 export function setupAfter(
   m: Move,
   before: Screen,
   current: RaceSetup | null,
-  wanted: Pick<Settings, 'racers' | 'skill'>,
+  wanted: Pick<Settings, 'racers' | 'skill' | 'items'>,
   draw: (karts: number) => number,
 ): RaceSetup | null {
   const next = move(before, m);
   if (!next) return current;
   if (!againstRacers(next)) return null;
-  if (m === 'racers') return { racers: wanted.racers, skill: wanted.skill, yourSlot: draw(wanted.racers + 1) };
+  if (m === 'racers') return { racers: wanted.racers, skill: wanted.skill, yourSlot: draw(wanted.racers + 1), items: wanted.items };
   return current;
 }

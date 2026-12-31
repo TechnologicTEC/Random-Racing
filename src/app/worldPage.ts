@@ -21,7 +21,11 @@ import { easeShare, effectShare, fadeSprites, ghostPose, kartPose, packShare, sl
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
+import { loadItemModels } from '../render/itemModels';
+import type { ItemModelKind } from '../render/itemShapes';
+import { itemsAddress, itemsKarts, madeUpItems, type MadeUpItems } from '../render/madeUpItems';
 import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
+import type { Shape } from '../render/treeShapes';
 import { remoteCar, shownKart, slotColour, type ShownKart } from '../render/remoteKarts';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
@@ -72,7 +76,7 @@ import {
   type SingleRow,
 } from './screens';
 import { createRoom, createServerLink } from './online';
-import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
+import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, sameRoomSettings, slotCss, type RoomFollow } from './lobby';
 import { createClock } from '../net/clock';
 import { normaliseCode } from '../net/protocol';
 import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
@@ -340,7 +344,7 @@ const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, E
 /** On the Single player card (M7.5a), whose corner card stands aside. */
 const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
 /** On the Race card (M7.7a). */
-const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers, skill and items, Enter picks, Esc goes back.';
 /** On the Multiplayer card (M8.7c). */
 const MULTIPLAYER_KEYS = 'Up and down choose, Enter picks, Esc goes back. Type your name and a room’s code in their boxes.';
 /** On the name card a room's link opens with no name kept (M8.7c). */
@@ -417,6 +421,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const look = params.get('look') ?? '';
   // M8.7b's test address, with `dev=1` only: `look=pack` (`names=1`, `fade=N`, `watch=N`), made-up karts from the network.
   const pack = packAddress(params, dev);
+  // M9.5's, the same way: `look=items` (`view=far` or `view=tunnel`, `you=bubble`, `hit`, `gust` or `gale`), a made-up race's item boxes, items and friends.
+  const itemsScene = itemsAddress(params, dev);
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
   const askedTime = parseClock(params.get('time') ?? '');
@@ -516,6 +522,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   };
   /** The drift effects' pictures, once loaded: kept, so a view rebuilt for another quality level has them too. */
   let effectTextures: EffectTextures | null = null;
+  /** The item boxes' and items' own shapes, once loaded (M9.5): kept the same way. */
+  const itemModels = new Map<ItemModelKind, Shape>();
   /** Builds the 3D view for a quality level, with the parts the address asked for. */
   // `shadowSky=0.5` tries another share of the sky's light for shadows to take, for judging by eye.
   const askedSky = Number(params.get('shadowSky'));
@@ -531,6 +539,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     made.setShadowsShown(shownParts.shadows);
     made.setBloom(shownParts.bloom);
     if (effectTextures) made.setEffectTextures(effectTextures);
+    for (const [kind, shape] of itemModels) made.setItemModel(kind, shape);
     document.body.dataset.worldQuality = level;
     return made;
   };
@@ -555,6 +564,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         // The effects are still drawn, as soft dots.
         document.body.dataset.effects = 'failed';
       });
+  };
+  /**
+   * The item boxes' and items' model files (M9.5), fetched beside the effects' pictures and for the same reason: nothing
+   * the title waits for grows. Until each is in, and for good if it never comes, its plain stand-in is drawn.
+   */
+  document.body.dataset.itemModels = 'loading';
+  let itemsAsked = false;
+  const loadItems = (): void => {
+    if (itemsAsked) return;
+    itemsAsked = true;
+    void loadItemModels(import.meta.env.BASE_URL, (kind, shape) => {
+      itemModels.set(kind, shape);
+      view.setItemModel(kind, shape);
+      dirty = true;
+    }).then((missing) => {
+      document.body.dataset.itemModels = missing.length === 0 ? 'ready' : `missing ${missing.sort().join(' ')}`;
+    });
   };
   // Ghosts and favourites (M5.2): kept by the browser, or in memory if it refuses; `data-storage` says which.
   document.body.dataset.storage = 'opening';
@@ -622,6 +648,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           racers: asked.racers ?? settings.racers,
           skill: asked.skill ?? settings.skill,
           yourSlot: drawSlot((asked.racers ?? settings.racers) + 1),
+          items: asked.items ?? settings.items,
           ...(asked.standIn ? { standIn: asked.standIn } : {}),
         }
       : null;
@@ -828,10 +855,21 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     view.setKarts(packShown(packMade.pack, restingKart, tuned, shownEye));
     view.setNames(packMade.pack.tags, config.online.tagRange);
   };
-  /** The watching camera on the made-up kart `watch=N` names, or null. */
+  /** The made-up race's items (M9.5, `look=items` with `dev=1`), and the friends among them; none in a tunnel on an island without one. */
+  let itemsMade: { world: WorldResult; items: MadeUpItems | null } | null = null;
+  const drawItems = (): void => {
+    if (!itemsScene || !shown || !restingKart) return;
+    if (itemsMade?.world !== shown) itemsMade = { world: shown, items: madeUpItems(shown, tuned, itemsScene.view) };
+    view.setKarts(itemsMade.items ? itemsKarts(itemsMade.items, restingKart, tuned, shownEye) : []);
+    view.setItems(itemsMade.items?.shown ?? null);
+  };
+  /** The watching camera on the made-up kart `watch=N` names (or the made-up items' own, in a tunnel), or null. */
   let packWatching: Watching | null = null;
   const packWatch = (): ChaseView | null => {
-    const kart = pack?.watch && packMade ? packMade.pack.karts.find((made) => made.slot === pack.watch) : undefined;
+    const kart =
+      pack?.watch && packMade
+        ? packMade.pack.karts.find((made) => made.slot === pack.watch)
+        : itemsMade?.items?.karts.find((made) => made.kart.slot === itemsMade?.items?.watch)?.kart;
     if (!kart) return null;
     packWatching = watchFrame(packWatching, kart.slot, kart, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
     return packWatching.view;
@@ -932,7 +970,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const yourSmoke = net ? net.yourSmoke : (smoke[0] ?? 1);
     const trail = online ? onlineDrawing.recent() : driving.recent();
     const drawnAt = online ? onlineDrawing.moment() : driving.moment();
-    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step), yourSmoke) : null;
+    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step, itemsScene?.you ?? undefined), yourSmoke) : null;
     const yourPose = pose && !shownParts.effects ? { ...pose, sprites: [] } : pose;
     if (online && net) {
       // Online your kart is in your room slot's colour, as the others see it (slot 1 the kart's own): drawn first among the
@@ -948,6 +986,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
     drawRacers(others, smoke);
     drawPack();
+    drawItems();
     if (online) drawWatchCard(online);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
@@ -1040,6 +1079,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const afterEngine = (world: WorldResult): void => {
     loadEffects();
+    loadItems();
     if (shown === world && (screen.name === 'title' || screen.name === 'race') && !againstRacers(screen)) askBot(world);
   };
   /** Whether a car setting has been moved on the tuning panel since the simulation was last built, and how many times it has been. */
@@ -2706,7 +2746,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const sendRoomSettings = (next: RoomSettings): void => {
     const now = room?.view()?.settings;
     if (!room || !now) return;
-    if (now.seed === next.seed && now.version === next.version && now.racers === next.racers && now.skill === next.skill) return;
+    if (sameRoomSettings(now, next)) return;
     room.setSettings(next);
   };
   /** The host's Start race: the server starts the race once everyone has the island (or after 15 s) and says "go". */

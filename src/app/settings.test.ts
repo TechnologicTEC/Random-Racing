@@ -43,11 +43,11 @@ const refused: Pick<Storage, 'getItem' | 'setItem'> = {
 };
 
 const [earliest, latest] = config.world.sky.hours;
-const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far', racers: 3, skill: 'hard', name: 'Tane' };
+const changed: Settings = { quality: 'low', music: 30, effects: 70, muted: true, time: 'sunset', camera: 'far', racers: 3, skill: 'hard', items: false, name: 'Tane' };
 
 describe('the settings record (M6.6a)', () => {
-  it('starts at High, both volumes full, not muted, the seed’s own time, the middle camera, 7 racers at Normal', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: 7, skill: 'normal', name: '' });
+  it('starts at High, both volumes full, not muted, the seed’s own time, the middle camera, 7 racers at Normal, with items', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'high', music: 100, effects: 100, muted: false, time: null, camera: 'middle', racers: 7, skill: 'normal', items: true, name: '' });
     expect(readSettings(memory())).toEqual(DEFAULT_SETTINGS);
   });
 
@@ -89,6 +89,15 @@ describe('the settings record (M6.6a)', () => {
     for (const skill of ['easy', 'normal', 'hard'] as const) expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, skill }) })).skill).toBe(skill);
   });
 
+  it('reads a record kept before the items (M9.7), or with anything but on or off for them, as On, keeping everything else', () => {
+    const { items: _items, ...before } = changed;
+    expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(before) }))).toEqual({ ...before, items: true });
+    const read = (items: unknown) => readSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ ...changed, items }) })).items;
+    for (const items of ['off', 0, null, 'false', []]) expect(read(items), String(items)).toBe(true);
+    expect(read(false)).toBe(false);
+    expect(read(true)).toBe(true);
+  });
+
   it('reads back what was written', () => {
     const storage = memory();
     expect(writeSettings(storage, changed)).toBe(true);
@@ -103,7 +112,7 @@ describe('the settings record (M6.6a)', () => {
   });
 
   it('puts back the default of a field it cannot read and keeps the others', () => {
-    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles', racers: 12, skill: 'wild', name: 12 };
+    const bad = { ...changed, quality: 'ultra', music: 140, effects: -5, muted: 'yes', time: 'noonish', camera: 'miles', racers: 12, skill: 'wild', items: 'maybe', name: 12 };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(bad) }))).toEqual(DEFAULT_SETTINGS);
     const one = { ...changed, music: 'loud' };
     expect(readSettings(memory({ [SETTINGS_KEY]: JSON.stringify(one) }))).toEqual({ ...changed, music: 100 });
@@ -141,11 +150,11 @@ describe('the settings record (M6.6a)', () => {
 describe('the settings card’s rows (M6.6a)', () => {
   it('lists the settings in order, each with its value, then Controls and Back', () => {
     const rows = settingRows(DEFAULT_SETTINGS);
-    expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill', 'controls', 'back']);
-    expect(rows.map((r) => r.label)).toEqual(['Quality', 'Music', 'Effects', 'Sound', 'Time of day', 'Camera', 'Racers', 'Skill', 'Controls', 'Back']);
-    expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal', '', '']);
-    expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill']);
-    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '3', 'Hard', '', '']);
+    expect(rows.map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill', 'items', 'controls', 'back']);
+    expect(rows.map((r) => r.label)).toEqual(['Quality', 'Music', 'Effects', 'Sound', 'Time of day', 'Camera', 'Racers', 'Skill', 'Items', 'Controls', 'Back']);
+    expect(rows.map((r) => r.value)).toEqual(['High', '100%', '100%', 'On', 'Seed’s own', 'Middle', '7', 'Normal', 'On', '', '']);
+    expect(rows.filter((r) => r.changes).map((r) => r.row)).toEqual(['quality', 'music', 'effects', 'sound', 'time', 'camera', 'racers', 'skill', 'items']);
+    expect(settingRows(changed).map((r) => r.value)).toEqual(['Low', '30%', '70%', 'Muted', 'Sunset', 'Far', '3', 'Hard', 'Off', '', '']);
   });
 
   it('moves the racers one at a time from 1 to 7, held at the ends (M7.5a)', () => {
@@ -164,6 +173,13 @@ describe('the settings card’s rows (M6.6a)', () => {
     expect(changeSetting({ ...DEFAULT_SETTINGS, skill: 'hard' }, 'skill', 1).skill).toBe('hard');
     expect(changeSetting({ ...DEFAULT_SETTINGS, skill: 'easy' }, 'skill', -1).skill).toBe('easy');
     expect(settingRows({ ...DEFAULT_SETTINGS, skill: 'easy' })[7]!.value).toBe('Easy');
+  });
+
+  it('turns the items on and off, either way (M9.7)', () => {
+    for (const step of [1, -1] as const) {
+      expect(changeSetting(DEFAULT_SETTINGS, 'items', step)).toEqual({ ...DEFAULT_SETTINGS, items: false });
+      expect(changeSetting(changed, 'items', step)).toEqual({ ...changed, items: true });
+    }
   });
 
   it('flips the quality and the sound either way', () => {
@@ -281,6 +297,8 @@ describe('what the settings change (M6.6a)', () => {
     const actions = CONTROLS.map((c) => c.action);
     for (const action of ['Accelerate', 'Brake and reverse', 'Steer', 'Drift', 'Back to the last checkpoint', 'Change camera', 'Pause']) expect(actions).toContain(action);
     expect(CONTROLS.find((c) => c.action === 'Drift')).toMatchObject({ keys: 'Space or Shift (hold)', pad: 'Right bumper (hold)' });
+    // M9.7: a player's too, and said to be for races, since nothing is held in the time trial or free driving.
+    expect(controlsFor(false).find((c) => c.keys === 'E')).toEqual({ action: 'Use an item (races only)', keys: 'E', pad: 'Left bumper' });
     for (const control of CONTROLS) expect(control.keys.length + control.pad.length).toBeGreaterThan(0);
   });
 

@@ -20,6 +20,7 @@ import { decodeClient, encodeMessage, packEvents, packKarts, unpackBinary } from
 import { createRoom, nextAlarm, stepRoom, type RoomRules, type RoomState } from '../src/net/room';
 import type { ConnId, Outgoing, RefuseReason, RoomEvent } from '../src/net/types';
 import { savesNow } from './saves';
+import { broughtUpToDate } from './stored';
 
 /** The close code of a socket refused or put out; the reason given with it is the `RefuseReason`, as the `refused` message just before it says. */
 export const CLOSE_REFUSED = 4000;
@@ -69,7 +70,8 @@ export class RoomObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.stored = ctx.storage.kv.get<Stored>(KEY) ?? null;
+    const stored = ctx.storage.kv.get<Stored>(KEY);
+    this.stored = stored ? { ...stored, room: broughtUpToDate(stored.room) } : null;
     this.rules = rulesFor(this.stored?.speed ?? 1);
     void ctx.blockConcurrencyWhile(async () => {
       this.alarmAt = await ctx.storage.getAlarm();
