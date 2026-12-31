@@ -9,8 +9,11 @@ import { createShapeBuilder, type Shape } from './treeShapes';
  * tested on its own; `itemModels.ts` reads the files, `itemsView.ts` draws the shapes.
  */
 
+/** The things drawn so far: the other four are M9.15's. */
+export type DrawnThing = Extract<ThingKind, 'seaweed' | 'coconut' | 'gull'>;
+
 /** What is drawn from a model file: the box, and everything an item leaves on the road. A bubble is made in code. */
-export type ItemModelKind = 'box' | ThingKind;
+export type ItemModelKind = 'box' | DrawnThing;
 
 /** A model file and how it is fitted: turned, then stretched, then sized. Swapping a file changes its line here alone. */
 export interface ItemModel {

@@ -22,21 +22,24 @@ export function bandOf(place: number, count: number, cfg: Pick<GameConfig, 'item
  * has to know what another has dealt.
  *
  * A Gale is given only `gale.behind` metres or more behind the leader (`behindLeader`); nearer, it is left out and its
- * share goes to the band's other items in proportion to theirs.
+ * share goes to the band's other items in proportion to theirs. So is `last`, the item the kart used last (Tane,
+ * 2027-01-01: never the same one twice running), unless the band gives nothing else.
  */
-export function dealItem(seed: number, kart: number, box: number, clock: number, band: Band, behindLeader: number, cfg: Pick<GameConfig, 'items'>): ItemKind {
+export function dealItem(seed: number, kart: number, box: number, clock: number, band: Band, behindLeader: number, cfg: Pick<GameConfig, 'items'>, last: ItemKind | null = null): ItemKind {
   const { deal, gale } = cfg.items;
-  const weights = ITEM_KINDS.map((kind) => (kind === 'gale' && behindLeader < gale.behind ? 0 : deal[band][kind]));
+  const all = ITEM_KINDS.map((kind) => (kind === 'gale' && behindLeader < gale.behind ? 0 : deal[band][kind]));
+  const others = all.map((weight, k) => (ITEM_KINDS[k] === last ? 0 : weight));
+  const weights = others.some((weight) => weight > 0) ? others : all;
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   let left = share(seed, kart, box, clock) * total;
-  let last: ItemKind = 'gust';
+  let dealt: ItemKind = 'gust';
   for (const [k, kind] of ITEM_KINDS.entries()) {
     if (weights[k]! <= 0) continue;
-    last = kind;
+    dealt = kind;
     left -= weights[k]!;
     if (left < 0) break;
   }
-  return last;
+  return dealt;
 }
 
 /** A number from 0 up to 1 out of whole numbers. The hash alone leaves neighbouring steps alike, so its bits are stirred once more (MurmurHash3's last step). */

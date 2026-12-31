@@ -11,14 +11,19 @@
  * metres along the lap from the start line, and metres right of the centre line, as `CarState.progress` has them.
  */
 
-/** The six power-ups (Tane, 2026-12-31). */
-export type ItemKind = 'gust' | 'seaweed' | 'bubble' | 'coconut' | 'gull' | 'gale';
+/** The ten power-ups: the first six (Tane, 2026-12-31), then four more so the leader has a choice of items too (Tane, 2027-01-01, M9.13). */
+export type ItemKind = 'gust' | 'seaweed' | 'bubble' | 'coconut' | 'gull' | 'gale' | 'crab' | 'conch' | 'parrot' | 'wave';
 
 /** In a fixed order: an item is sent over the network, and mixed into fingerprints, as its place here plus one; 0 is none. */
-export const ITEM_KINDS: readonly ItemKind[] = ['gust', 'seaweed', 'bubble', 'coconut', 'gull', 'gale'];
+export const ITEM_KINDS: readonly ItemKind[] = ['gust', 'seaweed', 'bubble', 'coconut', 'gull', 'gale', 'crab', 'conch', 'parrot', 'wave'];
 
-/** The items that travel or lie on the road once used. */
-export type ThingKind = 'seaweed' | 'coconut' | 'gull';
+/**
+ * The items that travel or lie on the road once used, a Conch's blast among them: it goes with the kart that blew it.
+ * Where each is comes from its launch, the clock and, for some, the karts, so one message tells of it.
+ */
+export type ThingKind = 'seaweed' | 'coconut' | 'gull' | 'crab' | 'conch' | 'parrot' | 'wave';
+
+export const THING_KINDS: readonly ThingKind[] = ['seaweed', 'coconut', 'gull', 'crab', 'conch', 'parrot', 'wave'];
 
 /** An item as its number: 0 for none. */
 export function itemNumber(kind: ItemKind | null): number {
@@ -46,6 +51,10 @@ export interface KartItems {
   held: ItemKind | null;
   /** The step it took what it holds, or last held: for the card and the sound. */
   tookAt: number;
+  /** The step what it holds can first be used: a box's rolls on the card for `items.roll` first (M9.13); one a Parrot brought does not. */
+  readyAt: number;
+  /** The step a Parrot last took what it held. */
+  robbedAt: number;
   /** The step it last used an item, and which. */
   usedAt: number;
   used: ItemKind | null;
@@ -73,7 +82,7 @@ export interface Thing {
   /** Where it was used. Seaweed stays there; a coconut's and a gull's place now is worked out from these and the clock. */
   along: number;
   off: number;
-  /** The kart a gull flies to; -1 for the others, and for a gull with no kart ahead. */
+  /** The kart a gull or a parrot flies to; -1 for the others, and for a gull with no kart ahead. */
   target: number;
 }
 
@@ -101,21 +110,24 @@ export interface KartAid {
 export interface ItemNews {
   /**
    * A box taken; an item used; a kart hit; a hit its bubble took, which popped (`pop`); or a thing spent on a kart that
-   * nothing could hit then (`block`: a gale, safe after a hit, waiting to be put back), its bubble, if any, kept.
+   * nothing could hit then (`block`: a gale, safe after a hit, waiting to be put back), its bubble, if any, kept. A
+   * thing a Conch clears is a `block` too, by the kart that blew it, and so is a parrot that found nothing to take. A
+   * `rob` (M9.13): a parrot took what the kart held. The computer that drives the kart robbed says so, since only it
+   * knows whether the item was still there.
    */
-  type: 'take' | 'use' | 'hit' | 'pop' | 'block';
-  /** The kart that took, used, was hit, popped or blocked. */
+  type: 'take' | 'use' | 'hit' | 'pop' | 'block' | 'rob';
+  /** The kart that took, used, was hit, popped, blocked or was robbed. */
   kart: number;
   /** The step it happened. */
   clock: number;
-  /** What was taken or used, or what met the kart. */
+  /** What was taken or used, or what met the kart; rob: what the parrot took. */
   item: ItemKind;
-  /** take: the box. use: the thing's number (0 for an item that leaves none). hit, pop and block: the number of the thing that met it. */
+  /** take: the box. use: the thing's number (0 for an item that leaves none). hit, pop, block and rob: the number of the thing that met it. */
   id: number;
   /** use: where the thing starts; 0 otherwise. */
   along: number;
   off: number;
-  /** use: the kart a gull flies to. hit, pop and block: the thing's owner. -1 otherwise. */
+  /** use: the kart a gull or a parrot flies to. hit, pop, block and rob: the thing's owner (rob: who has the item now). -1 otherwise. */
   other: number;
 }
 

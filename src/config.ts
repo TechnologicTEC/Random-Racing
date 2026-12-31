@@ -2330,7 +2330,7 @@ export interface GameConfig {
 }
 
 /**
- * The power-ups (M9, `src/sim/items/`; Tane's six, 2026-12-31). Outside `car` and `sim`, so not in the handling
+ * The power-ups (M9, `src/sim/items/`; Tane's six, 2026-12-31, and four more, 2027-01-01). Outside `car` and `sim`, so not in the handling
  * fingerprint: a race without items, the time trial included, never reads it. Times in seconds, distances in metres.
  */
 export interface ItemsConfig {
@@ -2353,6 +2353,8 @@ export interface ItemsConfig {
   };
   /** A box taken is back after this long. */
   back: number;
+  /** What a box gave rolls on the card this long before it can be used (Tane, 2027-01-01). */
+  roll: number;
   /** What a box gives by place, in per cent: first place is the front, the last `backShare` of the karts the back, the rest the middle. */
   deal: { backShare: number; front: Readonly<Record<ItemKind, number>>; middle: Readonly<Record<ItemKind, number>>; back: Readonly<Record<ItemKind, number>> };
   /** A boost: `top` times the kart's own top speed, pushed at `accel` m/s2, for `time`. */
@@ -2371,6 +2373,17 @@ export interface ItemsConfig {
   coconut: { speed: number; reach: number; time: number };
   /** Flies along the road at `speed` m/s to the kart one place ahead, for `time` at most; that kart is warned `warn` before it arrives. */
   gull: { speed: number; time: number; warn: number };
+  /**
+   * Left `drop` behind the kart as Seaweed is, then goes from edge to edge of the road at `speed` m/s, turning `edge` short
+   * of each; the first kart within `reach` is hit, its owner not before `arm`; gone after `time`.
+   */
+  crab: { drop: number; speed: number; edge: number; reach: number; arm: number; time: number };
+  /** A blast `radius` round the kart that blew it, going with it for `time`: hits every other kart in it once, and clears the things in it but a Wave. */
+  conch: { radius: number; time: number };
+  /** Flies for `time` to the nearest kart holding an item, behind for the leader and ahead for the rest, and takes it; word of what it found is waited for `wait` more. */
+  parrot: { time: number; wait: number };
+  /** As wide as the road, goes along it at `speed` m/s for `time`: hits every kart on the road that comes within `reach` of its crest. A kart is warned `warn` before it arrives. */
+  wave: { speed: number; reach: number; time: number; warn: number };
   /** A kart hit is spun out for `time`: no engine, slowed at `rate` m/s2 to `to` times its top speed. Nothing hits it for `safe` after. */
   hit: { time: number; to: number; rate: number; safe: number };
   /** How the computer racers use their items, and keep out of trouble, in a race with items (M9.6). */
@@ -2414,6 +2427,12 @@ export interface RacerItemsConfig {
   coconut: { nearest: number; farthest: number; radius: number };
   /** A Gull: one that needs no more than this share of its time to reach the kart ahead. */
   gull: { within: number };
+  /** A Crab: a kart up to `behind` behind, and the road where it lands as for Seaweed. */
+  crab: { behind: number; clear: number; radius: number };
+  /** A Conch: a kart within `within`, or something flying at the racer no more than `gull` seconds off. */
+  conch: { within: number; gull: number };
+  /** A Wave: a kart from `nearest` to `farthest` ahead, and no bend tighter than `radius` before the Wave is there. */
+  wave: { nearest: number; farthest: number; radius: number };
   /**
    * Keeping out of trouble (`items/racerCare.ts`): a slide turned as wide as it goes that still heads in across the road
    * by more than `inward` degrees is let go; and a racer more than `beyond` past the road's edge for `lost` seconds puts
@@ -3339,11 +3358,13 @@ export const config: GameConfig = {
   items: {
     rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
     back: 6,
+    roll: 2,
+    // The four new items are given from M9.14 on, with their rules.
     deal: {
       backShare: 1 / 3,
-      front: { gust: 10, seaweed: 50, bubble: 40, coconut: 0, gull: 0, gale: 0 },
-      middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0 },
-      back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35 },
+      front: { gust: 10, seaweed: 50, bubble: 40, coconut: 0, gull: 0, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
+      middle: { gust: 35, seaweed: 10, bubble: 10, coconut: 30, gull: 15, gale: 0, crab: 0, conch: 0, parrot: 0, wave: 0 },
+      back: { gust: 30, seaweed: 0, bubble: 0, coconut: 0, gull: 35, gale: 35, crab: 0, conch: 0, parrot: 0, wave: 0 },
     },
     // 2 s gains 0.34 s from top speed (1.5 s, the plan's, 0.27 s; its range is 0.3 to 0.6); a gale gains 1.1 s (M9.3).
     gust: { top: 1.15, accel: 20, time: 2 },
@@ -3353,6 +3374,10 @@ export const config: GameConfig = {
     seaweed: { drop: 3, reach: 1.4, arm: 1, time: 45 },
     coconut: { speed: 75, reach: 1.3, time: 5 },
     gull: { speed: 80, time: 8, warn: 2 },
+    crab: { drop: 3, speed: 4, edge: 1, reach: 1.4, arm: 1, time: 30 },
+    conch: { radius: 15, time: 0.5 },
+    parrot: { time: 1, wait: 2 },
+    wave: { speed: 75, reach: 1.5, time: 4, warn: 2 },
     // 53 m/s to 21 m/s within the second.
     hit: { time: 1, to: 0.4, rate: 35, safe: 2 },
     racers: {
@@ -3365,6 +3390,9 @@ export const config: GameConfig = {
       bubble: { gull: 6, behind: 30 },
       coconut: { nearest: 5, farthest: 50, radius: 150 },
       gull: { within: 0.8 },
+      crab: { behind: 40, clear: 25, radius: 110 },
+      conch: { within: 10, gull: 1 },
+      wave: { nearest: 5, farthest: 60, radius: 110 },
       care: { inward: 15, beyond: 2, lost: 3 },
     },
   },

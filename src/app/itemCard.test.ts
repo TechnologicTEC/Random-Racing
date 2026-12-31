@@ -9,7 +9,7 @@ const { gust, gale, bubble, hit, gull } = config.items;
 /** A kart with nothing held and nothing acting on it, but for what a test gives. */
 const kart = (over: Partial<KartItems> = {}): KartItems => ({
   held: null,
-  tookAt: -1,
+  tookAt: -1, readyAt: -1, robbedAt: -1,
   usedAt: -1,
   used: null,
   gustUntil: -1,
@@ -29,12 +29,12 @@ const at = (items: KartItems, clock: number, gullIn: number | null = null, times
 const words = (card: ItemCard): string => JSON.stringify({ shown: card.shown, held: card.held, acting: card.acting.map((a) => a.name), alert: card.alert });
 
 describe('the items’ names and pictures (M9.7)', () => {
-  it('names the six items', () => {
-    expect(ITEM_KINDS.map((kind) => ITEM_NAMES[kind])).toEqual(['Gust', 'Seaweed', 'Bubble', 'Coconut', 'Gull', 'Gale']);
+  it('names the ten items', () => {
+    expect(ITEM_KINDS.map((kind) => ITEM_NAMES[kind])).toEqual(['Gust', 'Seaweed', 'Bubble', 'Coconut', 'Gull', 'Gale', 'Crab', 'Conch', 'Parrot', 'Big Wave']);
   });
 
   it('gives each its own picture’s file', () => {
-    expect(ITEM_ICONS).toEqual({ gust: 'wind-slap.svg', seaweed: 'algae.svg', bubble: 'bubbles.svg', coconut: 'coconuts.svg', gull: 'seagull.svg', gale: 'whirlwind.svg' });
+    expect(ITEM_ICONS).toMatchObject({ gust: 'wind-slap.svg', seaweed: 'algae.svg', bubble: 'bubbles.svg', coconut: 'coconuts.svg', gull: 'seagull.svg', gale: 'whirlwind.svg' });
   });
 
   it('says what each does in under 40 characters', () => {

@@ -75,6 +75,8 @@ Bands: first place is "front", the last third is "back", the rest "middle". Weig
 
 ## The parts
 
+**Tane raced with the six on 2027-01-01 and asked for four more, a roll on the card, and the parts for them: see "The second half" at the end of this file (M9.13 to M9.19, built before M9.12).**
+
 | Part | Build | Done when |
 | --- | --- | --- |
 | **M9.0** (lead) | `docs/plan/M9-power-ups.md` from this plan; the build order in PLAN.md; STATE.md's new section; **Milestone 8's section moved unchanged to `docs/archive/STATE-milestone-8.md`** with the same heading note as Milestone 7's, its decisions and known issues staying; the brief (answers, controls, assets); issue #17's "done when". Asset candidates gathered and checked; the pick page | Docs pushed; at least one usable file for each model |
@@ -111,7 +113,7 @@ Wave 4 (1 + lead)   M9.11 online page and perf cases │ lead: the heavy runs
 
 What the merged parts said the later ones must do. Copy the ones that apply into each part's prompt.
 
-**M9.6 (a race with items), merged:** kart numbers are field order, the same on every computer. Count hits from `Racing.tell()`, not from `hitAt`, which finishing clears. `raceSetup` on the page holds `items: boolean` (M9.7), and `RacingSetup.items` is `{ seed }`: `startSim` in `worldPage.ts` leaves items out until M9.9. Seed 7's race of 8 with items (`yourSlot` 3, a stand-in, items seed 7) ends at `21c33005`.
+**M9.6 (a race with items), merged:** kart numbers are field order, the same on every computer. Count hits from `Racing.tell()`, not from `hitAt`, which finishing clears. `raceSetup` on the page holds `items: boolean` (M9.7), and `RacingSetup.items` is `{ seed }`: `startSim` in `worldPage.ts` leaves items out until M9.9. Seed 7's race of 8 with items (`yourSlot` 3, a stand-in, items seed 7) ended at `21c33005` (`8544d325` since M9.13).
 
 **M9.9 (single player on the page):**
 - The items' seed: drawn by the page for each new race and each restart, never by the simulation. The time trial and free drive pass none.
@@ -169,3 +171,128 @@ Each has its test in the part named: a Gull whose target drops out (9.10); hit w
 5. By hand: `npm run dev`, then `http://127.0.0.1:5173/?seed=7&mode=racers`; `npm run preview -- delta247isago` for the check-in.
 
 **At the check-in, ask Tane:** is a hit fair and long enough? Is Gale too strong? Do the last places catch up too much or too little? Are there enough boxes? Is the Gull's warning early enough? Do the racers hit you too often? Are the models, card and sounds right?
+
+## The second half: ten power-ups, the roll, and Tane's picks (approved in plan mode, 2027-01-01)
+
+### Context
+
+You raced with items and found first place gets almost only Bubbles. The dealing works as set: over 20,000 simulated races it matched its shares, and 6 Bubbles in 7 boxes comes up about 1 time in 54. The design is the problem: first place can only draw 3 of the 6 items. You asked for 10 items with their models, icons and sounds, a rolling animation with sound when you hit a box, and gave your picks for the first six.
+
+**Your answers:** the new four are Crab, Conch, Parrot and Big Wave. The roll takes 2 s and cannot be stopped.
+
+**Done when:** first place can draw 6 items and never the same one twice running; every box rolls for 2 s with sound; all ten work in single player and online; without items a race is still today's (`582bdc7e`); 95th percentile under 16.7 ms on the Arc; then the one check-in, as planned.
+
+### The four new items (starting values, all in `config.items`)
+
+| Item | What it does | How to avoid it |
+| --- | --- | --- |
+| **Crab** | Dropped 3 m behind you. Scuttles from edge to edge of the road at 4 m/s for 30 s. Spins out the first kart it meets (you too, after 1 s) | Time your pass, Bubble, Gale, Conch |
+| **Conch** | A blast round your kart, 15 m, for 0.5 s. Spins out every other kart in it and clears Gulls, Coconuts, Parrots, Seaweed and Crabs inside it | Keep your distance, Bubble, Gale |
+| **Parrot** | Flies for 1 s to the nearest kart holding an item: behind you if you lead, otherwise ahead. Brings its item back, ready to use | Use your item first, or Conch. A Bubble does not stop it: it is not a hit |
+| **Big Wave** | As wide as the road, rolls forward at 75 m/s for 4 s. Spins out every kart it reaches, not only the first | Leave the road, Bubble, Gale. The card warns "Wave behind you!" |
+
+- With nobody to rob, pressing E keeps the Parrot. While it is out you take no box, so your hand is free for what it brings.
+- The Conch does not stop a Wave.
+
+### What a box gives (per cent)
+
+| | Gust | Seaweed | Bubble | Coconut | Gull | Gale | Crab | Conch | Parrot | Wave |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **First** (now) | 10 | 50 | 40 | | | | | | | |
+| **First** (new) | 10 | 22 | 20 | | | | 20 | 16 | 12 | |
+| **Middle** | 22 | 6 | 6 | 22 | 12 | | 6 | 12 | 14 | |
+| **Last third** | 22 | | | | 25 | 27 | | | 10 | 16 |
+
+**Never the same item twice running:** the last item you used is left out and its share spread over the others. This fixes your run of Bubbles directly.
+
+### The roll
+
+- The item is decided as you hit the box. For 2 s the card flicks through all ten pictures, quickly then slowing, and lands on yours with a small bounce. Its name, key and hint appear only then.
+- Sound: your picked box sound on the hit, a tick with each picture, and a chime as it lands. Only your own kart's roll is heard.
+- E does nothing until it lands. Racers wait for theirs too. An item stolen by a Parrot does not roll.
+- The look follows this game's card, not Mario Kart's art or sounds.
+
+### Your picks
+
+Ten of your thirteen are in the game already. Three sounds change: `confirmation_001` (box), `slime_08` (seaweed) and `qubodupImpactWood` (coconut); all three are saved with their licences. The Seaweed, Bubble and Coconut icons, not on your list, stay as they are.
+
+**New assets:** two sub-agents find two or three candidates each, CC0 or CC-BY only:
+- **models:** crab, conch, parrot, wave;
+- **icons** for the four, from game-icons.net like the rest;
+- **sounds:** crab, conch horn, parrot squawk, wave, roll tick, landing chime.
+
+My first choices go in so nothing waits, and you pick from a private page like last time. If no good free wave turns up, I build one in code and tell you.
+
+### How it is built
+
+By Milestone 8's rules, as before: sub-agents in their own worktrees, tests first, one reviewer a wave, one short report a wave.
+
+| Part | Work | Done when |
+| --- | --- | --- |
+| **M9.11** | Finish the online page. It stopped safely part way when plan mode came on: 13 uncommitted files in `.claude/worktrees/agent-a34db918d77d5ff37`, its page edit written but not applied | Its row in `docs/plan/M9-power-ups.md`; reviewed, merged, whole unit suite passed |
+| **M9.13** (lead) | Your three sounds; the shared shapes below, with a stand-in for each new item wherever the code lists them all, so every later part compiles from the start; config; the deal table and no repeats; docs | 10,000 deals a band within 2% of the table; no repeats; a `rob` event round-trips |
+| **Assets A** | Models and icons for the four | Two or three candidates each, with licence, source, SHA-256 and triangle count |
+| **Assets B** | The six new sounds, then the private page you pick from | The same for sounds; every sound plays on the page |
+| **M9.14** Rules | `rules.ts`: the roll, Crab, Conch, Parrot, Wave | A test a rule, below |
+| **M9.15** View | `itemPlaces.ts`, `itemShapes.ts`, `itemModels.ts`, `itemsView.ts`: four more instanced kinds and the Conch's ring; stand-ins | Pictures on seeds 1, 7, 42 and 2024 and at low sun; no shader built mid-race; same address, same picture |
+| **M9.16** Card and sounds | `itemCard.ts`, `itemCardView.ts`, `world.css`, `itemSounds.ts` | The picture shown is worked out from the step alone and always ends on the item dealt; one tick a picture; silent when paused |
+| **M9.17** Online | `session.ts`, `racers.ts`, `room.ts` | Through the fake relay: every computer agrees after a robbery, a Conch in a crowd, and a victim using its item as the Parrot arrives |
+| **M9.18** Racers | `racerUse.ts`: when each skill uses the four; the 20-seed measurements | M9.6's bars still hold (below) |
+| **M9.19** Page | `worldPage.ts`, `raceItems.ts`: all of it joined, single player and online | Browser tests in Chromium and Firefox; screenshots looked at |
+| **M9.12** (lead, last) | As planned: heavy runs, README, preview, **check-in**, 1.3.0, pull request, sign-off, release | Your sign-off |
+
+#### Who builds what, and when
+
+Each sub-agent is its own session in its own copy of the project. I start them all, so there is nothing for you to press. My session leads: it writes the briefs, checks and merges each part, and runs the heavy tests.
+
+```
+Wave 5 (3 agents + lead)  M9.11 online page │ Assets A models, icons │ Assets B sounds │ lead: M9.13 shapes
+Wave 6 (4 agents)         M9.14 rules │ M9.15 view │ M9.16 card and sounds │ M9.18 racers' choices
+Wave 7 (2 agents + lead)  M9.17 online │ M9.19 page │ lead: the 20-seed measurements
+Wave 8 (lead)             M9.12: heavy runs ─► preview ─► check-in
+```
+
+- **A wave starts as soon as what it needs is merged**, not when the whole wave before it is over. Wave 6 needs only M9.13, so it can start while M9.11 and the assets are still going. In wave 7, M9.17 needs M9.14; M9.19 needs M9.11, 14, 15 and 16.
+- **M9.18 is split:** the racers' choices are tested against made-up races in wave 6. The 20-seed races need the merged rules, so I run them in wave 7.
+- **Reviews overlap the building:** a reviewer sub-agent reads each part as it comes in, while the others carry on. Fixes go back to the sub-agent that wrote the part.
+- **No file has two owners at once.** `config.ts`, the shared shapes, STATE.md and PLAN.md are mine alone. A part that needs a config value changed asks for it.
+- **The laptop is the limit, not the number of agents.** Up to four build at once, each running only its own tests with two workers. Only one at a time uses the browsers, because the tests share ports 5173 and 8787: M9.11 first, then M9.15's pictures, then M9.19. The whole suites and speed runs are mine, with nothing else running, or their timings mean nothing.
+- **Handing over:** at about 400k of context I bring every sub-agent to a pushed commit, record what is next, and give you a starter prompt for a new session.
+
+**Shared shapes (M9.13, in `src/sim/items/types.ts` and `src/net/`):**
+- `ITEM_KINDS` gains `crab`, `conch`, `parrot`, `wave` at the end, so the old numbers stay. All four are `ThingKind`s: each is worked out from its launch and the clock, as Coconuts are, so one message is enough.
+- `KartItems` gains `readyAt` (a box sets it 2 s on, a robbery at once) and `robbedAt`. `hashItems` includes both.
+- `ItemNews` gains `rob`: the victim's computer says what was taken and by whom, because only it knows whether the item was still there. The Conch's clearing reuses `block`.
+- `PROTOCOL` stays 2: no version with items has been published.
+
+**Rules that need care:**
+- Conch and Wave hit many karts, so a hit does not remove them, and a kart whose Bubble popped is not hit again by the same one.
+- The Conch stays centred on its owner. At 0.5 s it lasts longer than the 233 ms a hit now takes to show online.
+- The Crab's crossing is a triangle wave (plain arithmetic), the same in every browser.
+
+**Reused:** `meeting`, `apply`, `thingPlace` and `gullArrives` (`rules.ts`); `dealItem` (`deal.ts`); `createItemsShown` (`raceItems.ts`); `itemCues` (`itemSounds.ts`); `OnlineHarness` (`fakeRelay.ts`); `checkItems` (`racersCheck.ts`).
+
+### Risks
+
+- **More chaos at the back.** The Wave can spin several karts at once. M9.6's bars are measured again over 20 seeds: every kart finishes; wall touches at most the bot's + 12; at most 4 hits a kart a race; a slow driver gains; a Hard driver at most one place lower on average. If one fails I tune the Wave and the Conch first, and bring you the numbers rather than loosen a bar.
+- **The pinned race with items (`21c33005`) changes**, on purpose. The one without must not.
+- **Download size:** item models are capped at 500 KB and use 409 KB. I look for small files first; if four good ones do not fit, I will ask before raising the cap. They load after the game is playable either way.
+
+### Verification
+
+1. Unit tests for each part, then the whole suite and type check after every merge.
+2. Seed 7's race of 8: without items `582bdc7e`; with items a new pin, the same in Node, Chromium and Firefox.
+3. Whole `npm run e2e`, then `server:test`, `hosted`, `version1`, `perf` on the Arc and `load`, one at a time.
+4. By hand: `npm run dev`, then `http://127.0.0.1:5173/?seed=7&mode=racers&grid=1`. Lead the race, take several boxes, watch each one roll and land, and use all you get.
+5. The preview address, for you and friends, at the check-in.
+
+### Names the parts give each other (M9.13, written as the shapes were merged)
+
+Merged in M9.13: `ITEM_KINDS` of ten, `THING_KINDS`, `KartItems.readyAt` and `robbedAt`, the `rob` news and event, `config.items` (`roll`, `crab`, `conch`, `parrot`, `wave`, and the racers' `crab`, `conch`, `wave`), `dealItem(..., last)`, `robTarget(me, karts, items, clock)` (`src/sim/items/rob.ts`), `ItemRules.steps` for the four. Until M9.14 no box gives the four, a box's item can be used at once, and nothing is left out of a deal; so seed 7's race with items is the same race as before, its fingerprint now `8544d325` only because it covers the two new fields.
+
+- **M9.14 gives:** a box sets `readyAt` to `clock + steps.roll`, a robbery to its own clock; a press before `readyAt` is lost, as one while spun out is. `waveArrives(state, kart, karts, rules): number | null`, as `gullArrives`, null too for a kart off the road. `thingPlace` knows all seven kinds: a Crab's `off` is its crossing, a Conch is at its owner, a Parrot part way from its owner to its target, a Wave at `off` 0. It switches on the new table in `config.items.deal`, `dealItem`'s `last` (the kart's `used`), and re-pins seed 7's race.
+- **M9.15 gives:** `ItemsShown.things` takes all seven kinds; a thing may carry `half`, half the road's width where it is, which a Wave is stretched to. `ITEM_MODELS` and `WorldView.setItemModel` take the new files.
+- **M9.16 gives:** `rollPicture(kart, clock): { kind: ItemKind; count: number } | null` in `itemCard.ts`: the picture shown while the item rolls, and how many have been shown, for the ticks; null when nothing rolls. `ItemCard.rolling: { icon: string; count: number } | null`, with `held` null until it lands. `itemCard(..., waveIn)` last and optional, and `ItemsNow.waveIn`, both seconds or null.
+- **M9.18 gives:** racers that count their waits from `readyAt`, never press before it, and press a Parrot only when `robTarget` finds someone.
+- **`config.ts`:** each part may edit its own block and no other: M9.14 `items.deal`, M9.15 `render.items`, M9.16 `sound.items`, M9.18 `items.racers`. Anything else is asked for.
+- **A Parrot does not take another Parrot** (Claude's call): robbing one would only pass the bird round.

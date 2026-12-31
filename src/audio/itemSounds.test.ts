@@ -12,7 +12,7 @@ const { gains } = cfg;
 const setup = itemSoundSetup(config);
 const WARN = config.items.gull.warn;
 
-const EMPTY: KartItems = { held: null, tookAt: -1, usedAt: -1, used: null, gustUntil: -1, galeUntil: -1, bubbleUntil: -1, hitAt: -1, poppedAt: -1, safeUntil: -1, pressed: false };
+const EMPTY: KartItems = { held: null, tookAt: -1, readyAt: -1, robbedAt: -1, usedAt: -1, used: null, gustUntil: -1, galeUntil: -1, bubbleUntil: -1, hitAt: -1, poppedAt: -1, safeUntil: -1, pressed: false };
 const thing = (kind: ThingKind, over: Partial<Thing> = {}): Thing => ({ id: 1, kind, owner: 1, bornAt: 90, along: 0, off: 0, target: -1, ...over });
 
 interface Seen {

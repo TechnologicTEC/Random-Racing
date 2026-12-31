@@ -76,6 +76,12 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
       }
       case 'gale':
         return true;
+      // Their moments are M9.18's: until then used as soon as looked for.
+      case 'crab':
+      case 'conch':
+      case 'parrot':
+      case 'wave':
+        return true;
     }
   };
 

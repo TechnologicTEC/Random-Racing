@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { ItemsLook } from '../config';
-import type { ThingKind } from '../sim/items/types';
 import { flapAngle, placeBoxes, placeBubbles, placeThings, type BubbleSpot, type ItemsShown } from './itemPlaces';
-import { bubbleShape, standInShape, type ItemModelKind } from './itemShapes';
+import { bubbleShape, standInShape, type DrawnThing, type ItemModelKind } from './itemShapes';
 import { BUBBLE, toLinear, type Rgb } from './palette';
 import type { Shape } from './treeShapes';
 
@@ -61,7 +60,7 @@ function extend(material: THREE.Material, name: string, change: (shader: THREE.W
 
 /** As many instances as a race usually shows, so the buffers are made once: 5 boxes in each of 6 rows, a race's traps, 8 karts. */
 const ROOM = { box: 32, seaweed: 32, coconut: 16, gull: 16, bubble: 8 };
-const THINGS: readonly ThingKind[] = ['seaweed', 'coconut', 'gull'];
+const THINGS: readonly DrawnThing[] = ['seaweed', 'coconut', 'gull'];
 const KINDS = ['box', ...THINGS, 'bubble'] as const;
 
 /**

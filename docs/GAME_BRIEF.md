@@ -144,7 +144,7 @@ Planned with Tane on 2026-12-18. Version 1 is a race against your own ghost; ver
 - **8 karts a race**, counting you. Online, friends first, computer racers filling the rest.
 - **Computer racers** are today's bot, each driving in its own lane across the road and moving over to pass (not a computed racing line). Three skill levels on the Single player card, with gentle catch-up that never touches the player's kart. In single player you pick how many racers, 1 to 7.
 - **Your place on the grid is random** each race, and kept when you restart it.
-- Power-ups are our own: not another game's items, names or look. (Tane, 2026-12-31, M9.0: six, themed on the island: Gust, Seaweed, Bubble, Coconut, Gull and Gale; one held at a time; a hit is a spin-out of about a second; karts further back clearly favoured; an Items row on the Race card and in the lobby, on by default; none in the time trial or free drive.)
+- Power-ups are our own: not another game's items, names or look. (Tane, 2026-12-31, M9.0: six, themed on the island: Gust, Seaweed, Bubble, Coconut, Gull and Gale, and four more on 2027-01-01, Crab, Conch, Parrot and Big Wave, so the leader has a choice too; one held at a time; a hit is a spin-out of about a second; karts further back clearly favoured; an Items row on the Race card and in the lobby, on by default; none in the time trial or free drive.)
 
 **"Version 2" and "generator v2" are different things.** Version 2 is this release of the game. Generator v2 is the next version of what a seed builds; it comes with the new places (milestone 13), and every v1 island still rebuilds exactly.
 

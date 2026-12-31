@@ -15,6 +15,7 @@ import {
   unpackBinary,
   ROOM_LETTERS,
 } from './protocol';
+import { ITEM_KINDS, itemNumber } from '../sim/items/types';
 import type { ClientMessage, EventRecord, KartRecord, ServerMessage } from './types';
 
 /** A kart record with every field away from zero, so a field dropped or swapped shows. */
@@ -148,6 +149,12 @@ describe('binary messages', () => {
     expect(packEvents(events)).toHaveLength(2 + events.length * 22);
   });
 
+  it('carry a robbery and each of the ten items (M9.13)', () => {
+    const events = [event({ type: 'rob', slot: 4, item: 7, id: 900, other: 2 }), ...ITEM_KINDS.map((kind) => event({ item: itemNumber(kind) }))];
+    expect(unpackBinary(packEvents(events))).toEqual({ kind: 'event', events });
+    expect(unpackBinary(packEvents([event({ item: ITEM_KINDS.length + 1 })]))).toBeNull();
+  });
+
   it('read an event of an unknown type, item or with a broken number as nothing (M9.1)', () => {
     const spoilt = (at: number, value: number): Uint8Array => {
       const bytes = packEvents([event()]);
@@ -155,7 +162,7 @@ describe('binary messages', () => {
       return bytes;
     };
     expect(unpackBinary(spoilt(0, 9))).toBeNull();
-    expect(unpackBinary(spoilt(10, 7))).toBeNull();
+    expect(unpackBinary(spoilt(10, ITEM_KINDS.length + 1))).toBeNull();
     expect(unpackBinary(packEvents([event({ along: Number.NaN })]))).toBeNull();
     expect(unpackBinary(packEvents([event({ time: Number.POSITIVE_INFINITY })]))).toBeNull();
     expect(unpackBinary(packEvents([event()]).slice(0, 20))).toBeNull();

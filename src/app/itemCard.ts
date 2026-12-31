@@ -8,7 +8,7 @@ import type { ItemKind, KartItems } from '../sim/items/types';
  */
 
 /** What each item is called. */
-export const ITEM_NAMES: Readonly<Record<ItemKind, string>> = { gust: 'Gust', seaweed: 'Seaweed', bubble: 'Bubble', coconut: 'Coconut', gull: 'Gull', gale: 'Gale' };
+export const ITEM_NAMES: Readonly<Record<ItemKind, string>> = { gust: 'Gust', seaweed: 'Seaweed', bubble: 'Bubble', coconut: 'Coconut', gull: 'Gull', gale: 'Gale', crab: 'Crab', conch: 'Conch', parrot: 'Parrot', wave: 'Big Wave' };
 
 /** Each item's picture: its file in `public/items/icons/`. */
 export const ITEM_ICONS: Readonly<Record<ItemKind, string>> = {
@@ -18,6 +18,11 @@ export const ITEM_ICONS: Readonly<Record<ItemKind, string>> = {
   coconut: 'coconuts.svg',
   gull: 'seagull.svg',
   gale: 'whirlwind.svg',
+  // Stand-ins until their own come (M9.16).
+  crab: 'algae.svg',
+  conch: 'bubbles.svg',
+  parrot: 'seagull.svg',
+  wave: 'whirlwind.svg',
 };
 
 /** What each item does, in a few words (Claude's, for Tane to judge). */
@@ -28,6 +33,10 @@ export const ITEM_HINTS: Readonly<Record<ItemKind, string>> = {
   coconut: 'Rolls ahead in your lane',
   gull: 'Hits the kart one place ahead',
   gale: 'Big speed, and nothing can hit you',
+  crab: 'Scuttles across the road behind you',
+  conch: 'Spins out everyone close to you',
+  parrot: 'Steals an item and brings it to you',
+  wave: 'Rolls ahead across the whole road',
 };
 
 /** What an item does is said this many times it is taken, then no more. */

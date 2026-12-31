@@ -84,18 +84,18 @@ export interface KartRace {
  */
 export interface EventRecord {
   type: ItemNews['type'];
-  /** The room slot of the kart that took, used, was hit or blocked. */
+  /** The room slot of the kart that took, used, was hit, popped, blocked or was robbed. */
   slot: number;
   /** Milliseconds on the shared clock. */
   time: number;
-  /** The item (`itemNumber`), 1 to 6. */
+  /** The item (`itemNumber`), 1 to 10. */
   item: number;
   /** The box taken, or the thing's number (0 to 65535). */
   id: number;
   /** Where a thing starts, in metres along the lap and right of the centre line. */
   along: number;
   off: number;
-  /** The room slot a gull flies to, or of the thing's owner; 0 for none. */
+  /** The room slot a gull or a parrot flies to, or of the thing's owner; 0 for none. */
   other: number;
 }
 

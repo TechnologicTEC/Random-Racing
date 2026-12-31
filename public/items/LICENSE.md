@@ -1,6 +1,6 @@
 # Item models and icons
 
-The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Until Tane has picked, these are Claude's first choices.
+The 3D models the item boxes and items are drawn with (`src/render/itemShapes.ts`, M9.5) and the icons of the held-item card (Milestone 9; Tane, 2026-12-31: free online models for the power-ups). Tane picked them on 2027-01-01; the Seaweed's, Bubble's and Coconut's icons are Claude's choices, which Tane left as they were.
 
 Every file is copied unchanged from its source and pinned by its SHA-256 (`e2e/itemsView.spec.ts` checks them, with their credits here). As the game draws them, the models are turned and sized, the kelp is laid flat, and each triangle's colour is read once from the file's material or picture: no picture of theirs is drawn.
 

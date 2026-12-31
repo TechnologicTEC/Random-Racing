@@ -3,6 +3,7 @@ import { config } from '../config';
 import { placesOf, type PlaceInput } from '../sim/places';
 import { EVENT_LIMIT, packEvents, packKarts, PROTOCOL } from './protocol';
 import { createRoom, roomView, stepRoom, type RoomRules, type RoomState } from './room';
+import { ITEM_KINDS } from '../sim/items/types';
 import type { ClientMessage, EventRecord, KartRecord, KartRace, Outgoing, RoomEvent, RoomSettings, ServerMessage } from './types';
 
 const cfg: RoomRules = { online: config.online, sim: { race: { countdown: config.sim.race.countdown } } };
@@ -565,13 +566,13 @@ describe('item events (M9.4)', () => {
       at({ id: 65_536 }),
       at({ id: 1.5 }),
       at({ item: 0 }),
-      at({ item: 7 }),
+      at({ item: ITEM_KINDS.length + 1 }),
       at({ item: 2.5 }),
     ];
     for (const event of bad) expect(h.events('b', [event]), JSON.stringify(event)).toEqual([]);
     const good = [
       at({ time: now + 1000, along: 0, off: -100, id: 0, item: 1 }),
-      at({ time: now - 10_000, along: 10_000, off: 100, id: 65_535, item: 6 }),
+      at({ time: now - 10_000, along: 10_000, off: 100, id: 65_535, item: ITEM_KINDS.length }),
     ];
     expect(passed(h.events('b', [good[0]!, ...bad, good[1]!]))[0]?.events).toEqual(good);
     expect(h.status(2)).toBe('racing');
@@ -584,7 +585,7 @@ describe('item events (M9.4)', () => {
     const run = (count: number, first: number) => Array.from({ length: count }, (_, k) => news(2, { time: from, id: first + k }));
     const ids = (sent: Outgoing[]) => passed(sent).flatMap((o) => o.events.map((e) => e.id));
     // Those that would be dropped anyway do not use it up.
-    expect(h.events('b', [news(1), news(2, { item: 9 })])).toEqual([]);
+    expect(h.events('b', [news(1), news(2, { item: ITEM_KINDS.length + 1 })])).toEqual([]);
     expect(ids(h.events('b', run(32, 0)))).toHaveLength(32);
     const second = h.wait(0.5).events('b', run(32, 32));
     expect(ids(second)).toEqual([32, 33, 34, 35, 36, 37, 38, 39]);

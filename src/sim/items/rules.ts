@@ -4,7 +4,7 @@ import { clamp, smoothstep } from '../../core/scalar';
 import { bandOf, dealItem } from './deal';
 import type { RoadWorld } from './road';
 import { placeBoxes, type RowsWorld } from './rows';
-import { EFFECT, itemNumber, type BoxSpot, type ItemAsk, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type ItemStep, type KartAid, type KartItems, type Thing, type ThingKind } from './types';
+import { EFFECT, itemNumber, THING_KINDS, type BoxSpot, type ItemAsk, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type ItemStep, type KartAid, type KartItems, type Thing, type ThingKind } from './types';
 
 /**
  * The power-ups' rules (M9.2): boxes taken, items used, and what they do to the karts, a step at a time beside the
@@ -28,6 +28,11 @@ export interface ItemSteps {
   seaweed: number;
   coconut: number;
   gull: number;
+  crab: number;
+  conch: number;
+  /** Its flight, and the wait for word of what it found. */
+  parrot: number;
+  wave: number;
   /** A hit: spun out for `spin`, then nothing hits the kart for `safe` more. */
   spin: number;
   safe: number;
@@ -80,6 +85,10 @@ export function createItemRules(world: RowsWorld & RoadWorld, cfg: Pick<GameConf
       seaweed: steps(items.seaweed.time),
       coconut: steps(items.coconut.time),
       gull: steps(items.gull.time),
+      crab: steps(items.crab.time),
+      conch: steps(items.conch.time),
+      parrot: steps(items.parrot.time + items.parrot.wait),
+      wave: steps(items.wave.time),
       spin: steps(items.hit.time),
       safe: steps(items.hit.safe),
       ahead: steps(NEWS_AHEAD),
@@ -101,6 +110,8 @@ export function startItems(rules: ItemRules, count: number): ItemsState {
     karts: Array.from({ length: count }, () => ({
       held: null,
       tookAt: -1,
+      readyAt: -1,
+      robbedAt: -1,
       usedAt: -1,
       used: null,
       gustUntil: -1,
@@ -222,6 +233,8 @@ function reachesBox(kart: ItemKart, box: BoxSpot, steps: number, rules: ItemRule
  */
 function meeting(thing: Thing, since: number, state: ItemsState, { karts, judged }: ItemAsk, rules: ItemRules): ItemNews | null {
   const { clock } = state;
+  // The four of M9.13 do nothing yet: their rules are M9.14's, and no box gives them before.
+  if (thing.kind === 'crab' || thing.kind === 'conch' || thing.kind === 'parrot' || thing.kind === 'wave') return null;
   const gull = thing.kind === 'gull';
   const here = thingAlong(thing, clock, rules);
   let met = -1;
@@ -402,15 +415,15 @@ export function hashItems(hasher: Hasher, state: ItemsState): void {
   hasher.numbers([state.clock, state.karts.length, state.things.length]);
   hasher.numbers(state.boxes.map((box) => box.backAt));
   for (const kart of state.karts) {
-    hasher.numbers([itemNumber(kart.held), kart.tookAt, kart.usedAt, itemNumber(kart.used), kart.gustUntil, kart.galeUntil, kart.bubbleUntil, kart.hitAt, kart.poppedAt, kart.safeUntil, kart.pressed ? 1 : 0]);
+    hasher.numbers([itemNumber(kart.held), kart.tookAt, kart.readyAt, kart.robbedAt, kart.usedAt, itemNumber(kart.used), kart.gustUntil, kart.galeUntil, kart.bubbleUntil, kart.hitAt, kart.poppedAt, kart.safeUntil, kart.pressed ? 1 : 0]);
   }
   for (const thing of state.things) hasher.numbers([thing.id, itemNumber(thing.kind), thing.owner, thing.bornAt, thing.along, thing.off, thing.target]);
 }
 
-const isThing = (item: ItemKind): item is ThingKind => item === 'seaweed' || item === 'coconut' || item === 'gull';
+const isThing = (item: ItemKind): item is ThingKind => (THING_KINDS as readonly ItemKind[]).includes(item);
 
 /** How fast a thing goes along the lap, in metres per second. */
-const speedOf = (kind: ThingKind, rules: ItemRules): number => (kind === 'seaweed' ? 0 : rules.items[kind].speed);
+const speedOf = (kind: ThingKind, rules: ItemRules): number => (kind === 'coconut' || kind === 'gull' || kind === 'wave' ? rules.items[kind].speed : 0);
 
 const thingAlong = (thing: Thing, clock: number, rules: ItemRules): number =>
   wrap(thing.along + speedOf(thing.kind, rules) * Math.max(0, clock - thing.bornAt) * rules.dt, rules.length);

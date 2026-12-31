@@ -14,7 +14,7 @@ beforeAll(() => {
 }, 60_000);
 
 const look = config.render.items;
-const none: KartItems = { held: null, tookAt: -1, usedAt: -1, used: null, gustUntil: -1, galeUntil: -1, bubbleUntil: -1, hitAt: -1, poppedAt: -1, safeUntil: -1, pressed: false };
+const none: KartItems = { held: null, tookAt: -1, readyAt: -1, robbedAt: -1, usedAt: -1, used: null, gustUntil: -1, galeUntil: -1, bubbleUntil: -1, hitAt: -1, poppedAt: -1, safeUntil: -1, pressed: false };
 const itemKart = (over: Partial<ItemKart> = {}): ItemKart => ({ along: 500, off: 0, speed: 40, place: 1, metres: 500, racing: true, away: false, press: false, ...over });
 
 describe('the items’ seed (M9.9)', () => {

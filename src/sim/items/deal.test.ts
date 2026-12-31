@@ -7,9 +7,9 @@ const FAR = 1000;
 const { deal, gale } = config.items;
 
 /** The share of each item over many deals, in per cent: karts, boxes and moments as a race has them. */
-function shares(band: Band, behindLeader: number, deals = 10_000): Record<ItemKind, number> {
+function shares(band: Band, behindLeader: number, deals = 10_000, last: ItemKind | null = null): Record<ItemKind, number> {
   const counts = Object.fromEntries(ITEM_KINDS.map((kind) => [kind, 0])) as Record<ItemKind, number>;
-  for (let i = 0; i < deals; i++) counts[dealItem(1234 + (i % 7), i % 8, i % 25, 200 + i * 3, band, behindLeader, config)]++;
+  for (let i = 0; i < deals; i++) counts[dealItem(1234 + (i % 7), i % 8, i % 25, 200 + i * 3, band, behindLeader, config, last)]++;
   for (const kind of ITEM_KINDS) counts[kind] = (counts[kind] * 100) / deals;
   return counts;
 }
@@ -45,6 +45,25 @@ describe('the item dealt (M9.2)', () => {
     const rest = 100 - deal.back.gale;
     for (const kind of ITEM_KINDS) if (kind !== 'gale') expect(Math.abs(near[kind] - (deal.back[kind] * 100) / rest), kind).toBeLessThanOrEqual(2);
     expect(shares('back', gale.behind).gale).toBeGreaterThan(30);
+  });
+
+  it('is never the last item used, given that: its share goes to the others in proportion (M9.13)', () => {
+    for (const band of ['front', 'middle', 'back'] as const) {
+      for (const last of ITEM_KINDS) {
+        const got = shares(band, FAR, 10_000, last);
+        const rest = 100 - deal[band][last];
+        for (const kind of ITEM_KINDS) {
+          const wanted = kind === last ? 0 : (deal[band][kind] * 100) / rest;
+          expect(Math.abs(got[kind] - wanted), `${band} after ${last}: ${kind} ${got[kind].toFixed(2)}%`).toBeLessThanOrEqual(kind === last ? 0 : 2);
+        }
+      }
+    }
+  });
+
+  it('is the last item again only where its band gives nothing else', () => {
+    const none = Object.fromEntries(ITEM_KINDS.map((kind) => [kind, 0])) as Record<ItemKind, number>;
+    const only = { items: { ...config.items, deal: { ...deal, front: { ...none, bubble: 100 } } } };
+    expect(dealItem(1, 0, 0, 500, 'front', 0, only, 'bubble')).toBe('bubble');
   });
 
   it('is the same for the same arguments, and turns on each of the seed, the kart, the box and the step', () => {

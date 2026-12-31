@@ -61,6 +61,11 @@ const USED: Readonly<Record<ItemKind, readonly [ItemSoundName, Gain] | null>> = 
   coconut: ['coconut', 'coconut'],
   gull: ['gull', 'gull'],
   bubble: null,
+  // Their sounds are M9.16's.
+  crab: null,
+  conch: null,
+  parrot: null,
+  wave: null,
 };
 
 /** What a hit plays, by what hit the kart. */
@@ -68,6 +73,10 @@ const STRUCK: Readonly<Record<ThingKind, readonly (readonly [ItemSoundName, Gain
   seaweed: [['seaweed', 'squelch']],
   coconut: [['coconut', 'knock']],
   gull: [['coconut', 'knock'], ['gull', 'cry']],
+  crab: [],
+  conch: [],
+  parrot: [],
+  wave: [],
 };
 
 /**

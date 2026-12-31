@@ -1,6 +1,6 @@
 /**
  * The recorded sounds the game plays (M6.4g; the music and the results loop since M6.4h; the items' since M9.8), in
- * `public/sounds/`: picked by Tane by ear from free sound libraries (2026-11-30; the items' are still to be), each pinned
+ * `public/sounds/`: picked by Tane by ear from free sound libraries (2026-11-30; the items' on 2027-01-01), each pinned
  * by its SHA-256 and credited in `public/sounds/LICENSE.md`. The short ones are decoded whole (`SOUND_FILES`,
  * `ITEM_SOUNDS`); the music and the results loop are streamed.
  */
@@ -53,19 +53,19 @@ export interface ItemSoundFile extends SoundFile {
 }
 
 /**
- * The items' sounds (M9.8): Claude's first choices, not yet listened to by Tane. To play another file, change its row
+ * The items' sounds (M9.8), picked by Tane by ear (2027-01-01). To play another file, change its row
  * here and in `public/sounds/LICENSE.md`; nothing else knows which file it is.
  */
 export const ITEM_SOUNDS = {
   box: {
     path: 'items/box.ogg',
-    sha256: '33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c',
-    title: 'confirmation_002, Interface Sounds',
+    sha256: '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a',
+    title: 'confirmation_001, Interface Sounds',
     author: 'Kenney',
     licence: 'CC0',
-    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/kenney_interfacesounds/Audio/confirmation_002.ogg',
+    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/kenney_interfacesounds/Audio/confirmation_001.ogg',
     from: 0,
-    peak: 0.89,
+    peak: 0.9,
   },
   gust: {
     path: 'items/gust.ogg',
@@ -79,23 +79,23 @@ export const ITEM_SOUNDS = {
   },
   seaweed: {
     path: 'items/seaweed.ogg',
-    sha256: '56f914928bf8f81662a1c4f354ef690600abd5172bb1cf259f55cb38ed7e4a1d',
-    title: 'slime_04, 40 CC0 water / splash / slime SFX',
+    sha256: 'd658b872438737d4bfd0b3b7c1b325f94a4467796266e02ff6f79cf8f3001666',
+    title: 'slime_08, 40 CC0 water / splash / slime SFX',
     author: 'rubberduck',
     licence: 'CC0',
-    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/40-cc0-water-splash-slime-sfx/slime_04.ogg',
-    from: 0,
-    peak: 1,
+    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/40-cc0-water-splash-slime-sfx/slime_08.ogg',
+    from: 0.033,
+    peak: 0.95,
   },
   coconut: {
     path: 'items/coconut.ogg',
-    sha256: '3f3f1917428b828f733a963167833c707bf88296ff158e1559c57c5cb813d799',
-    title: 'impactWood_medium_002, Impact Sounds',
-    author: 'Kenney',
+    sha256: '58aae44cb6edfe78d72a1854c83786fc8084ca87c6603d44905773e812cb101a',
+    title: 'qubodupImpactWood, Impact',
+    author: 'qubodup',
     licence: 'CC0',
-    source: 'https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds/blob/f2b6264f9ab89fabc266914c3654685d68c5a39b/kenney_impactsounds/Audio/impactWood_medium_002.ogg',
+    source: 'https://github.com/zuujis-cc0/opengameart-sound-effect-11/blob/a9b33a0416afc42cff1f4fbbe86b80396819818d/impact/qubodupImpact/qubodupImpact/qubodupImpactWood.ogg',
     from: 0,
-    peak: 0.88,
+    peak: 1.01,
   },
   gull: {
     path: 'items/gull.wav',
