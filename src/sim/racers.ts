@@ -123,6 +123,19 @@ export interface Racing {
   free(): void;
 }
 
+/**
+ * How long the records of a kart a Parrot brought something may still say its hand is empty (M9.17), in seconds from
+ * when this computer heard of it. The robbed kart's computer decides it, so for a moment the robber's own does not know;
+ * the server tells all at once, so it does about when this one does. After this a record that says "empty" is believed.
+ */
+export const LOOT_HEARD = 1;
+
+/** What a Parrot last brought a kart: the step of the robbery, and the step it was heard of here. */
+interface Brought {
+  at: number;
+  heard: number;
+}
+
 /** The player's kart alone, as in M7. */
 const KART_0: readonly number[] = [0];
 /** The most karts in a race: a grid of 8 (M7.3). */
@@ -217,6 +230,12 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
   const isGone = remote.map(() => false);
   /** What the records of karts driven elsewhere say of their items, for the next step. */
   let corrections: { k: number; told: ItemsTold }[] = [];
+  /** What a Parrot last brought each kart, as told here or heard of; null for nothing. */
+  const brought: (Brought | null)[] = remote.map(() => null);
+  const noteLoot = (news: readonly ItemNews[], clock: number): void => {
+    for (const one of news) if (one.type === 'rob' && one.other >= 0 && one.clock >= (brought[one.other]?.at ?? 0)) brought[one.other] = { at: one.clock, heard: clock };
+  };
+  const lootSteps = Math.round(LOOT_HEARD * cfg.sim.stepsPerSecond);
   const nobody = remote.map(() => false);
   /**
    * In a race with karts moved from the network, what is needed to go back on news told and not settled (`unsettled`): the
@@ -274,9 +293,10 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
       });
       const next = stepItems(now, { clock: clock ?? states[0]!.step + 1, karts: asking, judged, heard }, itemRules);
       items = next.state;
+      noteLoot([...heard, ...next.told], items.clock);
       for (const { k, told: record } of corrections) {
         // One that has finished has nothing, though the record of that very step may still say so.
-        if (!judged[k] && karts[k]!.racing) items = withKart(items, k, corrected(items.karts[k]!, record));
+        if (!judged[k] && karts[k]!.racing) items = withKart(items, k, corrected(items.karts[k]!, record, brought[k]!, lootSteps));
       }
       corrections = [];
       if (setup.remote && (before || next.told.length)) {
@@ -298,7 +318,8 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
         const clock = Math.max(items.clock, now ?? items.clock);
         // The kart as it is once the news waiting is counted. The news waits on: the next step counts it for everything.
         const known = heard.length ? stepItems(items, { clock, karts: seen(states), judged: nobody, heard }, itemRules).state.karts[k]! : items.karts[k]!;
-        items = withKart(items, k, believed(known, record, clock, itemRules));
+        noteLoot(heard, clock);
+        items = withKart(items, k, believed(corrected(known, record, brought[k]!, lootSteps), record, clock, itemRules));
       }
     },
     correct(k, record) {
@@ -350,18 +371,28 @@ function isAway({ respawn, step }: CarState, passSteps: number, from: number): b
 const withKart = (items: ItemsState, k: number, kart: KartItems): ItemsState => ({ ...items, karts: items.karts.map((own, i) => (i === k ? kart : own)) });
 
 /**
- * A kart's items with what it holds put right by its record, if that is newer than all news of its boxes and items
- * (`Racing.correct`). A computer sends its news ahead of the record that shows it, so a newer record that says otherwise
- * means news that never came. The record's own step stands in for the news'.
+ * A kart's items with what it holds put right by its record, if that is newer than all news of its boxes and items, a
+ * robbery included (`Racing.correct`). A computer sends its news ahead of the record that shows it, so a newer record
+ * that says otherwise means news that never came. The record's own step stands in for the news', and an item known only
+ * so counts as landed.
+ *
+ * What a Parrot brought (`loot`) is the one thing a kart's own computer may be the last to hear of: a record that says
+ * "empty" is passed over for `lootSteps`. After that it is as if the item had never come, so that the same robbery told
+ * again puts it back just as it was.
  */
-function corrected(kart: KartItems, { held, clock }: ItemsTold): KartItems {
-  if (held === kart.held || clock < kart.tookAt || clock < kart.usedAt) return kart;
-  return held === null ? { ...kart, held, usedAt: clock } : { ...kart, held, tookAt: clock };
+function corrected(kart: KartItems, { held, clock }: ItemsTold, loot: Brought | null, lootSteps: number): KartItems {
+  if (held === kart.held || clock < Math.max(kart.tookAt, kart.usedAt, kart.robbedAt)) return kart;
+  if (held !== null) return { ...kart, held, tookAt: clock, readyAt: clock };
+  if (loot?.at !== kart.tookAt) return { ...kart, held, usedAt: clock };
+  return clock <= loot.heard + lootSteps ? kart : { ...kart, held, tookAt: kart.tookAt - 1 };
 }
 
-/** A kart's items as its last record has them, `now` the step they are taken over at (`Racing.takeOver`). */
+/**
+ * A kart's items, its hand put right already, with what acts on it as its last record has that, `now` the step it is
+ * taken over at (`Racing.takeOver`). A robbery changes nothing of that, so one newer than the record does not count.
+ */
 function believed(kart: KartItems, told: ItemsTold, now: number, rules: ItemRules): KartItems {
-  const next = { ...corrected(kart, told) };
+  const next = { ...kart };
   if (told.clock < Math.max(kart.usedAt, kart.hitAt, kart.poppedAt)) return next;
   const { steps } = rules;
   const known = effectOf(kart, told.clock, rules);

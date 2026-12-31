@@ -359,6 +359,88 @@ describe('a race with items (M9.6)', () => {
     racing.free();
   });
 
+  it('counts an item known only from a record as landed, and one whose box was heard of as rolling still, taken over or not (M9.17)', () => {
+    const { racing, move, from } = withRemote();
+    const { roll } = racing.itemRules!.steps;
+    const kart = (): KartItems => racing.items()!.karts[1]!;
+    const now = racing.items()!.clock;
+    racing.correct(1, { held: 'seaweed', effect: 0, clock: now });
+    run(racing, 1);
+    expect(kart()).toMatchObject({ held: 'seaweed', tookAt: now, readyAt: now });
+    move();
+    racing.hear([news({ type: 'take', kart: 1, clock: now + 1, item: 'gale', id: 2 })]);
+    racing.correct(1, { held: 'gale', effect: 0, clock: now + 2 });
+    run(racing, 1);
+    expect(kart()).toMatchObject({ held: 'gale', tookAt: now + 1, readyAt: now + 1 + roll });
+    racing.takeOver(1, from(), { held: 'gale', effect: 0, clock: now + 2 }, now + 2);
+    expect(kart()).toMatchObject({ held: 'gale', readyAt: now + 1 + roll });
+    // A Hard racer uses a Gale the moment it may: not before it has landed, so its press is not lost.
+    run(racing, roll + 60);
+    expect(racing.tell().filter((told) => told.type === 'use' && told.kart === 1).map((told) => told.item)).toEqual(['gale']);
+    expect(kart().usedAt).toBeGreaterThanOrEqual(now + 1 + roll);
+    racing.free();
+  });
+
+  it('does not give a robbed kart its item back for a record older than the robbery, driven elsewhere or taken over; a newer one counts (M9.17)', () => {
+    const { racing, move, from } = withRemote();
+    const kart = (): KartItems => racing.items()!.karts[1]!;
+    const now = racing.items()!.clock;
+    racing.hear([news({ type: 'take', kart: 1, clock: now - 20, item: 'gull' }), news({ type: 'rob', kart: 1, clock: now - 4, item: 'gull', other: 0 })]);
+    racing.correct(1, { held: 'gull', effect: 0, clock: now - 5 });
+    run(racing, 1);
+    expect(kart()).toMatchObject({ held: null, robbedAt: now - 4 });
+    expect(racing.items()!.karts[0]).toMatchObject({ held: 'gull', tookAt: now - 4, readyAt: now - 4 });
+    move();
+    racing.correct(1, { held: 'crab', effect: 0, clock: now - 3 });
+    run(racing, 1);
+    expect(kart()).toMatchObject({ held: 'crab', tookAt: now - 3, readyAt: now - 3 });
+    // Robbed again; then taken over by a record from before that, which still tells of its Bubble.
+    racing.hear([news({ type: 'rob', kart: 1, clock: now + 1, item: 'crab', other: 0 })]);
+    racing.takeOver(1, from(), { held: 'crab', effect: EFFECT.bubble, clock: now }, now + 2);
+    expect(kart()).toMatchObject({ held: null, bubbleUntil: now + 2 + racing.itemRules!.steps.bubble });
+    racing.free();
+  });
+
+  it("keeps what a Parrot brought a kart while its own records may not know of it, then believes them; told again, it is as it was (M9.17)", () => {
+    const { racing, move, from } = withRemote();
+    const kart = (): KartItems => racing.items()!.karts[1]!;
+    const told = (held: ItemNews['item'] | null, clock: number): void => {
+      move();
+      racing.correct(1, { held, effect: 0, clock });
+      run(racing, 1);
+    };
+    const first = racing.items()!.clock;
+    const loot = news({ type: 'rob', kart: 0, clock: first - 10, item: 'gull', other: 1 });
+    racing.hear([news({ type: 'take', kart: 1, clock: first - 300, item: 'parrot' }), news({ type: 'use', kart: 1, clock: first - 130, item: 'parrot', id: 5, other: 0 }), loot]);
+    // The first records after the robbery were sent before it was heard of there.
+    for (let k = 0; k < perSecond; k++) {
+      told(null, racing.items()!.clock);
+      expect(kart(), `step ${k}`).toMatchObject({ held: 'gull', tookAt: first - 10, readyAt: first - 10 });
+    }
+    // Over a second after: it was used, or never came.
+    run(racing, 5);
+    told(null, racing.items()!.clock);
+    expect(kart().held).toBeNull();
+    // The robbed kart's computer says it again: the same item with the same stamps, and time to hear of it once more.
+    racing.hear([{ ...loot }]);
+    told(null, racing.items()!.clock);
+    expect(kart()).toMatchObject({ held: 'gull', tookAt: first - 10, readyAt: first - 10 });
+    // Taken over then, with such a record: kept.
+    racing.takeOver(1, from(), { held: null, effect: 0, clock: racing.items()!.clock }, racing.items()!.clock + 1);
+    expect(kart()).toMatchObject({ held: 'gull', tookAt: first - 10 });
+    racing.free();
+  });
+
+  it('believes at once a record of a kart a Parrot brought something that says it holds something else (M9.17)', () => {
+    const { racing } = withRemote();
+    const now = racing.items()!.clock;
+    racing.hear([news({ type: 'rob', kart: 0, clock: now - 10, item: 'gull', other: 1 })]);
+    racing.correct(1, { held: 'wave', effect: 0, clock: now - 2 });
+    run(racing, 1);
+    expect(racing.items()!.karts[1]).toMatchObject({ held: 'wave', tookAt: now - 2, readyAt: now - 2 });
+    racing.free();
+  });
+
   it('marks a kart gone from the race, and back: the next one ahead of it is then what a gull flies to', () => {
     const racing = start({ racers: 2, skill: 'normal', yourSlot: 2, standIn: false, items: { seed: 7 } });
     run(racing, countdown + 5);

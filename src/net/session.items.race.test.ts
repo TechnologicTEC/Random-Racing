@@ -31,7 +31,13 @@ describe('an online race with items of 3 players and 5 racers on seed 7 (M9.10)'
     h.until(() => h.resultsEverywhere(), 260_000, watch.look);
     const results = h.relay.results!;
     expect(results).not.toBeNull();
-    expect(results.every((line) => line.total !== null && !line.left)).toBe(true);
+    // The race is over once every player is in, so a racer still on its way then (M9.14's items spread them) has no time.
+    const { players } = h.players[0]!.race!;
+    const unfinished = results.filter((line) => line.total === null).map((line) => line.slot);
+    expect(results.filter((line) => line.left)).toEqual([]);
+    expect(unfinished.filter((slot) => players.includes(slot))).toEqual([]);
+    expect(results.slice(results.length - unfinished.length).map((line) => line.slot)).toEqual(unfinished);
+    console.log(`M9.17 in when the race was over: ${results.length - unfinished.length} of ${results.length}`);
     for (const p of h.players) expect(p.session!.results).toEqual(results);
     // Nobody sent too much: no connection was closed.
     expect(h.relay.closes).toEqual([]);
@@ -49,13 +55,13 @@ describe('an online race with items of 3 players and 5 racers on seed 7 (M9.10)'
 
     // How soon after it happened a hit shows on the last computer to hear.
     const late = watch.hitDelays(until);
-    console.log(`M9.10 a hit shows everywhere after (ms), of ${late.length} hits: median ${late[Math.floor(late.length / 2)]!.toFixed(0)}, longest ${late.at(-1)!.toFixed(0)}`);
+    console.log(`M9.17 a hit shows everywhere after (ms), of ${late.length} hits: median ${late[Math.floor(late.length / 2)]!.toFixed(0)}, longest ${late.at(-1)!.toFixed(0)}`);
     expect(late.at(-1)!).toBeLessThanOrEqual(300);
 
     const seconds = (h.relay.resultsAt! - startAt) / 1000;
     const rate = (key: 'bytes' | 'kartBytes' | 'eventBytes'): string => h.players.map((p, i) => ((p.link.received[key] - before[i]![key]) / seconds).toFixed(0)).join(', ');
     const messages = h.relay.events.length / seconds;
-    console.log(`M9.10 bandwidth, bytes received a second (host, Ben, Cat): ${rate('bytes')}, karts ${rate('kartBytes')}, events ${rate('eventBytes')}; ${messages.toFixed(2)} event messages a second sent by all`);
+    console.log(`M9.17 bandwidth, bytes received a second (host, Ben, Cat): ${rate('bytes')}, karts ${rate('kartBytes')}, events ${rate('eventBytes')}; ${messages.toFixed(2)} event messages a second sent by all`);
     for (const [i, p] of h.players.entries()) expect((p.link.received.bytes - before[i]!.bytes) / seconds).toBeLessThan(12_000);
     // Never more messages of events than of karts.
     for (const p of h.players) {

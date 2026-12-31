@@ -33,6 +33,9 @@
  * again when the link is open, ahead of the first records, and news heard twice counts once. The room takes news of the
  * racers from its host alone, so a computer that is host no longer goes back on what it had decided for them and never
  * knew to be taken (`forgetLost`).
+ * A Parrot's robbery (M9.17) is decided where the robbed kart is driven, and is the one piece of news that fills another
+ * computer's hand. Should the robber's records still say "empty" a second later, it never heard: it is told again
+ * (`tellLoot`). One that nobody could be told of in time is gone back on, so the item is not lost.
  *
  * Pure: the time comes in as arguments (the page's own clock, turned into the shared one by the `Clock`).
  */
@@ -47,7 +50,7 @@ import { placesOf, type PlaceInput } from '../sim/places';
 import { raceSteps, type RaceState } from '../sim/race';
 import { effectOf, type ItemRules } from '../sim/items/rules';
 import { itemNumber, itemOf, type ItemKart, type ItemNews, type ItemsState } from '../sim/items/types';
-import { createRacing, type ItemsTold, type RacingConfig } from '../sim/racers';
+import { createRacing, LOOT_HEARD, type ItemsTold, type RacingConfig } from '../sim/racers';
 import { createClock } from './clock';
 import { packKarts, unpackBinary } from './protocol';
 import { createSmoother, type AdaptiveSmoother } from './smooth';
@@ -169,6 +172,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   const stepOf = (time: number): number => Math.round(((time - zero) * sps) / 1000);
   const fadeAfter = cfg.online.fadeAfter * 1000;
   const passSteps = Math.max(1, Math.round(cfg.racers.passThrough * sps));
+  const lootSteps = Math.round(LOOT_HEARD * sps);
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
 
   const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
@@ -225,6 +229,10 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   let pinged = -Infinity;
   let localTime = 0;
   let linkOpen = false;
+  /** What has gone out at least once: it may have arrived, though no answer came. */
+  const wentOut = new WeakSet<ItemNews>();
+  /** Robberies told or heard lately whose robber is not known to have the item, and the step after which its records should show it (M9.17). */
+  let loot: { news: ItemNews; by: number }[] = [];
   /** News heard lately, with its time. */
   const heard = new Map<string, number>();
   /** The race's players the room last said are gone or have left, by slot. */
@@ -312,18 +320,20 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     const at = clock.now(receivedAt);
     for (const [key, time] of heard) if (time < at - HEARD_KEPT) heard.delete(key);
     const fresh = events.filter(({ type, slot, time, id, other }) => {
+      // A robbery told again is for whoever missed it, and changes nothing for the rest.
+      if (type === 'rob') return true;
       const key = `${type} ${slot} ${time} ${id} ${other}`;
       if (heard.has(key)) return false;
       heard.set(key, time);
       return true;
     });
-    racing.hear(
-      fresh.flatMap(({ type, slot, time, item, id, along, off, other }) => {
-        const kart = slots.indexOf(slot);
-        const kind = itemOf(item);
-        return kart < 0 || kind === null ? [] : [{ type, kart, clock: stepOf(time), item: kind, id, along, off, other: slots.indexOf(other) }];
-      }),
-    );
+    const news = fresh.flatMap(({ type, slot, time, item, id, along, off, other }): ItemNews[] => {
+      const kart = slots.indexOf(slot);
+      const kind = itemOf(item);
+      return kart < 0 || kind === null ? [] : [{ type, kart, clock: stepOf(time), item: kind, id, along, off, other: slots.indexOf(other) }];
+    });
+    racing.hear(news);
+    noteLoot(news);
   });
 
   /** What a kart's record says of its items. */
@@ -448,7 +458,9 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     });
     if (itemRules) slots.forEach((_, k) => racing.gone(k, goneNow(k, end)));
     racing.step(yours < 0 || left ? NEUTRAL_INPUT : input, fieldStep + offset + 1);
-    unsent.push(...racing.tell());
+    const news = racing.tell();
+    unsent.push(...news);
+    noteLoot(news);
     fieldStep++;
     before = after;
     after = field.states();
@@ -459,12 +471,49 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   /** Whether this computer speaks for a kart: your own, and the racers' on the host's. */
   const speaksFor = (k: number): boolean => (k === yours ? !left : host && isRacer[k]!);
 
+  function noteLoot(news: readonly ItemNews[]): void {
+    for (const one of news) if (one.type === 'rob' && !loot.some(({ news: known }) => sameRobbery(known, one))) loot.push({ news: one, by: one.clock + lootSteps });
+  }
+
+  /**
+   * Tells the robbers of karts spoken for here once more what was taken for them, while their own records say they never
+   * heard: a line that was down, or a page reloaded, as it was told. It is counted here again too, as by everyone.
+   */
+  function tellLoot(): void {
+    const state = racing.items();
+    if (!state) return;
+    const now = fieldStep + offset;
+    const latestOf = (kart: number): KartRecord | null | undefined => smoothers.get(slots[kart]!)?.latest();
+    loot = loot.filter(({ news }) => {
+      const kart = state.karts[news.other];
+      if (!kart || driven[news.other] || timeOf(news.clock) < timeOf(now) - NEWS_KEPT) return false;
+      // It has shown the item, or has used it, or taken another since.
+      const record = latestOf(news.other);
+      const shown = record && stepOf(record.time) >= news.clock && itemOf(record.item) === news.item;
+      return !shown && kart.usedAt <= news.clock && kart.tookAt <= news.clock;
+    });
+    for (const one of loot) {
+      const { news } = one;
+      const record = latestOf(news.other);
+      if (!speaksFor(news.kart) || !record || stepOf(record.time) <= one.by) continue;
+      const again = { ...news };
+      wentOut.add(again);
+      unsent.push(again);
+      racing.hear([again]);
+      one.by = now + lootSteps;
+    }
+  }
+
   /** Sends the news waiting, the oldest first, as much as the room takes now, and pings after it. */
   function sendNews(): void {
     const time = timeOf(fieldStep + offset);
     const old = unsent.filter((one) => timeOf(one.clock) < time - NEWS_KEPT);
     if (old.length) {
-      racing.settle(old);
+      // A robbery nobody ever heard of never happened: its kart has the item again.
+      const undone = old.filter((one) => one.type === 'rob' && !wentOut.has(one));
+      racing.forget(undone);
+      loot = loot.filter(({ news }) => !undone.includes(news));
+      racing.settle(old.filter((one) => !undone.includes(one)));
       unsent = unsent.filter((one) => !old.includes(one));
     }
     lately = lately.filter((one) => one.time > time - 1000);
@@ -473,6 +522,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     if (going.length) {
       unsent = unsent.slice(going.length);
       lately.push({ time, count: going.length });
+      for (const one of going) wentOut.add(one);
       link.sendEvents(going.map((one) => eventOf(one, slots, timeOf)));
       sent.push(...going.map((news) => ({ news, ping: null })));
     }
@@ -488,6 +538,7 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
     const lost = [...sent.map(({ news }) => news), ...unsent].filter(({ kart }) => !speaksFor(kart));
     if (!lost.length) return;
     racing.forget(lost);
+    loot = loot.filter(({ news }) => !lost.includes(news));
     sent = sent.filter(({ news }) => speaksFor(news.kart));
     unsent = unsent.filter(({ kart }) => speaksFor(kart));
   }
@@ -500,7 +551,10 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
       [unsent, sent] = [[], []];
       return;
     }
-    if (itemRules && linkOpen) sendNews();
+    if (itemRules && linkOpen) {
+      tellLoot();
+      sendNews();
+    }
     const time = timeOf(fieldStep + offset);
     const records: KartRecord[] = [];
     slots.forEach((slot, k) => {
@@ -679,6 +733,11 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
       racing.free();
     },
   };
+}
+
+/** Whether two pieces of news tell of the same Parrot's robbery. */
+function sameRobbery(a: ItemNews, b: ItemNews): boolean {
+  return a.kart === b.kart && a.other === b.other && a.clock === b.clock && a.id === b.id;
 }
 
 function motionOf(state: BodyMotion): BodyMotion {
