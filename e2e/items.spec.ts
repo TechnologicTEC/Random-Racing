@@ -32,6 +32,8 @@ const run = (page: Page, steps: number) => page.evaluate((count) => window.seedC
  */
 const ITEMS_7 = 4;
 const SEED_7 = `seed=7&bot=off&mode=racers&racers=7&skill=normal&grid=4&items=1&itemseed=${ITEMS_7}`;
+/** The same drawn light, for a race that runs by itself (whole, in software, it takes 2 steps a second beside two other pages), and one stopped at often. */
+const LIVE_7 = `${SEED_7}&quality=low&decor=off&grass=off&water=off&shadows=off`;
 const TAKEN = 775;
 const LANDED = TAKEN + config.items.roll * config.sim.stepsPerSecond;
 const USED = 992;
@@ -69,8 +71,15 @@ async function feed(page: Page, inputs: readonly number[], piece = 600): Promise
   }
 }
 
-/** The icons a page has fetched, by their file names. */
-const iconsIn = (page: Page) => page.evaluate(() => performance.getEntriesByType('resource').flatMap(({ name }) => /items\/icons\/([^/?]+)$/.exec(name)?.[1] ?? []));
+/** Notes the icons a page fetches from now on, by their file names. */
+function iconsFetched(page: Page): Set<string> {
+  const seen = new Set<string>();
+  page.on('requestfinished', (request) => {
+    const file = /items\/icons\/([^/?]+)$/.exec(request.url())?.[1];
+    if (file) seen.add(file);
+  });
+  return seen;
+}
 
 /** The picture the card shows now, by its file name. */
 const picture = async (page: Page) => /icons\/([^"/]+)"/.exec(await page.getByTestId('item-icon').evaluate((icon) => (icon as HTMLElement).style.maskImage))?.[1];
@@ -88,7 +97,8 @@ test('a box taken, its item rolling, landed and used, each drawn, said on the ca
   const yours = node.news.filter((item) => item.kart === 0).map(({ type, clock, item }) => [type, clock, item]);
   expect(yours).toEqual([['take', TAKEN, 'conch'], ['use', USED, 'conch']]);
 
-  await open(page, `${SEED_7}&still=1`);
+  const icons = iconsFetched(page);
+  await open(page, `${LIVE_7}&still=1`);
   const first = (await racing(page)).items!;
   expect(first.seed).toBe(ITEMS_7);
   await expect(card(page)).toBeHidden();
@@ -98,7 +108,7 @@ test('a box taken, its item rolling, landed and used, each drawn, said on the ca
   // A key starts the sound, and its files are waited for. The roll's ten pictures are in before any box is reached (M9.19).
   await page.keyboard.press('Shift');
   await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files)), { timeout: 30_000 }).toEqual(Array(Object.keys(ITEM_SOUNDS).length).fill('ready'));
-  await expect.poll(async () => [...new Set(await iconsIn(page))].sort(), { timeout: 15_000 }).toEqual(Object.values(ITEM_ICONS).sort());
+  await expect.poll(() => [...icons].sort(), { timeout: 15_000 }).toEqual(Object.values(ITEM_ICONS).sort());
 
   let at = 0;
   const to = async (step: number, piece: number): Promise<void> => {
@@ -167,7 +177,7 @@ test('a box taken, its item rolling, landed and used, each drawn, said on the ca
 test('nothing of a roll is heard while paused; it goes on from there', async ({ page }) => {
   test.setTimeout(150_000);
   const node = await inNode(LANDED + 5);
-  await open(page, `${SEED_7}&still=1`);
+  await open(page, `${LIVE_7}&still=1`);
   await page.keyboard.press('Shift');
   await expect.poll(() => page.evaluate(() => Object.values(window.seedCircuit.sound!.status().items.files).every((file) => file === 'ready')), { timeout: 30_000 }).toBe(true);
   await feed(page, node.inputs.slice(0, TAKEN - 5), 300);
@@ -202,7 +212,7 @@ test('E tapped between two frames uses the item held', async ({ page }) => {
   test.setTimeout(150_000);
   const node = await inNode(LANDED + 5);
   // Not held still: the page's own loop takes the steps.
-  await open(page, SEED_7);
+  await open(page, LIVE_7);
   await replayAndTap(page, node.inputs);
   await expect.poll(() => hasUsed(page), { timeout: 20_000 }).toBe(true);
   expect((await racing(page)).items!.state.karts[0]!.held).toBeNull();
@@ -211,7 +221,7 @@ test('E tapped between two frames uses the item held', async ({ page }) => {
 test('E tapped or held while the item rolls is lost: it is not used by itself once it lands, and the next tap uses it (M9.19)', async ({ page }) => {
   test.setTimeout(240_000);
   const node = await inNode(TAKEN + 5);
-  await open(page, SEED_7);
+  await open(page, LIVE_7);
   await replayAndTap(page, node.inputs);
   await expect.poll(() => clockNow(page), { timeout: 60_000 }).toBeGreaterThan(LANDED + 20);
   expect((await racing(page)).items!.state.karts[0]).toMatchObject({ held: 'conch', usedAt: -1 });
@@ -235,7 +245,7 @@ test('E tapped or held while the item rolls is lost: it is not used by itself on
 test('E held on the pause card is not a press as the race goes on, though the key repeats (M9.19)', async ({ page }) => {
   test.setTimeout(150_000);
   const node = await inNode(LANDED + 5);
-  await open(page, SEED_7);
+  await open(page, LIVE_7);
   await page.evaluate((list) => {
     window.seedCircuit.drive!.reset();
     window.seedCircuit.drive!.replay(list);
@@ -267,7 +277,7 @@ test('the left bumper uses the item held, and the card names it while a controll
   });
   const press = (button: number, value: number) => page.evaluate(([b, v]) => ((window as unknown as { testPad: { buttons: number[] } }).testPad.buttons[b!] = v!), [button, value]);
   const node = await inNode(LANDED + 5);
-  await open(page, SEED_7);
+  await open(page, LIVE_7);
   await page.evaluate((list) => {
     window.seedCircuit.drive!.reset();
     window.seedCircuit.drive!.replay(list);
@@ -515,16 +525,17 @@ test('each race and each restart deals other items; with Items off, and in a tim
 
 /**
  * Moments of races a stand-in drives for you, worked out in Node: the race's items' seed, the step, and what the card then
- * says; `''` while an item rolls, null for no card. A roll, a landing, each new item in use, a robbery both ways, a gull and
- * a wave coming, and hits.
+ * says; `''` while an item rolls, null for no card. A roll, a landing, each new item in use and from a kart it catches, a
+ * robbery both ways, a gull and a wave coming, and hits.
  */
 const MOMENTS: { seed: number; itemSeed: number; shots: [step: number, name: string, says: string | null][] }[] = [
   { seed: 7, itemSeed: 4, shots: [[737, 'row', null], [800, 'roll', ''], [850, 'roll-later', ''], [900, 'landed', 'Conch'], [1000, 'conch', null]] },
   { seed: 7, itemSeed: 1, shots: [[1564, 'parrot-away', null], [1612, 'parrot-there', null], [1622, 'parrot-brought', 'Coconut']] },
   { seed: 7, itemSeed: 2, shots: [[1803, 'crab', null]] },
-  { seed: 1, itemSeed: 9, shots: [[1960, 'wave-behind', 'Wave behind you!'], [2025, 'wave-hit', 'Hit!']] },
+  { seed: 1, itemSeed: 9, shots: [[1960, 'wave-behind', 'Wave behind you!'], [2025, 'wave-hit', 'Hit!'], [3570, 'crab-ahead', null], [3586, 'crab-hit', 'Hit!']] },
+  { seed: 1, itemSeed: 3, shots: [[842, 'conch-caught', 'Hit!'], [4325, 'crab-ahead', null]] },
   { seed: 1, itemSeed: 5, shots: [[1810, 'gale', 'Gale'], [2340, 'parrot-coming', 'Big Wave'], [2353, 'parrot-over-you', 'Big Wave']] },
-  { seed: 42, itemSeed: 1, shots: [[960, 'roll', ''], [1356, 'wave', null], [2072, 'gust', 'Gust'], [2616, 'crab-near', null]] },
+  { seed: 42, itemSeed: 1, shots: [[960, 'roll', ''], [1356, 'wave', null], [2072, 'gust', 'Gust']] },
   { seed: 42, itemSeed: 2, shots: [[1741, 'gull', 'Gull behind you!'], [1755, 'hit', 'Hit!'], [2230, 'held', 'Gale']] },
   { seed: 2024, itemSeed: 5, shots: [[2300, 'roll', ''], [2510, 'parrot-away', null], [3140, 'held', 'Big Wave'], [3450, 'wave', null]] },
   { seed: 2024, itemSeed: 4, shots: [[3074, 'gull', 'Gull behind you!'], [3090, 'hit', 'Hit!']] },
