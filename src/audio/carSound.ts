@@ -1,7 +1,7 @@
 import type { SoundConfig } from '../config';
 import { cueNotes, TONE_CUES, type CueName, type ToneCue } from './cues';
 import { GROUND_KINDS, noiseSamples, soundTargets, type GroundKind, type Heard, type SoundTargets } from './sound';
-import { ITEM_SOUNDS, SOUND_FILES, type ItemSoundName, type SoundFileName } from './soundFiles';
+import { ITEM_SOUNDS, SOUND_FILES, type ItemSoundFile, type ItemSoundName, type SoundFileName } from './soundFiles';
 
 /**
  * The car's and the race's sound on the page (M6.4b), in Web Audio: the screech's and the snow's noise playing on and
@@ -25,7 +25,7 @@ export interface CarSound {
   ready(name: FilePlayed): boolean;
   /**
    * Plays a sound file once, from `from` seconds into it (M6.4g; an item's from past its silence unless said, M9.8), at
-   * `gain` of its loudness, 0 to 1; false, and nothing played, if it is not ready.
+   * `gain` of its loudness, 0 to 1, to its end or for its `part` (M9.16); false, and nothing played, if it is not ready.
    */
   playFile(name: FilePlayed, from?: number, gain?: number): boolean;
   /**
@@ -372,7 +372,14 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       level.gain.value = (isItem(name) ? 1 / ITEM_SOUNDS[name].peak : cfg.files[name]) * Math.max(0, Math.min(gain, 1));
       source.connect(level);
       level.connect(graph.effects);
-      source.start(context.currentTime, Math.max(0, Math.min(from, buffer.duration)));
+      const now = context.currentTime;
+      source.start(now, Math.max(0, Math.min(from, buffer.duration)));
+      const { part }: Partial<ItemSoundFile> = isItem(name) ? ITEM_SOUNDS[name] : {};
+      if (part) {
+        level.gain.setValueAtTime(level.gain.value, now + part.length - part.fade);
+        level.gain.linearRampToValueAtTime(0, now + part.length);
+        source.stop(now + part.length);
+      }
       if (isItem(name)) itemsPlayed[name]++;
       else played[name]++;
       return true;

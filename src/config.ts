@@ -2279,12 +2279,19 @@ export interface SoundConfig {
    * The items' sounds (M9.8, `src/audio/itemSounds.ts`), recorded files each brought to the same peak first
    * (`ITEM_SOUNDS`), so a gain here means the same whichever file is picked. `gains`: your own box taken, Gust, Gale,
    * Seaweed, Coconut or Gull used, the `warning` cry of a gull nearly at you, a hit by seaweed (`squelch`), a coconut
-   * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Another kart's hits and pops are at
-   * `others` of those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or
-   * more is heard, nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.
+   * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Since M9.16: a `tick` with each
+   * picture as your item rolls and `land` as it stops; your Crab dropped, Conch blown, Parrot or Wave let go; a hit by a
+   * Crab (`nip` and `knock`), a Conch (`blast` and `knock`) or a Wave (`crash` and `knock`); your item taken by a Parrot (`robbed`),
+   * one `brought` by yours; and the `roar` of a Wave nearly at you. Another kart's hits and pops are at `others` of
+   * those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or more is heard,
+   * nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.
    */
   items: {
-    gains: Record<'box' | 'gust' | 'gale' | 'seaweed' | 'coconut' | 'gull' | 'warning' | 'squelch' | 'knock' | 'cry' | 'pop', number>;
+    gains: Record<
+      | 'box' | 'gust' | 'gale' | 'seaweed' | 'coconut' | 'gull' | 'warning' | 'squelch' | 'knock' | 'cry' | 'pop'
+      | 'tick' | 'land' | 'crab' | 'nip' | 'conch' | 'blast' | 'parrot' | 'robbed' | 'brought' | 'wave' | 'crash' | 'roar',
+      number
+    >;
     others: number;
     full: number;
     none: number;
@@ -3333,7 +3340,11 @@ export const config: GameConfig = {
     files: { countdown: 0.6, finish: 0.6 },
     // M9.8, Claude's starting values, for Tane to judge by ear: all under the countdown's 0.6, a hit the loudest.
     items: {
-      gains: { box: 0.25, gust: 0.25, gale: 0.4, seaweed: 0.15, coconut: 0.2, gull: 0.2, warning: 0.35, squelch: 0.45, knock: 0.5, cry: 0.3, pop: 0.35 },
+      gains: {
+        box: 0.25, gust: 0.25, gale: 0.4, seaweed: 0.15, coconut: 0.2, gull: 0.2, warning: 0.35, squelch: 0.45, knock: 0.5, cry: 0.3, pop: 0.35,
+        // M9.16: 17 ticks in two seconds, so each barely there. A Conch is loud enough to be a horn.
+        tick: 0.08, land: 0.25, crab: 0.15, nip: 0.35, conch: 0.35, blast: 0.45, parrot: 0.2, robbed: 0.4, brought: 0.3, wave: 0.25, crash: 0.5, roar: 0.35,
+      },
       others: 0.6,
       full: 15,
       none: 60,

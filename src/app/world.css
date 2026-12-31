@@ -342,10 +342,12 @@ body,
   font-weight: 700;
 }
 
+/* As tall as a name with two lines under it, whatever it says: the card keeps its size as an item lands (M9.16). */
 .world-item-held {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 58px;
 }
 
 /* The item's picture: its file is white on black, so its brightness is the mask and the colour the card's teal. */
@@ -358,9 +360,58 @@ body,
   mask-mode: luminance;
 }
 
+/* The roll (M9.16): each picture comes in with a small step, and the item dealt lands with a small bounce. */
+@media (prefers-reduced-motion: no-preference) {
+  .world-item-icon[data-move="step"] {
+    animation: world-item-step 80ms ease-out;
+  }
+
+  .world-item-icon[data-move="step-again"] {
+    animation: world-item-step-again 80ms ease-out;
+  }
+
+  .world-item-icon[data-move="land"] {
+    animation: world-item-land 320ms ease-out;
+  }
+}
+
+@keyframes world-item-step {
+  from {
+    opacity: 0.5;
+    transform: translateY(-5px);
+  }
+}
+
+/* The same again under another name: a movement starts only when its name changes. */
+@keyframes world-item-step-again {
+  from {
+    opacity: 0.5;
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes world-item-land {
+  35% {
+    transform: scale(1.14);
+  }
+
+  70% {
+    transform: scale(0.97);
+  }
+}
+
 .world-item-words {
   flex: 1;
   min-width: 0;
+}
+
+/* Where the name will be, while the item rolls. */
+.world-item-held[data-rolling] .world-item-words::before {
+  content: "?";
+  color: rgba(22, 52, 47, 0.4);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .world-item-line {

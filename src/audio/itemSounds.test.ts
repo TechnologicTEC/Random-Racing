@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { rollPicture } from '../app/itemCard';
 import { config } from '../config';
 import type { RoadWorld } from '../sim/items/road';
 import type { RowsWorld } from '../sim/items/rows';
 import { createItemRules, gullArrives, startItems, stepItems } from '../sim/items/rules';
-import type { ItemKart, ItemKind, ItemsState, KartItems, Thing, ThingKind } from '../sim/items/types';
+import { ITEM_KINDS, type ItemKart, type ItemKind, type ItemsState, type KartItems, type Thing, type ThingKind } from '../sim/items/types';
 import { hearItems, itemCues, itemSoundSetup, type ItemCue, type ItemsHeard, type ItemsNow } from './itemSounds';
 
 const SPS = config.sim.stepsPerSecond;
@@ -24,12 +25,13 @@ interface Seen {
   /** Metres from the camera; every other kart is out of hearing unless given. */
   away?: number[];
   gullIn?: number | null;
+  waveIn?: number | null;
 }
 
 /** What the page has in a frame: three karts, yours the first, at step 100 unless given. */
-function seen({ clock = 100, karts = [], things = [], you = 0, away = [7, 500, 500], gullIn = null }: Seen = {}): ItemsNow {
+function seen({ clock = 100, karts = [], things = [], you = 0, away = [7, 500, 500], gullIn = null, waveIn = null }: Seen = {}): ItemsNow {
   const state: ItemsState = { clock, boxes: [], karts: [0, 1, 2].map((k) => ({ ...EMPTY, ...karts[k] })), things };
-  return { state, you, away, gullIn };
+  return { state, you, away, gullIn, waveIn };
 }
 
 /** The cues of each frame, one after another, from no race before. */
@@ -63,6 +65,10 @@ describe('itemCues: your own kart (M9.8)', () => {
     ['coconut', [{ sound: 'coconut', gain: gains.coconut }]],
     ['gull', [{ sound: 'gull', gain: gains.gull }]],
     ['bubble', []],
+    ['crab', [{ sound: 'crab', gain: gains.crab }]],
+    ['conch', [{ sound: 'conch', gain: gains.conch }]],
+    ['parrot', [{ sound: 'parrot', gain: gains.parrot }]],
+    ['wave', [{ sound: 'wave', gain: gains.wave }]],
   ])('plays a %s used once', (used, cues) => {
     expect(change({ karts: [{ held: used, tookAt: 50 }] }, { karts: [{ tookAt: 50, used, usedAt: 101 }] })).toEqual(cues);
   });
@@ -137,7 +143,7 @@ describe('itemCues: the other karts (M9.8)', () => {
   });
 
   it('plays nothing for their boxes and the items they use, however near', () => {
-    for (const used of ['gust', 'gale', 'seaweed', 'coconut', 'gull', 'bubble'] as const) {
+    for (const used of ITEM_KINDS) {
       expect(change({}, { karts: [{}, { tookAt: 101, used, usedAt: 101 }], away: [7, 0, 0] }), used).toEqual([]);
     }
   });
@@ -182,6 +188,169 @@ describe('itemCues: the gull on its way to you (M9.8)', () => {
 
   it('does not cry for one already near when the race is first seen', () => {
     expect(heardOver([coming(100, 1), coming(101, 0.9)]).flat()).toEqual([]);
+  });
+});
+
+describe('itemCues: hit by a Crab, a Conch or a Wave (M9.16)', () => {
+  const hit = [{ hitAt: 101 }];
+  const near = [7, 12, 500];
+
+  it('plays a Crab’s nip and the knock for one that has gone from the road', () => {
+    const cues = change({ things: [thing('crab')] }, { karts: hit });
+    expect(cues).toEqual([{ sound: 'coconut', gain: gains.knock }, { sound: 'crab', gain: gains.nip }]);
+    // Your own can hit you too, once it is armed.
+    expect(change({ things: [thing('crab', { owner: 0 })] }, { karts: hit })).toEqual(cues);
+  });
+
+  it('plays a Conch’s blast and the knock, its blast still there: it hits more than one', () => {
+    const blast = thing('conch');
+    const cues = [{ sound: 'coconut', gain: gains.knock }, { sound: 'conch', gain: gains.blast }];
+    expect(change({ away: near }, { karts: hit, things: [blast], away: near })).toEqual(cues);
+    // On its last step, and one blown and over between two frames.
+    expect(change({ things: [blast], away: near }, { karts: hit, away: near })).toEqual(cues);
+    expect(change({ away: near }, { karts: [hit[0]!, { used: 'conch', usedAt: 101 }], away: near })).toEqual(cues);
+  });
+
+  it('takes a hit near a blast for the blast’s, whatever that cleared from the road as well', () => {
+    expect(change({ things: [thing('seaweed', { id: 2 })], away: near }, { karts: hit, things: [thing('conch')], away: near }).map((cue) => cue.sound)).toEqual(['coconut', 'conch']);
+  });
+
+  it('does not take a Conch for what hit its own kart, or one far from it', () => {
+    expect(change({ away: near }, { karts: hit, things: [thing('conch', { owner: 0 })], away: near }).map((cue) => cue.sound)).toEqual(['coconut']);
+    const far = [7, 7 + 3 * config.items.conch.radius, 500];
+    expect(change({ away: far }, { karts: hit, things: [thing('conch')], away: far }).map((cue) => cue.sound)).toEqual(['coconut']);
+  });
+
+  it('plays a Wave’s crash and the knock, the Wave rolling on, but not for the kart that let it go, nor when something else has gone', () => {
+    const out = { things: [thing('wave')] };
+    expect(change(out, { karts: hit, ...out })).toEqual([{ sound: 'coconut', gain: gains.knock }, { sound: 'wave', gain: gains.crash }]);
+    expect(change({ things: [thing('wave', { owner: 0 })] }, { karts: hit, things: [thing('wave', { owner: 0 })] })).toEqual([{ sound: 'coconut', gain: gains.knock }]);
+    expect(change({ things: [thing('wave'), thing('seaweed', { id: 2 })] }, { karts: hit, ...out })).toEqual([{ sound: 'seaweed', gain: gains.squelch }]);
+  });
+
+  it('is heard at a distance for the others, one crash for all a Wave reaches in a frame', () => {
+    const out = { things: [thing('wave')], away: [7, 500, 0] };
+    expect(change({ ...out, you: null }, { ...out, you: null, karts: [{ hitAt: 101 }, {}, { hitAt: 101 }] })).toEqual([{ sound: 'coconut', gain: gains.knock * cfg.others }, { sound: 'wave', gain: gains.crash * cfg.others }]);
+    const half = change({ things: [thing('crab')] }, { karts: [{}, {}, { hitAt: 101 }], away: [7, 500, (cfg.full + cfg.none) / 2] });
+    expect(half.find((cue) => cue.sound === 'crab')!.gain).toBeCloseTo((gains.nip * cfg.others) / 2, 9);
+  });
+});
+
+describe('itemCues: the Parrot (M9.16)', () => {
+  it('squawks as it takes your item, and as it brings you one, in place of the box and with no landing', () => {
+    expect(change({ karts: [{ held: 'gust', tookAt: 50, readyAt: 60 }] }, { karts: [{ tookAt: 50, readyAt: 60, robbedAt: 101 }] })).toEqual([{ sound: 'parrot', gain: gains.robbed }]);
+    expect(change({ karts: [{ used: 'parrot', usedAt: 60 }] }, { karts: [{ used: 'parrot', usedAt: 60, held: 'gust', tookAt: 101, readyAt: 101 }] })).toEqual([{ sound: 'parrot', gain: gains.brought }]);
+  });
+
+  it('is not heard when it robs or serves another kart', () => {
+    expect(change({}, { karts: [{}, { robbedAt: 101 }, { held: 'gust', tookAt: 101, readyAt: 101 }], away: [7, 0, 0] })).toEqual([]);
+  });
+});
+
+describe('itemCues: the Wave on its way to you (M9.16)', () => {
+  const WAVE_WARN = config.items.wave.warn;
+  const wave = thing('wave');
+  const coming = (clock: number, waveIn: number | null, things = [wave]): ItemsNow => seen({ clock, waveIn, things });
+  const roar: ItemCue = { sound: 'wave', gain: gains.roar };
+
+  it('is warned of once as it comes within the warning, not before', () => {
+    expect(heardOver([coming(100, WAVE_WARN + 1), coming(110, WAVE_WARN + 0.1), coming(120, WAVE_WARN), coming(130, 1), coming(140, 0.1), coming(145, null)])).toEqual([[], [], [roar], [], [], []]);
+  });
+
+  it('is not warned of again when you leave the road and come back, or pull away for a moment', () => {
+    expect(heardOver([coming(100, 3), coming(110, 1.9), coming(120, null), coming(130, 1.5), coming(140, 2.6), coming(150, 1.9)]).flat()).toEqual([roar]);
+  });
+
+  it('is warned of when let go already within the warning', () => {
+    expect(heardOver([seen(), coming(101, 0.8)])).toEqual([[], [roar]]);
+  });
+
+  it('is one warning for two together, and another for the next once the first has passed', () => {
+    const next = thing('wave', { id: 2, owner: 2, bornAt: 115 });
+    expect(heardOver([coming(100, 1.9), coming(101, 1.9)]).flat()).toEqual([]);
+    expect(heardOver([coming(100, 3), coming(110, 1.9), coming(116, 1.8, [wave, next]), coming(140, 0.1, [wave, next]), coming(150, 0.4, [wave, next])]).flat()).toEqual([roar]);
+    expect(heardOver([coming(100, 3), coming(110, 1.9), coming(145, null), coming(150, 3, [wave, next]), coming(160, 1.9, [wave, next])]).flat()).toEqual([roar, roar]);
+  });
+
+  it('is not warned of for your own, nor while watching, nor by a page that does not say', () => {
+    expect(heardOver([seen(), coming(101, 1, [thing('wave', { owner: 0 })])]).flat()).toEqual([]);
+    expect(heardOver([seen({ you: null }), seen({ clock: 101, you: null, waveIn: 1, things: [wave] })]).flat()).toEqual([]);
+    const { waveIn: _, ...without } = coming(101, null);
+    expect(heardOver([seen(), without]).flat()).toEqual([]);
+  });
+});
+
+describe('itemCues: the roll (M9.16)', () => {
+  const ROLL = Math.round(config.items.roll * SPS);
+  const rolling = (tookAt: number, over: Partial<KartItems> = {}): Partial<KartItems>[] => [{ held: 'gull', tookAt, readyAt: tookAt + ROLL, ...over }];
+  const count = (heard: readonly ItemCue[][], sound: string): number => heard.flat().filter((cue) => cue.sound === sound).length;
+  /** A box taken at step 101 and its roll, heard at `fps` frames a second. */
+  const roll = (fps: number, over: Partial<KartItems> = {}, you: number | null = 0): { frames: ItemsNow[]; heard: ItemCue[][] } => {
+    const frames = Array.from({ length: Math.ceil(2.5 * fps) }, (_, k) => {
+      const clock = 100 + Math.floor((k * SPS) / fps);
+      return seen({ clock, you, away: [0, 0, 0], karts: clock < 101 ? [] : rolling(101, over) });
+    });
+    return { frames, heard: heardOver(frames) };
+  };
+
+  it.each([30, 60, 144])('ticks once a picture and chimes once as it lands, at %i frames a second', (fps) => {
+    const { frames, heard } = roll(fps);
+    const pictures = new Set(frames.map(({ state }) => rollPicture(state.karts[0]!, state.clock)?.count).filter((n) => n !== undefined));
+    // At 30 a second a frame holds two steps, and no picture is that short: all are seen.
+    expect(pictures.size).toBe(17);
+    expect(count(heard, 'tick')).toBe(17);
+    expect(count(heard, 'land')).toBe(1);
+    expect(count(heard, 'box')).toBe(1);
+    // The chime is in the frame the item lands, after the last tick.
+    const landed = heard.findIndex((cues) => cues.some((cue) => cue.sound === 'land'));
+    expect(frames[landed]!.state.clock).toBeGreaterThanOrEqual(101 + ROLL);
+    expect(frames[landed - 1]!.state.clock).toBeLessThan(101 + ROLL);
+    expect(count(heard.slice(landed), 'tick')).toBe(0);
+  });
+
+  it('ticks for the pictures seen when a slow frame passes one over', () => {
+    const { frames, heard } = roll(9);
+    const pictures = new Set(frames.map(({ state }) => rollPicture(state.karts[0]!, state.clock)?.count).filter((n) => n !== undefined));
+    expect(pictures.size).toBeLessThan(17);
+    expect(count(heard, 'tick')).toBe(pictures.size);
+  });
+
+  it('is quiet: a tick under everything else of yours', () => {
+    const { tick, ...others } = gains;
+    for (const [name, gain] of Object.entries(others)) expect(gain, name).toBeGreaterThan(tick);
+    expect(change({ clock: 101, karts: rolling(101) }, { clock: 106, karts: rolling(101) })).toEqual([{ sound: 'tick', gain: tick }]);
+  });
+
+  it('is only yours: no tick or chime for another kart’s, or while watching', () => {
+    const others = Array.from({ length: 140 }, (_, k) => seen({ clock: 100 + k, away: [7, 0, 0], karts: k < 1 ? [] : [{}, ...rolling(101)] }));
+    expect(heardOver(others).flat()).toEqual([]);
+    expect(roll(60, {}, null).heard.flat()).toEqual([]);
+  });
+
+  it('does not begin again, or chime late, when the race is heard again part way (after a pause, a card)', () => {
+    const at = (clock: number): ItemsNow => seen({ clock, karts: rolling(101) });
+    // Paused at step 110: its frames are not heard, and the first after is a first.
+    expect(heardOver([at(109), null, at(110), at(110), at(111)]).flat()).toEqual([]);
+    expect(heardOver([at(200), null, at(101 + ROLL), at(102 + ROLL)]).flat()).toEqual([]);
+    // A jump of the clock over the landing.
+    expect(heardOver([at(110), at(110 + ROLL), at(111 + ROLL)]).flat()).toEqual([]);
+  });
+
+  it('has no landing for an item taken away before it (the finish)', () => {
+    expect(change({ clock: 100 + ROLL, karts: rolling(101) }, { clock: 101 + ROLL, karts: rolling(101, { held: null }) })).toEqual([]);
+  });
+
+  it('chimes too when the item is used on the step it lands', () => {
+    const cues = change({ clock: 100 + ROLL, karts: rolling(101) }, { clock: 101 + ROLL, karts: rolling(101, { held: null, used: 'gull', usedAt: 101 + ROLL }) });
+    expect(cues.map((cue) => cue.sound).sort()).toEqual(['gull', 'land']);
+  });
+
+  it('never keeps a hit from being heard: the tick is the one let go at the cap', () => {
+    const cues = change(
+      { clock: 101, karts: rolling(101), things: [thing('gull', { target: 1, owner: 2 }), thing('seaweed', { id: 2 })], away: [0, 0, 0] },
+      { clock: 106, karts: [...rolling(101), { hitAt: 106 }, { hitAt: 106 }], away: [0, 0, 0] },
+    );
+    expect(cues.map((cue) => cue.sound).sort()).toEqual(['coconut', 'gull', 'seaweed']);
   });
 });
 
