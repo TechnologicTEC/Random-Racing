@@ -31,9 +31,15 @@ const PARKED: OnlinePlayerSpec[] = [
 const room = (specs: OnlinePlayerSpec[], race: { racers?: number; items?: boolean; seed?: number } = {}): OnlineHarness =>
   new OnlineHarness(rapier, world, config, specs, { racers: 0, items: true, ...race });
 
-/** Puts an item in the hand of a player's own kart, on their own computer alone. */
-const give = (h: OnlineHarness, p: OnlinePlayer, item: ItemKind): void =>
-  p.link.give([{ type: 'take', slot: p.slot, time: h.now(), item: itemNumber(item), id: 60_000, along: 0, off: 0, other: 0 }]);
+/**
+ * Puts an item in the hand of a player's own kart, on their own computer alone: from a box at `at`, long enough ago to
+ * have landed when not given (M9.14: a box's item rolls first).
+ */
+const give = (h: OnlineHarness, p: OnlinePlayer, item: ItemKind, at = h.now() - items.roll * 1000): void =>
+  p.link.give([{ type: 'take', slot: p.slot, time: at, item: itemNumber(item), id: 60_000, along: 0, off: 0, other: 0 }]);
+/** The same for one that has just used another: ready at once, as a Parrot brings it from a kart whose hand is empty. */
+const bring = (h: OnlineHarness, p: OnlinePlayer, item: ItemKind, from: OnlinePlayer): void =>
+  p.link.give([{ type: 'rob', slot: from.slot, time: h.now(), item: itemNumber(item), id: 60_000, along: 0, off: 0, other: p.slot }]);
 /** A player's button pressed for a moment. */
 const press = (h: OnlineHarness, p: OnlinePlayer): void => {
   const before = p.input;
@@ -55,11 +61,11 @@ const behindEachOther = (h: OnlineHarness): { front: OnlinePlayer; back: OnlineP
   const at = (place: number): OnlinePlayer => h.players.find((p) => p.race!.grid[p.slot - 1] === place)!;
   return { front: at(0), back: at(3), others: [at(1), at(2)] };
 };
-/** Every running computer with the same things on the road and the same stamps on every kart, but for when it took what a test put in its hand. */
+/** Every running computer with the same things on the road and the same stamps on every kart, but for when it took what a test put in its hand and could use it. */
 const same = (h: OnlineHarness): void => {
   const [first, ...rest] = h.players.filter((p) => p.running).map((p) => {
     const state = p.session!.items()!;
-    return { boxes: state.boxes, things: state.things, karts: state.karts.map((kart) => ({ ...kart, tookAt: 0, pressed: false })) };
+    return { boxes: state.boxes, things: state.things, karts: state.karts.map((kart) => ({ ...kart, tookAt: 0, readyAt: 0, pressed: false })) };
   });
   for (const other of rest) expect(other).toEqual(first);
 };
@@ -149,7 +155,7 @@ describe('items in an online race (M9.10)', () => {
       expect(p.session!.itemKarts().map((kart) => kart.gone === true), p.name).toEqual([1, 2, 3, 4].map((slot) => slot === near.slot));
       expect(p.session!.items()!.things, p.name).toContainEqual(gull);
     }
-    give(h, shooter, 'gull');
+    bring(h, shooter, 'gull', other);
     h.frame();
     press(h, shooter);
     expect(shooter.session!.items()!.things.at(-1)).toMatchObject({ kind: 'gull', target: shooter.session!.kartOf(far.slot) });
@@ -208,7 +214,7 @@ describe('items in an online race (M9.10)', () => {
     give(h, ben, 'bubble');
     h.frame();
     press(h, ben);
-    give(h, ben, 'gale');
+    give(h, ben, 'gale', h.now());
     h.wait(200);
     const token = h.throwAway(ben);
     h.wait(1000);
@@ -252,7 +258,7 @@ describe('items in an online race (M9.10)', () => {
     h.wait(200);
     press(h, cat);
     press(h, ana);
-    give(h, ana, 'gull');
+    give(h, ana, 'gull', h.now());
     h.wait(1000);
     expect([itemsOf(ben, 1).held, itemsOf(ben, 3).held]).toEqual(['bubble', 'seaweed']);
     ben.link.reconnect();
@@ -269,7 +275,7 @@ describe('items in an online race (M9.10)', () => {
     const [ana, ben, cat] = h.players as [OnlinePlayer, OnlinePlayer, OnlinePlayer];
     pastGo(h, 2500);
     give(h, cat, 'seaweed');
-    give(h, ana, 'gull');
+    give(h, ana, 'gull', h.now());
     h.wait(300);
     cat.link.cut(noticed);
     h.wait(100);
@@ -331,7 +337,7 @@ describe('items in an online race (M9.10)', () => {
     h.wait(8000);
     const used: number[] = [];
     for (let k = 0; k < 45; k++) {
-      give(h, ben, 'gust');
+      bring(h, ben, 'gust', ana);
       h.frame();
       press(h, ben);
       used.push(itemsOf(ben, 2).usedAt);
@@ -428,7 +434,7 @@ describe('items in an online race (M9.10)', () => {
     give(h, ben, 'bubble');
     h.frame();
     press(h, ben);
-    give(h, ben, 'gull');
+    give(h, ben, 'gull', h.now());
     h.wait(500);
     const record: KartRecord = h.relay.relayed.filter((r) => r.from === 'Ben').at(-1)!.records[0]!;
     expect(record).toMatchObject({ item: itemNumber('gull'), effect: EFFECT.bubble });

@@ -492,6 +492,8 @@ export interface OnlinePlayer {
   /** The slot the room gave, and who it says is host. */
   slot: number;
   hostSlot: number | null;
+  /** Whether the room has them watching the race. */
+  watching: boolean;
   session: Session | null;
   /** Whether the page is drawing frames: false while stopped, hidden or thrown away. */
   running: boolean;
@@ -566,11 +568,15 @@ export class OnlineHarness {
       rejoin: undefined,
       slot: 0,
       hostSlot: null,
+      watching: false,
       session: null,
       running: true,
       ready: true,
     };
-    const seeRoom = (room: RoomView) => (p.hostSlot = room.players.find((x) => x.host)?.slot ?? p.hostSlot);
+    const seeRoom = (room: RoomView): void => {
+      p.hostSlot = room.players.find((x) => x.host)?.slot ?? p.hostSlot;
+      p.watching = room.players.find((x) => x.slot === p.slot)?.status === 'watching';
+    };
     link.onMessage((message, at) => {
       if (message.type === 'pong') p.clock.addPong(message.t, message.server, at);
       else if (message.type === 'welcome') {
@@ -594,6 +600,7 @@ export class OnlineHarness {
       if (!p.session && p.race && p.ready && p.slot > 0) {
         p.session = createSession(this.rapier, this.world, this.cfg, p.link, {
           slot: p.slot,
+          watching: p.watching,
           host: p.hostSlot === p.slot,
           race: p.race,
           clock: p.clock,
@@ -651,7 +658,7 @@ export class OnlineHarness {
 export interface ItemsWatch {
   /** To be called after every frame. */
   look(): void;
-  /** What one computer saw happen from shared time `from` up to `until` (ms), in order: boxes, takes, uses, hits and pops, each with its slot and step. */
+  /** What one computer saw happen from shared time `from` up to `until` (ms), in order: boxes, takes, uses, hits, pops and robberies, each with its slot and step. */
   seen(p: OnlinePlayer, until: number, from?: number): string[];
   /** For each hit up to `until`, how long after it happened the last computer running showed it (ms), the soonest first. */
   hitDelays(until: number): number[];
@@ -695,6 +702,7 @@ export function watchItems(h: OnlineHarness, cfg: GameConfig): ItemsWatch {
           note(`use ${slot} ${kart.used}`, kart.usedAt);
           note(`hit ${slot}`, kart.hitAt);
           note(`pop ${slot}`, kart.poppedAt);
+          note(`robbed ${slot}`, kart.robbedAt);
         });
       }
       if (++frames % 6 !== 0) return;

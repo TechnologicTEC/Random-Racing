@@ -670,6 +670,16 @@ describe('item events (M9.4)', () => {
     expect(packEvents(Array.from({ length: EVENT_LIMIT }, () => news(2))).length).toBe(706);
   });
 
+  it("passes a robbery on from whoever drives the robbed kart, and refuses it from the robber and anyone else (M9.17)", () => {
+    const h = racingOf(3, 2); // racers in 4 and 5
+    const rob = (slot: number, other: number): EventRecord => news(slot, { type: 'rob', other });
+    expect(passed(h.events('b', [rob(2, 3)]))).toEqual([{ kind: 'events', to: ['a', 'c'], events: [rob(2, 3)] }]);
+    // The robber says it has b's item; a player says a racer was robbed; the host that a player was.
+    expect(h.events('c', [rob(2, 3)])).toEqual([]);
+    expect(h.events('b', [rob(4, 2)])).toEqual([]);
+    expect(passed(h.events('a', [rob(2, 1), rob(4, 2), rob(5, 4)]))[0]?.events).toEqual([rob(4, 2), rob(5, 4)]);
+  });
+
   it('keeps the busiest second of a host with 7 racers under the limit: 20 kart messages, 20 of events and its pings', () => {
     const h = racingOf(1, 7);
     h.join('w');
