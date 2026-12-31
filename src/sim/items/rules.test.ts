@@ -1481,7 +1481,7 @@ describe('Parrot (M9.14)', () => {
     }
   });
 
-  it('takes what the target holds by then, but not an item still rolling, nor a Parrot', () => {
+  it('takes what the target holds by then, but not an item still rolling', () => {
     const swap = (change: Partial<ItemsState['karts'][number]>): ItemNews => {
       const game = sent();
       Object.assign(game.state.karts[0]!, change);
@@ -1491,7 +1491,8 @@ describe('Parrot (M9.14)', () => {
     expect(swap({ held: 'bubble' })).toMatchObject({ type: 'rob', item: 'bubble' });
     expect(swap({ readyAt: 1 + FLIGHT })).toMatchObject({ type: 'rob' });
     expect(swap({ readyAt: 2 + FLIGHT })).toMatchObject({ type: 'block', item: 'parrot' });
-    expect(swap({ held: 'parrot' })).toMatchObject({ type: 'block', item: 'parrot' });
+    // Another Parrot is taken like anything else: its kart's hand is then free (`rob.ts`).
+    expect(swap({ held: 'parrot' })).toMatchObject({ type: 'rob', item: 'parrot' });
     expect(swap({ held: null })).toMatchObject({ type: 'block', item: 'parrot' });
   });
 

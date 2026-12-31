@@ -296,4 +296,4 @@ Merged in M9.13: `ITEM_KINDS` of ten, `THING_KINDS`, `KartItems.readyAt` and `ro
 - **M9.17 must also:** set `readyAt` where `racers.ts` corrects a kart's `held` and `tookAt` from a record (`corrected`), or a racer taken over while its item rolls presses early and the press is lost.
 - **M9.18 gives (merged):** racers that count their waits from `readyAt`, never press before it, and press a Parrot only when `robTarget` finds someone.
 - **`config.ts`:** each part may edit its own block and no other: M9.14 `items.deal`, M9.15 `render.items`, M9.16 `sound.items`, M9.18 `items.racers`. Anything else is asked for.
-- **A Parrot does not take another Parrot** (Claude's call): robbing one would only pass the bird round.
+- **A Parrot takes another Parrot only when nobody that way holds anything else** (`rob.ts`). Never taking one was Claude's first call; the review showed that two karts with a Parrot each were then stuck to the finish, in one two-kart race in four.

@@ -379,7 +379,7 @@ function robbery(thing: Thing, state: ItemsState, { karts, judged }: ItemAsk, ru
   if (!target || !owner || !judged[thing.target] || clock < thing.bornAt + rules.steps.flight) return [];
   const items = state.karts[thing.target]!;
   const racing = target.racing && !target.gone && owner.racing && !owner.gone;
-  const loot = racing && usable(items, clock) && items.held !== 'parrot' ? items.held : null;
+  const loot = racing && usable(items, clock) ? items.held : null;
   return [{ type: loot ? 'rob' : 'block', kart: thing.target, clock, item: loot ?? 'parrot', id: thing.id, along: 0, off: 0, other: thing.owner }];
 }
 

@@ -141,13 +141,14 @@ export function checkItems(seeds: readonly number[]): void {
     it('sees every item used, and none held for ever', () => {
       const used = [...runs.values()].map(({ run }) => usedIn(run));
       for (const kind of ITEM_KINDS) expect(used.reduce((sum, race) => sum + race[kind], 0), kind).toBeGreaterThan(0);
-      // The longest any kart held an item: used at the latest `longest` after it was taken, and a hit's second later.
+      // The longest any kart held an item: used at the latest `longest` after it had rolled, and a hit's second later. But a
+      // Parrot is kept until there is somebody to rob, and an item may be robbed before it is used (M9.18).
       for (const [seed, { run }] of runs) {
         for (const taken of run.news.filter((news) => news.type === 'take')) {
-          const after = run.news.find((news) => news.type === 'use' && news.kart === taken.kart && news.clock >= taken.clock);
-          if (!after) continue;
+          const after = run.news.find((news) => (news.type === 'use' || news.type === 'rob') && news.kart === taken.kart && news.clock >= taken.clock);
+          if (!after || taken.item === 'parrot') continue;
           const held = (after.clock - taken.clock) / config.sim.stepsPerSecond;
-          expect(held, `seed ${seed} kart ${taken.kart}: ${taken.item}`).toBeLessThan(config.items.racers.normal.longest + config.items.hit.time + 0.5);
+          expect(held, `seed ${seed} kart ${taken.kart}: ${taken.item}`).toBeLessThan(config.items.roll + config.items.racers.normal.longest + config.items.hit.time + 0.5);
         }
       }
     });
