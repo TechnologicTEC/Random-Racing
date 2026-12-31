@@ -233,14 +233,14 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.0** Plan approved; this build order, the milestone's file, STATE.md, the brief; issue #17; the assets gathered (2026-12-31; Tane's pick page follows in wave 1)
   - [x] **M9.1** The shared shapes, `config.items`, the item button, protocol 2 (2026-12-31)
 - **Wave 1** (four sub-agents at once):
-  - [ ] **M9.2** The rules, pure: box rows, what a box gives, every item
-  - [ ] **M9.3** What an item does to a kart: the spin-out and the pushes
+  - [x] **M9.2** The rules, pure: box rows, what a box gives, every item (2026-12-31)
+  - [x] **M9.3** What an item does to a kart: the spin-out and the pushes (2026-12-31; a Gust 2 s long, a hit costs 1.6 s)
   - [ ] **M9.4** Room, server and link: events and the Items setting
-  - [ ] **M9.5** The view: boxes and items from online models, the spin, the bubble
+  - [x] **M9.5** The view: boxes and items from online models, the spin, the bubble (2026-12-31)
 - **Wave 2** (three sub-agents at once):
   - [ ] **M9.6** A race with items; racers use them
-  - [ ] **M9.7** The screens, pure: the Items row, the item card
-  - [ ] **M9.8** Sounds
+  - [x] **M9.7** The screens, pure: the Items row, the item card (2026-12-31)
+  - [x] **M9.8** Sounds (2026-12-31; Tane to listen)
 - **Wave 3** (two sub-agents at once):
   - [ ] **M9.9** Single player on the page
   - [ ] **M9.10** Online without the page, through the fake relay

@@ -344,7 +344,7 @@ const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, E
 /** On the Single player card (M7.5a), whose corner card stands aside. */
 const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
 /** On the Race card (M7.7a). */
-const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers, skill and items, Enter picks, Esc goes back.';
 /** On the Multiplayer card (M8.7c). */
 const MULTIPLAYER_KEYS = 'Up and down choose, Enter picks, Esc goes back. Type your name and a room’s code in their boxes.';
 /** On the name card a room's link opens with no name kept (M8.7c). */
