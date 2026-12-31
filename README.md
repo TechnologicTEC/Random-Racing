@@ -84,7 +84,7 @@ Music and sound files are by these authors, used unchanged. Thank you.
 The power-ups' models and icons, listed in [public/items/LICENSE.md](public/items/LICENSE.md):
 
 - **"Flying seagull"** (https://poly.pizza/m/6Tpj_vcWP3f) and **"Kelp"** (https://poly.pizza/m/4cFllH6Iazk) by **Poly by Google**, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-- The icons **"wind-slap"**, **"bubbles"** and **"whirlwind"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, from https://game-icons.net, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- The icons **"wind-slap"**, **"bubbles"**, **"whirlwind"**, **"sad-crab"**, **"spiral-shell"**, **"parrot-head"** and **"big-wave"** by **Lorc**, and **"algae"**, **"coconuts"** and **"seagull"** by **Delapouite**, from https://game-icons.net, licensed under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 - Released to the public domain (CC0): "Crate 1" by CircuitZ, and "Coconut" from the Food Kit by Kenney.
 
 Every sound file, its source and its licence: [public/sounds/LICENSE.md](public/sounds/LICENSE.md). The drift's screech, the boost, the snow, the bumps and the lap chime are made in the game's own code. Built with [Three.js](https://threejs.org/) and [Rapier](https://rapier.rs/).
