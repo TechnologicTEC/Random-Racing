@@ -1,7 +1,6 @@
-import type { KartViewConfig } from '../config';
+import type { ItemsLook, KartViewConfig } from '../config';
 import type { DriftView } from '../sim/car/car';
 import { boostFlame, share, type Sprite } from './driftEffects';
-import { ITEMS_LOOK } from './itemsLook';
 import { FLAME, toLinear, WIND, type Rgb } from './palette';
 
 /**
@@ -34,10 +33,11 @@ export function spinTurn(spin: number): number {
 /**
  * The stars of a hit `hitFor` steps after it: a small ring over the kart, spreading, rising and fading.
  *
+ * @param stars how they are drawn (`render.items.kart.stars`)
  * @param glow how much brighter than the screen the glowing effects are drawn (`render.car.sparks.glow`)
  */
-export function hitStars(hitFor: number, glow: number): Sprite[] {
-  const { count, life, size, from, to, height, rise, alpha } = ITEMS_LOOK.kart.stars;
+export function hitStars(hitFor: number, stars: ItemsLook['kart']['stars'], glow: number): Sprite[] {
+  const { count, life, size, from, to, height, rise, alpha } = stars;
   if (hitFor < 0 || hitFor >= life) return [];
   const t = hitFor / life;
   const out = 1 - (1 - t) * (1 - t);
@@ -51,8 +51,8 @@ export function hitStars(hitFor: number, glow: number): Sprite[] {
 }
 
 /** The wind round a kart at a moment, in steps: pale streaks running back past it in a gust, or whirling round it in a gale. */
-export function windSprites(moment: number, gale: boolean): Sprite[] {
-  const { gust, gale: whirling } = ITEMS_LOOK.kart;
+export function windSprites(moment: number, gale: boolean, wind: Pick<ItemsLook['kart'], 'gust' | 'gale'>): Sprite[] {
+  const { gust, gale: whirling } = wind;
   const { count, life, length, width, alpha } = gale ? whirling : gust;
   const colour = linear(WIND);
   return Array.from({ length: count }, (_, k): Sprite => {
@@ -77,11 +77,11 @@ export function windSprites(moment: number, gale: boolean): Sprite[] {
 }
 
 /** Every sprite an item adds to a kart: the stars of a hit, and in a gust or a gale the wind and, unless the drift's own is burning, the boost's flame. */
-export function itemSprites(item: KartItemLook, drift: DriftView, step: number, moment: number, look: KartViewConfig): Sprite[] {
-  const out = hitStars(item.hitFor, look.sparks.glow);
+export function itemSprites(item: KartItemLook, drift: DriftView, step: number, moment: number, look: KartViewConfig, items: ItemsLook['kart']): Sprite[] {
+  const out = hitStars(item.hitFor, items.stars, look.sparks.glow);
   if (!item.gust && !item.gale) return out;
-  const { gust, gale } = ITEMS_LOOK.kart;
+  const { gust, gale } = items;
   if (drift.boostLeft <= 0 || drift.boostTier === 0) boostFlame({ ...drift, boostLeft: 1, boostTier: item.gale ? gale.flame : gust.flame }, step, look, out);
-  out.push(...windSprites(moment, item.gale));
+  out.push(...windSprites(moment, item.gale, items));
   return out;
 }

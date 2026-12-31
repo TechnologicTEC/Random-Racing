@@ -4,6 +4,7 @@ import { BLOOM_LAYER } from './carView';
 import { CASTER_LAYER } from './decorView';
 import type { ItemsShown } from './itemPlaces';
 import { standInShape } from './itemShapes';
+import { config } from '../config';
 import { createItemsView } from './itemsView';
 
 const UP = { x: 0, y: 1, z: 0 };
@@ -16,7 +17,7 @@ const drawn = (view: { object: THREE.Object3D }): THREE.InstancedMesh[] => meshe
 
 describe('the items’ view (M9.5)', () => {
   it('is one instanced draw a kind, and nothing at all with nothing to show', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     expect(meshes(view)).toHaveLength(5);
     expect(drawn(view)).toHaveLength(0);
     view.set({ boxes: [box(0), box(4), box(8, false)], things: [thing('gull', '1:1'), thing('gull', '2:1')], moment: 10 }, null);
@@ -31,7 +32,7 @@ describe('the items’ view (M9.5)', () => {
   });
 
   it('casts no shadow, takes the world’s, has no glow, and is drawn wherever its instances are', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     const casters = new THREE.Layers();
     casters.set(CASTER_LAYER);
     for (const mesh of meshes(view)) {
@@ -46,13 +47,13 @@ describe('the items’ view (M9.5)', () => {
 
   it('gives every material to the one who shades them', () => {
     const seen = new Set<THREE.Material>();
-    const view = createItemsView((material) => seen.add(material));
+    const view = createItemsView(config.render.items, (material) => seen.add(material));
     for (const mesh of meshes(view)) expect(seen.has(mesh.material as THREE.Material)).toBe(true);
     view.dispose();
   });
 
   it('dims each by the light where it stands', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     view.set({ boxes: [box(0), box(50)], things: [], moment: 0 }, (x) => (x > 20 ? 0.45 : 1));
     const [boxes] = drawn(view);
     const share = (k: number) => boxes!.instanceColor!.getX(k);
@@ -62,7 +63,7 @@ describe('the items’ view (M9.5)', () => {
   });
 
   it('grows for more instances than it was made for', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     const boxes = Array.from({ length: 200 }, (_, k) => box(k));
     view.set({ boxes, things: [], moment: 0 }, null);
     const [mesh] = drawn(view);
@@ -74,7 +75,7 @@ describe('the items’ view (M9.5)', () => {
   });
 
   it('shows the stand-in until a model comes, then the model, with the same instances', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     view.set({ boxes: [box(0), box(4)], things: [], moment: 0 }, null);
     const before = drawn(view)[0]!.geometry.getAttribute('position').count;
     expect(before).toBe(standInShape('box').positions.length / 3);
@@ -87,7 +88,7 @@ describe('the items’ view (M9.5)', () => {
   });
 
   it('draws one of every kind, too small to see, while warming, then just what it showed', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     view.set({ boxes: [box(0), box(4)], things: [], moment: 0 }, null);
     const matrix = Array.from(drawn(view)[0]!.instanceMatrix.array.slice(0, 32));
     view.warm(true);
@@ -104,7 +105,7 @@ describe('the items’ view (M9.5)', () => {
   });
 
   it('counts what it draws', () => {
-    const view = createItemsView();
+    const view = createItemsView(config.render.items);
     view.set({ boxes: [box(0), box(4)], things: [thing('seaweed', '1:3')], moment: 0 }, null);
     const triangles = (kind: 'box' | 'seaweed') => standInShape(kind).indices.length / 3;
     expect(view.counts()).toEqual({ shown: 3, calls: 2, triangles: 2 * triangles('box') + triangles('seaweed') });

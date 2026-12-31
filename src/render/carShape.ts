@@ -276,7 +276,7 @@ export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render'
     const at = rotate(back, { x: sprite.at.x - position.x, y: sprite.at.y - position.y, z: sprite.at.z - position.z });
     sprites.push({ ...sprite, at });
   }
-  if (item) sprites.push(...itemSprites(item, state.drift, state.step, moment, look));
+  if (item) sprites.push(...itemSprites(item, state.drift, state.step, moment, look, cfg.render.items.kart));
   return {
     position,
     rotation,

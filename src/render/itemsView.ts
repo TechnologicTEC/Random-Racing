@@ -1,12 +1,11 @@
 import * as THREE from 'three';
+import type { ItemsLook } from '../config';
 import type { ThingKind } from '../sim/items/types';
 import { flapAngle, placeBoxes, placeBubbles, placeThings, type BubbleSpot, type ItemsShown } from './itemPlaces';
 import { bubbleShape, standInShape, type ItemModelKind } from './itemShapes';
-import { ITEMS_LOOK } from './itemsLook';
 import { BUBBLE, toLinear, type Rgb } from './palette';
 import type { Shape } from './treeShapes';
 
-export { ITEMS_LOOK } from './itemsLook';
 export type { ItemsShown } from './itemPlaces';
 
 /** The share of the light at a point of the world shown (`tunnelLightAt`), or null where there is no tunnel. */
@@ -71,10 +70,10 @@ const KINDS = ['box', ...THINGS, 'bubble'] as const;
  * (`itemShapes.ts`, `itemPlaces.ts`); only the gulls' wings are bent, and the bubbles made paler at their rims, in the
  * shader.
  *
+ * @param look how they are drawn (`render.items`)
  * @param prepare called with each material, so it can take the land's and the clouds' shadows like the road
  */
-export function createItemsView(prepare?: (material: THREE.Material) => void): ItemsView {
-  const look = ITEMS_LOOK;
+export function createItemsView(look: ItemsLook, prepare?: (material: THREE.Material) => void): ItemsView {
   const object = new THREE.Group();
 
   // The boxes, the seaweed and the coconuts share the trees' kind of material; kelp's fronds are thin, so both sides are drawn.

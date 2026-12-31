@@ -5,9 +5,8 @@ import { roadPoint, roadUp } from '../sim/items/road';
 import type { Vec3 } from '../sim/quat';
 import { cross, dot, length } from '../sim/vec';
 import { bendWing, boxScale, flapAngle, onRoad, placeBoxes, placeBubbles, placeThings, type ItemsShown } from './itemPlaces';
-import { ITEMS_LOOK } from './itemsLook';
 
-const look = ITEMS_LOOK;
+const look = config.render.items;
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 /** Long enough ago that nothing is still popping or growing. */
 const LONG = 1000;

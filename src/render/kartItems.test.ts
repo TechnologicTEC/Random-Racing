@@ -6,12 +6,11 @@ import { createSimOn, type CarState } from '../sim/sim';
 import { hold } from '../testing/simDriving';
 import { flatGround } from '../testing/testGrounds';
 import { kartPose, type KartPose } from './carShape';
-import { ITEMS_LOOK } from './itemsLook';
 import { hitStars, spinTurn, windSprites, type KartItemLook } from './kartItems';
 import { shownKart } from './remoteKarts';
 
 const NOTHING: KartItemLook = { spin: 0, bubble: 0, gust: false, gale: false, hitFor: -1 };
-const look = ITEMS_LOOK.kart;
+const look = config.render.items.kart;
 
 let state: CarState;
 let resting: KartPose;
@@ -47,8 +46,8 @@ describe('a kart spun out by a hit (M9.5)', () => {
 describe('the stars of a hit', () => {
   it('are a few small ones over the kart, spreading and fading, then none', () => {
     const { count, life, size } = look.stars;
-    const early = hitStars(2, 4);
-    const late = hitStars(life - 2, 4);
+    const early = hitStars(2, look.stars, 4);
+    const late = hitStars(life - 2, look.stars, 4);
     expect(early).toHaveLength(count);
     expect(count).toBeLessThanOrEqual(8);
     for (const star of early) {
@@ -58,14 +57,14 @@ describe('the stars of a hit', () => {
     const spread = (stars: typeof early) => Math.max(...stars.map((star) => Math.hypot(star.at.x, star.at.z)));
     expect(spread(late)).toBeGreaterThan(spread(early));
     expect(late[0]!.alpha).toBeLessThan(early[0]!.alpha);
-    expect(hitStars(life, 4)).toEqual([]);
-    expect(hitStars(-1, 4)).toEqual([]);
+    expect(hitStars(life, look.stars, 4)).toEqual([]);
+    expect(hitStars(-1, look.stars, 4)).toEqual([]);
   });
 });
 
 describe('the wind of a gust and a gale', () => {
   it('is pale streaks running back past the kart, by the moment alone', () => {
-    const gust = windSprites(100, false);
+    const gust = windSprites(100, false, look);
     expect(gust).toHaveLength(look.gust.count);
     for (const streak of gust) {
       expect(streak.kind).toBe('wind');
@@ -75,15 +74,15 @@ describe('the wind of a gust and a gale', () => {
       // Leaning out to its own side, so the camera straight behind sees its length and not a dot.
       expect(streak.axis.x * Math.sign(streak.at.x)).toBeGreaterThan(0.3);
     }
-    expect(windSprites(100, false)).toEqual(gust);
+    expect(windSprites(100, false, look)).toEqual(gust);
     // A step later each has run further back, but for one that has begun again.
-    const next = windSprites(101, false);
+    const next = windSprites(101, false, look);
     expect(next.filter((streak, k) => streak.at.z > gust[k]!.at.z).length).toBeGreaterThanOrEqual(gust.length - 1);
   });
 
   it('whirls round the kart in a gale', () => {
-    const now = windSprites(100, true);
-    const next = windSprites(101, true);
+    const now = windSprites(100, true, look);
+    const next = windSprites(101, true, look);
     expect(now).toHaveLength(look.gale.count);
     now.forEach((streak, k) => {
       const turn = (at: { x: number; y: number }) => Math.atan2(at.y - look.gale.lift, at.x);

@@ -291,7 +291,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   /** Every kart view besides your own, for what is done to all of them. */
   const others = (): CarView[] => [...racers.views(), ...remotes.views().map((remote) => remote.view)];
   // The item boxes, what items leave on the road, and the bubbles round karts (M9.5), a draw call a kind.
-  const items = createItemsView((material) => shade.patch(material));
+  const items = createItemsView(cfg.items, (material) => shade.patch(material));
   scene.add(items.object);
   /** The karts' bubbles by where the karts come from: your own, the racers, the network's. */
   const bubbles: Record<'you' | 'racers' | 'karts', BubbleSpot[]> = { you: [], racers: [], karts: [] };

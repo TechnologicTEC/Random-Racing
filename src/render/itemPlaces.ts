@@ -2,7 +2,7 @@ import { roadPoint, roadUp, type RoadWorld } from '../sim/items/road';
 import type { ThingKind } from '../sim/items/types';
 import { rotate, type Quat, type Vec3 } from '../sim/quat';
 import { cross, dot, scale, sub, unit } from '../sim/vec';
-import type { ItemsLook } from './itemsLook';
+import type { ItemsLook } from '../config';
 
 /**
  * Where the item boxes, everything an item leaves on the road, and the bubbles round karts are drawn (M9.5), as plain
