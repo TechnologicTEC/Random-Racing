@@ -2,17 +2,19 @@
  * When a computer racer uses its item (M9.6). Tane: racers use items on you exactly as on any other kart, timed by their
  * skill. A racer never steers for a box or round seaweed; it only chooses the moment to press the button.
  *
- * It waits a while after taking an item, then uses it at the first moment that makes sense for that item; a lower skill
- * waits longer, aims looser and misses many of its moments; and none keeps an item for ever. Whatever differs between
- * two racers is hashed from the race's seed, the kart and the step it took the item, and nothing is remembered from step
- * to step: a computer that takes a racer over goes on exactly as the last one would have.
+ * It waits a while from when its item can be used, once a box's has rolled (M9.18), then uses it at the first moment that
+ * makes sense for that item; a lower skill waits longer, aims looser and misses many of its moments; and none keeps an
+ * item for ever, but a Parrot with nobody to rob. Whatever differs between two racers is hashed from the race's seed, the
+ * kart and the step it took the item, and nothing is remembered from step to step: a computer that takes a racer over goes
+ * on exactly as the last one would have.
  */
 import { createHasher } from '../../core/hash';
 import { lerp } from '../../core/scalar';
 import type { WorldResult } from '../../gen/types';
 import type { Skill } from '../bot/racer';
-import { effectOf, gullArrives, type ItemRules } from './rules';
-import { EFFECT, type ItemKart, type ItemsState } from './types';
+import { robTarget } from './rob';
+import { effectOf, gullArrives, thingPlace, type ItemRules } from './rules';
+import { EFFECT, type ItemKart, type ItemsState, type KartItems, type Thing } from './types';
 
 /** Whether racer `me` presses the item button on the next step, from the race as it stands; `boosting`, whether a boost of its own runs. */
 export type ItemUser = (me: number, boosting: boolean, karts: readonly ItemKart[], items: ItemsState) => boolean;
@@ -36,6 +38,44 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
     for (let k = 0; k * line.spacing <= metres; k++) if (Math.abs(line.curvature[(first + k) % line.count]!) * radius > 1) return false;
     return true;
   };
+
+  /** Whether nothing can hit a kart at a step, from what acts on it now: in a Gale, or safe after a hit. */
+  const spared = (kart: KartItems, clock: number): boolean => clock < kart.galeUntil || clock < kart.safeUntil;
+
+  /** Seconds until a thing that flies or rolls at racer `me` is there; null for one that is not coming, or that a Conch does not stop. */
+  const arrives = (thing: Thing, me: number, karts: readonly ItemKart[], items: ItemsState): number | null => {
+    const mine = karts[me]!;
+    const secondsLeft = (steps: number): number => (thing.bornAt + steps - items.clock) * dt;
+    switch (thing.kind) {
+      case 'gull':
+        return gullArrives({ ...items, things: [thing] }, me, karts, rules);
+      case 'coconut': {
+        const { speed, reach } = rules.items.coconut;
+        const at = thingPlace(thing, items.clock, karts, rules);
+        const ahead = gapTo(at.along, mine.along);
+        if (thing.owner === me || Math.abs(mine.off - at.off) > reach || ahead < 0 || mine.speed >= speed) return null;
+        const seconds = ahead / (speed - mine.speed);
+        return seconds < secondsLeft(rules.steps.coconut) ? seconds : null;
+      }
+      case 'parrot': {
+        // Its flight alone: after it the bird has been, and only word of what it found is waited for.
+        const seconds = secondsLeft(rules.items.parrot.time / dt);
+        return thing.target === me && seconds > 0 ? seconds : null;
+      }
+      default:
+        return null;
+    }
+  };
+
+  /**
+   * Whether it sees something about to reach it that a Conch would clear. Each such thing is seen or missed once, for its
+   * whole way: looked for every `look` as other moments are, even an Easy racer would see most of them in time.
+   */
+  const threatened = (me: number, karts: readonly ItemKart[], items: ItemsState): boolean =>
+    items.things.some((thing) => {
+      const seconds = arrives(thing, me, karts, items);
+      return seconds !== null && seconds <= use.conch.gull && share(seed, me, items.karts[me]!.tookAt, thing.owner, thing.id) < own.notice;
+    });
 
   /** Whether this is a moment for what it holds. */
   const makesSense = (me: number, boosting: boolean, karts: readonly ItemKart[], items: ItemsState, heldFor: number): boolean => {
@@ -76,12 +116,29 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
       }
       case 'gale':
         return true;
-      // Their moments are M9.18's: until then used as soon as looked for.
-      case 'crab':
-      case 'conch':
+      case 'crab': {
+        // As Seaweed, but it crosses the road: how far across the kart behind is does not matter.
+        const { behind, clear, radius } = use.crab;
+        const { drop } = rules.items.crab;
+        return gentle(wrap(mine.along - drop - clear), 2 * clear, radius) && others.some((other) => other.ahead < -drop && other.ahead >= -behind);
+      }
+      case 'conch': {
+        const { within } = use.conch;
+        return others.some(({ k, kart, ahead, across }) => Math.abs(ahead) <= within && across <= within && !kart.away && !spared(items.karts[k]!, items.clock));
+      }
       case 'parrot':
-      case 'wave':
+        // Somebody to rob: seen to before this.
         return true;
+      case 'wave': {
+        const { nearest, farthest, radius } = use.wave;
+        const { speed, time } = rules.items.wave;
+        return others.some(({ k, kart, ahead }) => {
+          const half = rules.half[Math.floor(kart.along / rules.spacing) % rules.half.length]!;
+          if (ahead < nearest || ahead > farthest || Math.abs(kart.off) > half || kart.away || kart.speed >= speed) return false;
+          const seconds = ahead / (speed - kart.speed);
+          return seconds <= time && !spared(items.karts[k]!, items.clock + seconds / dt) && gentle(mine.along, seconds * speed, radius);
+        });
+      }
     }
   };
 
@@ -90,9 +147,15 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
     const { racing, away } = karts[me]!;
     // An item is used as the button goes down, so after a press it lets go; and a press while spun out is lost.
     if (mine.held === null || mine.pressed || !racing || away || effectOf(mine, items.clock, rules) & EFFECT.spun) return false;
-    const heldFor = (items.clock - mine.tookAt) * dt;
+    // A Parrot with nobody to rob stays in the hand (`rules.ts`), so pressing it would go on for ever.
+    if (mine.held === 'parrot' && robTarget(me, karts, items.karts, items.clock) < 0) return false;
+    // Not known for a kart taken over: -1, or the step of an item before this one. Then from when it was taken.
+    const readyAt = Math.max(mine.tookAt, mine.readyAt);
+    if (items.clock < readyAt) return false;
+    const heldFor = (items.clock - readyAt) * dt;
     if (heldFor >= own.longest) return true;
     if (heldFor < lerp(own.wait[0], own.wait[1], share(seed, me, mine.tookAt, -1))) return false;
+    if (mine.held === 'conch' && threatened(me, karts, items)) return true;
     if (share(seed, me, mine.tookAt, Math.floor(heldFor / use.look)) >= own.notice) return false;
     return makesSense(me, boosting, karts, items, heldFor);
   };

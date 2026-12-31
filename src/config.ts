@@ -2390,7 +2390,7 @@ export interface ItemsConfig {
   racers: RacerItemsConfig;
 }
 
-/** How a computer racer of one skill uses its items (M9.6, `items/racerUse.ts`). Times in seconds since it took the item. */
+/** How a computer racer of one skill uses its items (M9.6, `items/racerUse.ts`). Times in seconds since it could first use the item, once it had rolled (M9.18). */
 export interface ItemUseSkill {
   /** It uses an item no sooner than this: each item its own time between the two. */
   wait: readonly [number, number];
@@ -3391,7 +3391,8 @@ export const config: GameConfig = {
       coconut: { nearest: 5, farthest: 50, radius: 150 },
       gull: { within: 0.8 },
       crab: { behind: 40, clear: 25, radius: 110 },
-      conch: { within: 10, gull: 1 },
+      // Under the blast's own 0.5 s: at 1 s a gull closing at over 30 m/s was still outside its 15 m when it ended (M9.18).
+      conch: { within: 10, gull: 0.4 },
       wave: { nearest: 5, farthest: 60, radius: 110 },
       care: { inward: 15, beyond: 2, lost: 3 },
     },
