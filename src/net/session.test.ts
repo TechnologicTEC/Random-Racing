@@ -318,6 +318,39 @@ describe('M8.7d fixes', () => {
     h.free();
   }, 120_000);
 
+  it("a late joiner given the slot of a player who left watches too: the leaver's kart is not theirs, and they send nothing (M9.17)", () => {
+    // Two players and six racers, and a friend watching in every racer's slot: all eight held. Then Ben leaves for good.
+    const h = new OnlineHarness(rapier, world, config, [
+      { name: 'Ana', conditions: { delay: 40, jitter: 10, offset: 800 } },
+      { name: 'Ben', conditions: { delay: 50, offset: 90 } },
+    ], { racers: 6, items: true });
+    const [ana, ben] = h.players as [Player, Player];
+    const race = ana.race!;
+    h.until(() => h.now() > race.startAt + 2000, 10_000);
+    for (const name of ['C', 'D', 'E', 'F', 'G', 'H']) h.join({ name, conditions: { delay: 40 } });
+    h.wait(500);
+    ben.running = false;
+    ben.link.close();
+    h.wait(500);
+    const wat = h.join({ name: 'Wat', conditions: { delay: 60, jitter: 10, offset: -2000 } });
+    h.players.push(wat);
+    h.until(() => wat.session !== null, 3000);
+    // The room could give nothing else: a slot of the race's players, though Wat is none of them.
+    expect(wat.slot).toBe(2);
+    expect(race.players).toContain(wat.slot);
+    expect(h.relay.room().members.find((m) => m.slot === 2)).toMatchObject({ name: 'Wat', racing: false });
+    // Long enough for a page that never heard the leaver to count them as gone.
+    h.wait((config.online.fadeAfter + 1) * 1000);
+    const session = wat.session!;
+    expect(session.yours).toBe(-1);
+    expect(session.you()).toBeNull();
+    expect(session.driven().every((d) => !d)).toBe(true);
+    // The leaver's kart is gone from the race's items for everyone, and the rest race on.
+    for (const p of [ana, wat]) expect(p.session!.itemKarts()[1]!.gone, p.name).toBe(true);
+    expect(session.kartsToDraw(wat.link.localNow()).some((kart) => kart.slot === 1)).toBe(true);
+    h.free();
+  }, 120_000);
+
   it('after skips (a hidden tab) in the countdown and on lap 1, the lap and sector times count the skipped time, as the race total does', () => {
     // Ben, parked, is there for the server to pass Ana's records on to.
     const h = new Harness(

@@ -63,6 +63,11 @@ export type SessionConfig = RacingConfig & Pick<GameConfig, 'online'>;
 export interface SessionStart {
   /** Your room slot. Not one of the race's players (none of its karts, or a racer's given to a late joiner): you watch, every kart remote. */
   slot: number;
+  /**
+   * Whether the room has you watching this race (your `status` in it): you came too late. Your slot alone does not say
+   * so: with all eight held, a late joiner is given that of a player who left (M9.17). Not watching when not given.
+   */
+  watching?: boolean;
   /** Whether you are the host as the race starts (the room's `host`); the session follows `host` and `room` messages after. */
   host: boolean;
   /** The race, from `go` (or the welcome of a page come back mid-race). */
@@ -181,8 +186,9 @@ export function createSession(rapier: Rapier, world: WorldResult, cfg: SessionCo
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
 
   const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
-  // Only a player of the race has a kart: a late joiner given a racer's slot (none other free) watches, the racer running on.
-  const yours = race.players.includes(me.slot) ? slots.indexOf(me.slot) : -1;
+  // Only a player of the race has a kart: a late joiner given a racer's slot (none other free) watches, the racer running
+  // on, and so does one given a leaver's.
+  const yours = !me.watching && race.players.includes(me.slot) ? slots.indexOf(me.slot) : -1;
   const isRacer = slots.map((slot) => race.racers.includes(slot));
   const players = slots.flatMap((slot, k) => (race.players.includes(slot) ? [k] : []));
   const remote = slots.map((_, k) => k !== yours && (!isRacer[k] || !me.host));
