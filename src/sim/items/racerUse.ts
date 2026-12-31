@@ -40,7 +40,7 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
   /** Whether this is a moment for what it holds. */
   const makesSense = (me: number, boosting: boolean, karts: readonly ItemKart[], items: ItemsState, heldFor: number): boolean => {
     const mine = karts[me]!;
-    const others = karts.flatMap((kart, k) => (k !== me && kart.racing ? [{ k, kart, ahead: gapTo(mine.along, kart.along), across: Math.abs(kart.off - mine.off) }] : []));
+    const others = karts.flatMap((kart, k) => (k !== me && kart.racing && !kart.gone ? [{ k, kart, ahead: gapTo(mine.along, kart.along), across: Math.abs(kart.off - mine.off) }] : []));
     switch (items.karts[me]!.held) {
       case null:
         return false;
@@ -70,7 +70,9 @@ export function createItemUser(world: Pick<WorldResult, 'track'>, rules: ItemRul
       }
       case 'gull': {
         const { speed, time } = rules.items.gull;
-        return others.some(({ kart }) => kart.place === mine.place - 1 && kart.metres - mine.metres <= (speed - kart.speed) * time * use.gull.within);
+        // The kart it would fly to (`rules.ts`): the next one ahead still in the race, and none if that one has finished.
+        const next = karts.reduce<ItemKart | null>((best, kart) => (!kart.gone && kart.place < mine.place && (!best || kart.place > best.place) ? kart : best), null);
+        return next !== null && next.racing && next.metres - mine.metres <= (speed - next.speed) * time * use.gull.within;
       }
       case 'gale':
         return true;

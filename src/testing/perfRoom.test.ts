@@ -3,7 +3,8 @@ import { config } from '../config';
 import { generateWorld, type WorldResult } from '../gen';
 import { createClock } from '../net/clock';
 import { createSession, type Session } from '../net/session';
-import type { KartRecord, RaceView } from '../net/types';
+import type { EventRecord, KartRecord, RaceView } from '../net/types';
+import { EFFECT } from '../sim/items/types';
 import { NEUTRAL_INPUT } from '../sim/input';
 import { loadRapier, type Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
@@ -52,6 +53,62 @@ describe('recordRace', () => {
       expect(last.race.along).toBeGreaterThan(0);
     }
   });
+});
+
+describe('a perf race with items (M9.10)', () => {
+  /** Long enough for the pack to go through two rows of boxes and use what it takes. */
+  const AFTER_GO = 25;
+  const FRAME = 1000 / 60;
+
+  it('records what each kart holds, what acts on it and what happens to it, and sends the friends\' items with their karts', () => {
+    const plain = recordRace(rapier, world, config, 1);
+    expect(plain.every((kart) => kart.news.length === 0 && kart.records.every((record) => record.item === 0 && record.effect === 0))).toBe(true);
+
+    const room = createPerfRoom(config, { seed: 7, version: world.generatorVersion, code: 'PERF', localNow: 5000, afterGo: AFTER_GO + 1, items: true });
+    const link = room.connect('Perf');
+    const clock = createClock();
+    const heard: EventRecord[] = [];
+    const records: KartRecord[] = [];
+    let race: RaceView | null = null;
+    link.onMessage((message, at) => {
+      if (message.type === 'pong') clock.addPong(message.t, message.server, at);
+      else if (message.type === 'go') race = message.race;
+    });
+    link.onEvents((events) => heard.push(...events));
+    link.onKarts((list) => records.push(...list));
+    let local = 5000;
+    let session: Session | null = null;
+    room.prepare(rapier, world);
+    link.send({ type: 'loaded', seed: 7, version: world.generatorVersion, lapLength: world.track.candidates[world.track.winnerIndex]!.line.length });
+    const goAt = (): number => race!.startAt + 5000 - 1000;
+    while (!race || local < goAt() + AFTER_GO * 1000) {
+      local += FRAME;
+      room.pump(local);
+      if (race && !session) session = createSession(rapier, world, config, link, { slot: 8, host: false, race, clock, standIn: 'hard' });
+      session?.frame(local, NEUTRAL_INPUT);
+    }
+    expect(room.race!.items).toBe(true);
+    // Few on this seed: racers take only the boxes that stand in their lane.
+    expect(new Set(heard.map((event) => event.type))).toContain('take');
+    expect(new Set(heard.map((event) => event.type))).toContain('use');
+    expect(heard.every((event) => event.slot <= 7)).toBe(true);
+    expect(link.received.eventBytes).toBeGreaterThan(0);
+    expect(records.some((record) => record.item > 0)).toBe(true);
+    expect(records.some((record) => (record.effect & (EFFECT.gust | EFFECT.gale | EFFECT.bubble | EFFECT.spun)) !== 0)).toBe(true);
+    // The page has each friend's last box and item as told, by its slot and step.
+    const state = session!.items()!;
+    const stepOf = (event: EventRecord): number => Math.round(((event.time - race!.startAt) * SPS) / 1000) + COUNTDOWN;
+    for (let slot = 1; slot <= 7; slot++) {
+      const last = (type: EventRecord['type']): number => {
+        const own = heard.filter((event) => event.slot === slot && event.type === type);
+        return own.length ? stepOf(own.at(-1)!) : -1;
+      };
+      expect(state.karts[slot - 1], `slot ${slot}`).toMatchObject({ tookAt: last('take'), usedAt: last('use') });
+    }
+    // Each thing a friend let go is its own slot's.
+    for (const thing of state.things) expect(heard.some((event) => event.type === 'use' && event.id === thing.id && event.slot === thing.owner + 1) || thing.owner === 7).toBe(true);
+    session!.free();
+  }, 240_000);
 });
 
 describe('createPerfRoom', () => {

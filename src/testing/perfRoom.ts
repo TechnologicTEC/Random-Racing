@@ -9,18 +9,25 @@
  * `online.sendEvery` steps from the countdown's start, stamped with its time on the shared clock, as a page sends its
  * kart. Each link is 30 ms ± 10 ms each way, so a friend's kart reaches the page 60 ms ± 20 ms after it was sent.
  *
+ * With `items` (M9.10) the race is recorded with them: each friend's records say what its kart holds and what acts on it,
+ * and the news of its boxes, items and hits goes out ahead of them, as a page sends it. What the friends' karts did is
+ * the recording's: only the page's own kart is judged here.
+ *
  * The page runs everything else as in a real online race: the lobby followed, the session stepped on the shared clock,
  * the karts smoothed and drawn with their name tags, the places. Its own kart is driven by `standin=` (a racer).
  */
 import type { GameConfig } from '../config';
 import type { WorldResult } from '../gen/types';
 import { roomView } from '../net/room';
+import { eventOf } from '../net/session';
 import type { KartRecord, RaceView } from '../net/types';
 import type { CarState } from '../sim/field';
 import { NEUTRAL_INPUT } from '../sim/input';
+import { effectOf } from '../sim/items/rules';
+import { itemNumber, type ItemNews } from '../sim/items/types';
 import type { Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
-import { createRacing } from '../sim/racers';
+import { createRacing, type Racing } from '../sim/racers';
 import { createFakeRelay, type FakeLink, type FakeRelay, type LinkConditions } from './fakeRelay';
 
 /** The seven friends, in the order they join (slots 1 to 7; the first is the host). */
@@ -44,6 +51,9 @@ const RECORDED_GRID = [7, 0, 1, 2, 3, 4, 5, 6];
  */
 const RELAY_SEED = 10;
 
+/** What the recorded race's items are dealt from. The page's own are dealt from the race it joins. */
+const ITEMS_SEED = 7;
+
 /** The friends join this far apart (ms of the relay's clock), so they take slots 1 to 7 in order. */
 const JOIN_GAP = 50;
 /** The relay's clock when the page connects: the friends have joined and the host's settings are in. */
@@ -53,24 +63,28 @@ const SETTLED = 1000;
 export interface RecordedKart {
   grid: number;
   records: KartRecord[];
+  /** What happened to it with items, in order, karts and steps as in the recording. */
+  news: ItemNews[];
 }
 
 /**
  * Records M7.6's race of 8 (7 Hard racers and a Hard stand-in at the back of the grid) from the countdown's start to
  * `afterGo` seconds after "go": each kart's record every `online.sendEvery` steps, as `session.ts` sends a kart.
+ * With `items`, a race with them.
  */
-export function recordRace(rapier: Rapier, world: WorldResult, cfg: GameConfig, afterGo: number): RecordedKart[] {
+export function recordRace(rapier: Rapier, world: WorldResult, cfg: GameConfig, afterGo: number, items = false): RecordedKart[] {
   const sps = cfg.sim.stepsPerSecond;
   const steps = raceSteps(cfg.sim.race, sps).countdown + Math.round(afterGo * sps);
   const passSteps = Math.max(1, Math.round(cfg.racers.passThrough * sps));
-  const racing = createRacing(rapier, world, cfg, { racers: 7, skill: 'hard', yourSlot: 7, standIn: 'hard', grid: RECORDED_GRID });
-  const karts: RecordedKart[] = RECORDED_GRID.map((grid) => ({ grid, records: [] }));
+  const racing = createRacing(rapier, world, cfg, { racers: 7, skill: 'hard', yourSlot: 7, standIn: 'hard', grid: RECORDED_GRID, ...(items ? { items: { seed: ITEMS_SEED } } : {}) });
+  const karts: RecordedKart[] = RECORDED_GRID.map((grid) => ({ grid, records: [], news: [] }));
   try {
     for (let step = 1; step <= steps; step++) {
       racing.step(NEUTRAL_INPUT);
+      for (const news of racing.tell()) karts[news.kart]!.news.push(news);
       if (step % cfg.online.sendEvery !== 0) continue;
       const time = (step * 1000) / sps;
-      racing.field.states().forEach((state, k) => karts[k]!.records.push(recordOf(state, time, passSteps)));
+      racing.field.states().forEach((state, k) => karts[k]!.records.push(recordOf(racing, k, state, time, passSteps)));
     }
   } finally {
     racing.free();
@@ -79,7 +93,9 @@ export function recordRace(rapier: Rapier, world: WorldResult, cfg: GameConfig, 
 }
 
 /** A kart's state as a page sends it (`session.ts`), its race's times its own (no shift: it started on time). */
-function recordOf(state: CarState, time: number, passSteps: number): KartRecord {
+function recordOf(racing: Racing, k: number, state: CarState, time: number, passSteps: number): KartRecord {
+  const items = racing.items();
+  const kart = items?.karts[k];
   const d = state.drift;
   const r = state.race!;
   const placed = state.respawn.placedAt;
@@ -102,8 +118,8 @@ function recordOf(state: CarState, time: number, passSteps: number): KartRecord 
       along: state.progress?.along ?? 0,
       total: r.phase === 'finished' ? r.total : 0,
     },
-    item: 0,
-    effect: 0,
+    item: itemNumber(kart?.held ?? null),
+    effect: items && kart ? effectOf(kart, items.clock, racing.itemRules!) : 0,
   };
 }
 
@@ -132,26 +148,30 @@ interface Friend {
   /** The recorded kart on this friend's grid place, once the race is known. */
   records: KartRecord[] | null;
   next: number;
+  /** Its kart's news, sent ahead of the record they are in. */
+  news: ItemNews[];
 }
 
 /**
  * The room for island `seed` (generator `version`), made at the page's clock `localNow`: the friends joined and the
- * host's settings in, the page's link not yet made. `afterGo` is how long the race is recorded after "go" (s).
+ * host's settings in, the page's link not yet made. `afterGo` is how long the race is recorded after "go" (s); `items`,
+ * whether it is a race with items (not, when not given).
  */
-export function createPerfRoom(cfg: GameConfig, options: { seed: number; version: number; code: string; localNow: number; afterGo?: number }): PerfRoom {
+export function createPerfRoom(cfg: GameConfig, options: { seed: number; version: number; code: string; localNow: number; afterGo?: number; items?: boolean }): PerfRoom {
   const { seed, version } = options;
   const afterGo = options.afterGo ?? PERF_AFTER_GO;
+  const items = options.items ?? false;
   // The relay's clock is the page's less `base`: the friends joined in the second before the room was made.
   const base = options.localNow - SETTLED;
   const conditions: LinkConditions = { ...PERF_LINK, offset: base };
   const relay = createFakeRelay(cfg, { seed: RELAY_SEED, code: options.code });
   const friends: Friend[] = PERF_NAMES.map((name, i) => {
     relay.runTo(i * JOIN_GAP);
-    return { link: relay.connect(name, conditions), records: null, next: 0 };
+    return { link: relay.connect(name, conditions), records: null, next: 0, news: [] };
   });
   const host = friends[0]!.link;
   // Kept by the link until the host is welcomed.
-  host.send({ type: 'settings', settings: { seed, version, racers: 0, skill: 'hard', items: false } });
+  host.send({ type: 'settings', settings: { seed, version, racers: 0, skill: 'hard', items } });
   let race: RaceView | null = null;
   host.onMessage((message) => {
     if (message.type === 'go') race = message.race;
@@ -166,8 +186,14 @@ export function createPerfRoom(cfg: GameConfig, options: { seed: number; version
   /** Each friend's records due by relay time `now` sent at their own times, oldest first across the friends. */
   const sendDue = (now: number, going: RaceView, karts: RecordedKart[]): void => {
     const zero = going.startAt - countdownMs;
+    /** The slot in this race of each recorded kart: the one on its grid place. */
+    const slots = karts.map((kart) => going.grid.indexOf(kart.grid) + 1);
+    const stepMs = 1000 / cfg.sim.stepsPerSecond;
     for (const friend of friends) {
-      if (friend.records === null) friend.records = karts.find((kart) => kart.grid === going.grid[friend.link.slot - 1])?.records ?? [];
+      if (friend.records !== null) continue;
+      const own = karts.find((kart) => kart.grid === going.grid[friend.link.slot - 1]);
+      friend.records = own?.records ?? [];
+      friend.news = [...(own?.news ?? [])];
     }
     for (;;) {
       let due: Friend | null = null;
@@ -179,6 +205,9 @@ export function createPerfRoom(cfg: GameConfig, options: { seed: number; version
       const record = due.records![due.next++]!;
       const time = zero + record.time;
       relay.runTo(time);
+      const later = due.news.findIndex((news) => news.clock * stepMs > record.time + stepMs / 2);
+      const news = due.news.splice(0, later < 0 ? due.news.length : later);
+      if (news.length) due.link.sendEvents(news.map((one) => eventOf(one, slots, (step) => zero + step * stepMs)));
       due.link.sendKarts([{ ...record, slot: due.link.slot, time }]);
     }
   };
@@ -191,7 +220,7 @@ export function createPerfRoom(cfg: GameConfig, options: { seed: number; version
     },
     prepare(rapier, world) {
       if (recorded || world.seed !== seed || world.generatorVersion !== version) return;
-      recorded = recordRace(rapier, world, cfg, afterGo);
+      recorded = recordRace(rapier, world, cfg, afterGo, items);
       const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
       for (const friend of friends) friend.link.send({ type: 'loaded', seed, version, lapLength });
     },

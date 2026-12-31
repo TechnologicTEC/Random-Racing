@@ -11,12 +11,21 @@
  * dropped (the page thrown away: its socket closes with no `leave`).
  *
  * Deterministic: the jitter and loss come from the seeded generator, and time moves only when `runTo` is called.
+ *
+ * `OnlineHarness` (M8.6a; here since M9.10) is a whole online race on it: every player's page at their own computer,
+ * drawing frames, without the page.
  */
 import type { GameConfig } from '../config';
 import { createRng, type Rng } from '../core/rng';
 import { decodeClient, decodeServer, encodeMessage, EVENT_LIMIT, packEvents, packKarts, PROTOCOL, unpackBinary } from '../net/protocol';
 import { createRoom, stepRoom, type RoomState } from '../net/room';
-import type { ClientMessage, ConnId, EventRecord, KartRecord, Link, LinkStatus, RefuseReason, ResultLine, RoomEvent, ServerMessage } from '../net/types';
+import { createClock } from '../net/clock';
+import { createSession, type Session } from '../net/session';
+import type { ClientMessage, Clock, ConnId, EventRecord, KartRecord, Link, LinkStatus, RaceView, RefuseReason, ResultLine, RoomEvent, RoomView, ServerMessage } from '../net/types';
+import type { WorldResult } from '../gen/types';
+import type { Skill } from '../sim/bot/racer';
+import { NEUTRAL_INPUT, type InputRecord } from '../sim/input';
+import type { Rapier } from '../sim/physics/rapier';
 
 /** How a game's connection behaves. Times in ms. */
 export interface LinkConditions {
@@ -55,6 +64,8 @@ export interface FakeLink extends Link {
   reconnect(): void;
   /** The page thrown away: its socket closes after what it already sent, with no `leave`. Nothing more reaches it. */
   drop(): void;
+  /** Hands the game item events as if they had just come from the server (M9.10): a test puts an item in a kart's hand. */
+  give(events: readonly EventRecord[]): void;
 }
 
 /** Kart records the server took from one game and passed on. */
@@ -64,6 +75,13 @@ export interface Relayed {
   /** The link's name. */
   from: string;
   records: readonly KartRecord[];
+}
+
+/** Item events the server took from one game and passed on (M9.10). */
+export interface RelayedEvents {
+  at: number;
+  from: string;
+  events: readonly EventRecord[];
 }
 
 /** A connection the server closed. */
@@ -85,6 +103,8 @@ export interface FakeRelay {
   room(): RoomState;
   /** Every kart message the server took and passed on, in order. */
   readonly relayed: readonly Relayed[];
+  /** Every item event message it passed on, in order. */
+  readonly events: readonly RelayedEvents[];
   /** Every connection the server closed (refused, over its limits, replaced, or gone too long), in order. */
   readonly closes: readonly Closed[];
   /** The last results the server sent, and when; null before any. */
@@ -149,6 +169,7 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
   let links = 0;
   const byId = new Map<ConnId, Conn>();
   const relayed: Relayed[] = [];
+  const events: RelayedEvents[] = [];
   const closes: Closed[] = [];
   let results: ResultLine[] | null = null;
   let resultsAt: number | null = null;
@@ -191,6 +212,7 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
         const bytes = packKarts(out.records);
         for (const id of out.to) toGame(id, bytes);
       } else if (out.kind === 'events') {
+        if (from) events.push({ at: now, from: from.link.name, events: out.events });
         const bytes = packEvents(out.events);
         for (const id of out.to) toGame(id, bytes);
       } else {
@@ -419,6 +441,9 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
           link.messageHandlers = [];
           link.statusHandlers = [];
         },
+        give(given: readonly EventRecord[]) {
+          for (const handler of link.eventHandlers) handler(given, link.localNow());
+        },
       });
       Object.defineProperties(link, {
         slot: { get: () => link.welcomeSlot },
@@ -431,6 +456,7 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
     },
     room: () => room,
     relayed,
+    events,
     closes,
     get results() {
       return results;
@@ -440,4 +466,256 @@ export function createFakeRelay(cfg: GameConfig, options: { seed?: number; code?
     },
   };
   return relay;
+}
+
+// ---------------------------------------------------------------- A whole online race, without the page
+
+/** One person at their own computer. */
+export interface OnlinePlayer {
+  name: string;
+  link: FakeLink;
+  clock: Clock;
+  conditions: LinkConditions;
+  standIn: boolean | Skill;
+  /** What they press, when no stand-in drives. */
+  input: InputRecord;
+  /** The race as `go` (or a welcome back mid-race) gave it. */
+  race: RaceView | null;
+  rejoin: KartRecord | undefined;
+  /** The slot the room gave, and who it says is host. */
+  slot: number;
+  hostSlot: number | null;
+  session: Session | null;
+  /** Whether the page is drawing frames: false while stopped, hidden or thrown away. */
+  running: boolean;
+  /** Whether a session may be made for it now (a reloaded page waits while it builds the island). */
+  ready: boolean;
+}
+
+export interface OnlinePlayerSpec {
+  name: string;
+  conditions: LinkConditions;
+  /** Driven by a racer (as when not given), or by `input`. */
+  standIn?: boolean | Skill;
+}
+
+/** The race an `OnlineHarness` sets going: the racers, whether with items, and the relay's seed (it draws the grid). */
+export interface OnlineHarnessRace {
+  racers: number;
+  items: boolean;
+  seed?: number;
+}
+
+/** How often a page draws. */
+const FRAME = 1000 / 60;
+
+/** A room of players at their computers, one race set going, and frames of 1/60 s for every page drawing. */
+export class OnlineHarness {
+  readonly relay: FakeRelay;
+  readonly players: OnlinePlayer[] = [];
+  private frames = 0;
+
+  constructor(
+    private readonly rapier: Rapier,
+    private readonly world: WorldResult,
+    private readonly cfg: GameConfig,
+    specs: readonly OnlinePlayerSpec[],
+    { racers, items, seed = 11 }: OnlineHarnessRace,
+  ) {
+    this.relay = createFakeRelay(cfg, { seed });
+    // One after another, so the slots follow the order they join in.
+    for (const spec of specs) {
+      this.players.push(this.join(spec));
+      this.wait(300);
+    }
+    this.wait(1000);
+    this.players.forEach((p, i) => {
+      if (p.slot !== i + 1) throw new Error(`${p.name} is in slot ${p.slot}, not ${i + 1}`);
+    });
+    const host = this.players[0]!;
+    const island = { seed: world.seed, version: world.generatorVersion };
+    const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
+    host.link.send({ type: 'settings', settings: { ...island, racers, skill: 'normal', items } });
+    for (const p of this.players) p.link.send({ type: 'loaded', ...island, lapLength });
+    host.link.send({ type: 'start' });
+    while (this.players.some((p) => !p.session)) this.frame();
+  }
+
+  now(): number {
+    return this.relay.now();
+  }
+
+  /** Links a computer to the room; with a token, the same page come back. */
+  join(spec: OnlinePlayerSpec, token?: string): OnlinePlayer {
+    const link = this.relay.connect(spec.name, spec.conditions, token);
+    const p: OnlinePlayer = {
+      name: spec.name,
+      link,
+      clock: createClock(),
+      conditions: spec.conditions,
+      standIn: spec.standIn ?? true,
+      input: NEUTRAL_INPUT,
+      race: null,
+      rejoin: undefined,
+      slot: 0,
+      hostSlot: null,
+      session: null,
+      running: true,
+      ready: true,
+    };
+    const seeRoom = (room: RoomView) => (p.hostSlot = room.players.find((x) => x.host)?.slot ?? p.hostSlot);
+    link.onMessage((message, at) => {
+      if (message.type === 'pong') p.clock.addPong(message.t, message.server, at);
+      else if (message.type === 'welcome') {
+        p.slot = message.slot;
+        seeRoom(message.room);
+        if (message.room.phase === 'racing' && message.room.race) p.race = message.room.race;
+        p.rejoin = message.rejoin;
+      } else if (message.type === 'room') seeRoom(message.room);
+      else if (message.type === 'host') p.hostSlot = message.slot;
+      else if (message.type === 'go') p.race = message.race;
+    });
+    return p;
+  }
+
+  /** One frame: the network moves on 1/60 s, then every page drawing frames its race. */
+  frame(): void {
+    this.frames++;
+    this.relay.runTo(this.frames * FRAME);
+    for (const p of this.players) {
+      if (!p.running) continue;
+      if (!p.session && p.race && p.ready && p.slot > 0) {
+        p.session = createSession(this.rapier, this.world, this.cfg, p.link, {
+          slot: p.slot,
+          host: p.hostSlot === p.slot,
+          race: p.race,
+          clock: p.clock,
+          ...(p.rejoin ? { rejoin: p.rejoin } : {}),
+          ...(p.standIn ? { standIn: p.standIn } : {}),
+        });
+      }
+      p.session?.frame(p.link.localNow(), p.input);
+    }
+  }
+
+  /** Frames for `ms`, calling `each` after every frame. */
+  wait(ms: number, each?: () => void): void {
+    const until = this.now() + ms;
+    while (this.now() < until) {
+      this.frame();
+      each?.();
+    }
+  }
+
+  /** Frames until `done`, at most `limit` ms. */
+  until(done: () => boolean, limit: number, each?: () => void): void {
+    const end = this.now() + limit;
+    while (!done() && this.now() < end) {
+      this.frame();
+      each?.();
+    }
+  }
+
+  /** A player's page thrown away, its slot's token kept: `join` with it opens the page again. */
+  throwAway(p: OnlinePlayer): string {
+    const token = p.link.token!;
+    p.link.drop();
+    p.session!.free();
+    p.running = false;
+    return token;
+  }
+
+  /** Every page has the server's results. */
+  resultsEverywhere(): boolean {
+    return this.relay.results !== null && this.players.filter((p) => p.running && p.session).every((p) => p.session!.results !== null);
+  }
+
+  /** The laps a player's own kart has finished, as its own session has it. */
+  laps(p: OnlinePlayer): number {
+    return p.session?.you()?.race?.laps.length ?? 0;
+  }
+
+  free(): void {
+    for (const p of this.players) p.session?.free();
+  }
+}
+
+/** What every computer of an `OnlineHarness` saw happen with the race's items (M9.10), read from its session after each frame. */
+export interface ItemsWatch {
+  /** To be called after every frame. */
+  look(): void;
+  /** What one computer saw happen from shared time `from` up to `until` (ms), in order: boxes, takes, uses, hits and pops, each with its slot and step. */
+  seen(p: OnlinePlayer, until: number, from?: number): string[];
+  /** For each hit up to `until`, how long after it happened the last computer running showed it (ms), the soonest first. */
+  hitDelays(until: number): number[];
+  /** How often every computer had been without a change for 0.5 s, and what they differed in then: all are to have the same. */
+  quiet(): number;
+  disagreed(): string[];
+}
+
+/** Watches a race's items on every computer. Its states are compared every sixth frame, once nothing has changed for 0.5 s. */
+export function watchItems(h: OnlineHarness, cfg: GameConfig): ItemsWatch {
+  const QUIET = 500;
+  const race = h.players[0]!.race!;
+  const step = 1000 / cfg.sim.stepsPerSecond;
+  const timeOf = (clock: number): number => race.startAt - cfg.sim.race.countdown * 1000 + clock * step;
+  /** For each computer: everything it saw, by name, with its step and the time it was first there. */
+  const saw = new Map<OnlinePlayer, Map<string, { clock: number; at: number }>>();
+  const last = new Map<OnlinePlayer, { text: string; at: number }>();
+  let frames = 0;
+  let quiet = 0;
+  const disagreed: string[] = [];
+  const shown = (p: OnlinePlayer): string => {
+    const { boxes, karts, things } = p.session!.items()!;
+    return JSON.stringify([boxes.map((box) => box.backAt), karts.map((kart) => ({ ...kart, pressed: false })), things]);
+  };
+  return {
+    look() {
+      const now = h.now();
+      const running = h.players.filter((p) => p.running && p.session);
+      for (const p of running) {
+        const session = p.session!;
+        const { boxes, karts } = session.items()!;
+        const seen = saw.get(p) ?? new Map<string, { clock: number; at: number }>();
+        saw.set(p, seen);
+        const note = (what: string, clock: number): void => {
+          if (clock >= 0 && !seen.has(`${what} at ${clock}`)) seen.set(`${what} at ${clock}`, { clock, at: now });
+        };
+        boxes.forEach((box, b) => box.backAt > 0 && note(`box ${b}`, box.backAt - Math.round(cfg.items.back * cfg.sim.stepsPerSecond)));
+        karts.forEach((kart, k) => {
+          const slot = session.slots[k]!;
+          note(`take ${slot}`, kart.tookAt);
+          note(`use ${slot} ${kart.used}`, kart.usedAt);
+          note(`hit ${slot}`, kart.hitAt);
+          note(`pop ${slot}`, kart.poppedAt);
+        });
+      }
+      if (++frames % 6 !== 0) return;
+      const texts = running.map((p) => shown(p));
+      running.forEach((p, i) => {
+        if (last.get(p)?.text !== texts[i]) last.set(p, { text: texts[i]!, at: now });
+      });
+      if (h.relay.results || running.some((p) => last.get(p)!.at > now - QUIET)) return;
+      quiet++;
+      texts.forEach((text, i) => {
+        if (text !== texts[0]) disagreed.push(`${running[i]!.name} at ${((now - race.startAt) / 1000).toFixed(1)} s: ${text}\n  ${running[0]!.name}: ${texts[0]}`);
+      });
+    },
+    seen: (p, until, from = 0) =>
+      [...(saw.get(p) ?? [])]
+        .filter(([, { clock }]) => timeOf(clock) <= until && timeOf(clock) >= from)
+        .sort(([a, x], [b, y]) => x.clock - y.clock || (a < b ? -1 : 1))
+        .map(([what]) => what),
+    hitDelays(until) {
+      const latest = new Map<string, number>();
+      for (const seen of saw.values()) {
+        for (const [what, { clock, at }] of seen) {
+          if (what.startsWith('hit') && timeOf(clock) <= until) latest.set(what, Math.max(latest.get(what) ?? 0, at - timeOf(clock)));
+        }
+      }
+      return [...latest.values()].sort((a, b) => a - b);
+    },
+    quiet: () => quiet,
+    disagreed: () => disagreed,
+  };
 }

@@ -8,7 +8,7 @@ import { BOT } from './bot/bot';
 import { makeInput, NEUTRAL_INPUT, type InputRecord } from './input';
 import { createRacerCare, type RacerCare } from './items/racerCare';
 import { createItemUser, type ItemUser } from './items/racerUse';
-import { createItemRules, hashItems, startItems, stepItems, type ItemRules } from './items/rules';
+import { createItemRules, effectOf, hashItems, startItems, stepItems, type ItemRules } from './items/rules';
 import { EFFECT, type ItemKart, type ItemKind, type ItemNews, type ItemsState, type KartItems } from './items/types';
 import type { Rapier } from './physics/rapier';
 import type { Pose } from './start';
@@ -53,6 +53,15 @@ export interface RacingSetup {
 /** How a kart taken over is set going (`Field.takeOver`). */
 export type TakeOver = Parameters<Field['takeOver']>[1];
 
+/** What a kart's record from its own computer says of its items (online, M9.10), and when. */
+export interface ItemsTold {
+  /** What it holds (`KartRecord.item`), and what acts on it (the `EFFECT` bits). */
+  held: ItemKind | null;
+  effect: number;
+  /** The step of the item clock the record was taken after. */
+  clock: number;
+}
+
 /** A race against computer racers: the field, kart 0 the player's, and a racer driving each other kart inside the step. */
 export interface Racing {
   /** The karts, kart 0 the player's, then the racers in their grid order. */
@@ -69,11 +78,23 @@ export interface Racing {
    * Takes over a kart moved from the network (M8.4b, `Field.takeOver`): from then on it is driven here, a racer's kart by
    * its racer (a new host's), a player's by `yours` (your own kart after a reload).
    *
-   * @param items with items, what its last record says it holds (`KartRecord.item`) and what acts on it (the `EFFECT`
-   *   bits). It keeps what this computer has heard of it; its record counts only where nothing was, as on a computer
-   *   that has just joined, and what acts on it then runs for its whole time from now
+   * A kart that was passing through the others then (`moveRemote`) is away for the items' rules for as long as one put back.
+   *
+   * @param told with items, what its last record says of them. It keeps what this computer has heard of it, news not yet
+   *   stepped included; the record counts where it is newer than all of that, so news that never came (a dropped
+   *   connection, or a computer that has just joined) is made up for. What acts on it by its record alone runs for its
+   *   whole time from now
+   * @param now the step of the item clock now: online the shared clock's, which is further on than `items().clock` on a
+   *   computer that has just joined or was held up; `items().clock` when not given
    */
-  takeOver(k: number, from: TakeOver, items?: { held: ItemKind | null; effect: number }): void;
+  takeOver(k: number, from: TakeOver, told?: ItemsTold, now?: number): void;
+  /**
+   * What the newest record of a kart driven elsewhere says of its items: on the next step, once the news heard has been
+   * counted, what it holds is put right if the record is newer than all news of it. Nothing for a kart driven here.
+   */
+  correct(k: number, told: ItemsTold): void;
+  /** Whether a kart is no longer in the race (`ItemKart.gone`: its player has left, or gone silent), until said otherwise. */
+  gone(k: number, gone: boolean): void;
   /** Each kart's place, kart 0's first, 1 the leader (`placesOf`). */
   places(): number[];
   /** The race's items as they are now (M9.6), never changed afterwards; null in a race without them. */
@@ -165,11 +186,16 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
   const lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
   // The karts the items' rules judge here: those driven here. One handed to another computer (`moveRemote`) is not.
   const judged = remote.map((far) => !far);
+  /** Whether each kart moved from the network was last told as passing through the others. */
+  const passing = remote.map(() => false);
+  /** For a kart taken over while passing through the others, the field's step then; -1 for the rest. */
+  const passingFrom = remote.map(() => -1);
   const field: Field = {
     ...inner,
-    moveRemote(k, motion, passing, race) {
-      inner.moveRemote(k, motion, passing, race);
+    moveRemote(k, motion, passes, race) {
+      inner.moveRemote(k, motion, passes, race);
       judged[k] = false;
+      passing[k] = passes;
     },
   };
   const itemRules = setup.items ? createItemRules(world, cfg, setup.items.seed) : null;
@@ -178,6 +204,10 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
   const cares: (RacerCare | null)[] = drivers.map((driver) => (driver && itemRules ? createRacerCare(world, cfg) : null));
   let heard: ItemNews[] = [];
   let told: ItemNews[] = [];
+  const isGone = remote.map(() => false);
+  /** What the records of karts driven elsewhere say of their items, for the next step. */
+  let corrections: { k: number; told: ItemsTold }[] = [];
+  const nobody = remote.map(() => false);
   const passSteps = Math.round(cfg.racers.passThrough * cfg.sim.stepsPerSecond);
   /** Every kart as the items' rules see it, the button as it was on the last step. */
   const seen = (states: readonly CarState[]): ItemKart[] => {
@@ -189,7 +219,8 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
       place: places[k]!,
       metres: raceMetres(state, lapLength),
       racing: state.race!.phase === 'racing',
-      away: isAway(state, passSteps),
+      away: judged[k] ? isAway(state, passSteps, passingFrom[k]!) : passing[k]!,
+      ...(isGone[k] ? { gone: true } : {}),
       press: state.input.item === 1,
     }));
   };
@@ -222,18 +253,33 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
       });
       const next = stepItems(now, { clock: clock ?? states[0]!.step + 1, karts: asking, judged, heard }, itemRules);
       items = next.state;
+      for (const { k, told: record } of corrections) {
+        // One that has finished has nothing, though the record of that very step may still say so.
+        if (!judged[k] && karts[k]!.racing) items = withKart(items, k, corrected(items.karts[k]!, record));
+      }
+      corrections = [];
       heard = [];
       told.push(...next.told);
       field.step(inputs, next.aids);
     },
-    takeOver(k, from, record) {
+    takeOver(k, from, record, now) {
       field.takeOver(k, from);
       remote[k] = false;
       judged[k] = true;
+      const states = field.states();
+      passingFrom[k] = passing[k] ? states[k]!.step : -1;
       if (itemRules && items && record) {
-        const { clock } = items;
-        items = { ...items, karts: items.karts.map((kart, i) => (i === k ? believed(kart, record, clock, itemRules) : kart)) };
+        const clock = Math.max(items.clock, now ?? items.clock);
+        // The kart as it is once the news waiting is counted. The news waits on: the next step counts it for everything.
+        const known = heard.length ? stepItems(items, { clock, karts: seen(states), judged: nobody, heard }, itemRules).state.karts[k]! : items.karts[k]!;
+        items = withKart(items, k, believed(known, record, clock, itemRules));
       }
+    },
+    correct(k, record) {
+      if (itemRules) corrections.push({ k, told: record });
+    },
+    gone(k, gone) {
+      isGone[k] = gone;
     },
     places: () => placesOf(field.states(), lapLength),
     items: () => items,
@@ -258,24 +304,41 @@ export function createRacing(rapier: Rapier, world: WorldResult, cfg: RacingConf
 
 /**
  * Whether a kart is waiting to be put back (the step that puts it back is the wait's last), or passing through the
- * others since it was. A kart still inside another when that time is over passes on until it is clear (`Field`); the
- * items count it as back.
+ * others since it was, or since it was taken over here while passing (`from`, -1 if not). A kart still inside another
+ * when that time is over passes on until it is clear (`Field`); the items count it as back.
  */
-function isAway({ respawn, step }: CarState, passSteps: number): boolean {
-  return respawn.waitLeft > 0 || (respawn.placedAt >= 0 && step - respawn.placedAt < passSteps);
+function isAway({ respawn, step }: CarState, passSteps: number, from: number): boolean {
+  const since = Math.max(respawn.placedAt, from);
+  return respawn.waitLeft > 0 || (since >= 0 && step - since < passSteps);
 }
 
-/** A kart's items with what its record says of it, wherever no news of it has been heard here (`Racing.takeOver`). */
-function believed(kart: KartItems, { held, effect }: { held: ItemKind | null; effect: number }, clock: number, { steps }: ItemRules): KartItems {
-  const used = kart.usedAt >= 0;
-  const struck = kart.hitAt >= 0;
-  const next = { ...kart };
-  if (!used && kart.tookAt < 0 && held !== null) [next.held, next.tookAt] = [held, clock];
-  if (!used && effect & EFFECT.gale) next.galeUntil = clock + steps.gale;
-  // A hit ends a Gust, and a pop a Bubble.
-  if (!used && !struck && effect & EFFECT.gust) next.gustUntil = clock + steps.gust;
-  if (!used && kart.poppedAt < 0 && effect & EFFECT.bubble) next.bubbleUntil = clock + steps.bubble;
-  if (!struck && effect & EFFECT.spun) [next.hitAt, next.safeUntil] = [clock, clock + steps.spin + steps.safe];
+const withKart = (items: ItemsState, k: number, kart: KartItems): ItemsState => ({ ...items, karts: items.karts.map((own, i) => (i === k ? kart : own)) });
+
+/**
+ * A kart's items with what it holds put right by its record, if that is newer than all news of its boxes and items
+ * (`Racing.correct`). A computer sends its news ahead of the record that shows it, so a newer record that says otherwise
+ * means news that never came. The record's own step stands in for the news'.
+ */
+function corrected(kart: KartItems, { held, clock }: ItemsTold): KartItems {
+  if (held === kart.held || clock < kart.tookAt || clock < kart.usedAt) return kart;
+  return held === null ? { ...kart, held, usedAt: clock } : { ...kart, held, tookAt: clock };
+}
+
+/** A kart's items as its last record has them, `now` the step they are taken over at (`Racing.takeOver`). */
+function believed(kart: KartItems, told: ItemsTold, now: number, rules: ItemRules): KartItems {
+  const next = { ...corrected(kart, told) };
+  if (told.clock < Math.max(kart.usedAt, kart.hitAt, kart.poppedAt)) return next;
+  const { steps } = rules;
+  const known = effectOf(kart, told.clock, rules);
+  const begun = told.effect & ~known;
+  const over = known & ~told.effect;
+  if (begun & EFFECT.gale) next.galeUntil = now + steps.gale;
+  if (begun & EFFECT.gust) next.gustUntil = now + steps.gust;
+  if (begun & EFFECT.bubble) next.bubbleUntil = now + steps.bubble;
+  if (begun & EFFECT.spun) [next.hitAt, next.safeUntil] = [now, now + steps.spin + steps.safe];
+  // Only a hit ends a Gust early, and only a pop a Bubble.
+  if (over & EFFECT.gust) next.gustUntil = -1;
+  if (over & EFFECT.bubble) [next.bubbleUntil, next.poppedAt] = [-1, told.clock];
   return next;
 }
 
