@@ -214,6 +214,8 @@ export type RoomEvent =
   | { type: 'join'; conn: ConnId; hello: Extract<ClientMessage, { type: 'hello' }> }
   | { type: 'message'; conn: ConnId; message: ClientMessage; bytes: number }
   | { type: 'karts'; conn: ConnId; records: KartRecord[]; bytes: number }
+  /** Item events (M9). */
+  | { type: 'events'; conn: ConnId; events: EventRecord[]; bytes: number }
   /** A message that could not be read (`decodeClient` or `unpackBinary` gave nothing). */
   | { type: 'unreadable'; conn: ConnId; bytes: number }
   | { type: 'close'; conn: ConnId }
@@ -224,6 +226,8 @@ export type Outgoing =
   | { kind: 'send'; to: readonly ConnId[]; message: ServerMessage }
   /** Kart records to pass on as one binary message: a player's own stamped with its slot, the host's racers as sent. */
   | { kind: 'relay'; to: readonly ConnId[]; records: readonly KartRecord[] }
+  /** Item events to pass on as one binary message (M9): a player's own, or the host's racers', as sent. */
+  | { kind: 'events'; to: readonly ConnId[]; events: readonly EventRecord[] }
   | { kind: 'close'; conn: ConnId; why: RefuseReason };
 
 /**
@@ -245,8 +249,11 @@ export interface RoomStep<Room> {
 export interface Link {
   send(message: ClientMessage): void;
   sendKarts(records: readonly KartRecord[]): void;
+  /** Item events (M9), any number, in order: sent only while open, like karts; otherwise dropped. */
+  sendEvents(events: readonly EventRecord[]): void;
   onMessage(handler: (message: ServerMessage, receivedAt: number) => void): void;
   onKarts(handler: (records: readonly KartRecord[], receivedAt: number) => void): void;
+  onEvents(handler: (events: readonly EventRecord[], receivedAt: number) => void): void;
   onStatus(handler: (status: LinkStatus) => void): void;
   close(): void;
 }

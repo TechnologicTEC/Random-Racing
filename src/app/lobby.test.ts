@@ -25,8 +25,10 @@ function fakeLink() {
   const link: Link = {
     send: (m) => sent.push(m),
     sendKarts: () => undefined,
+    sendEvents: () => undefined,
     onMessage: (h) => messages.push(h),
     onKarts: () => undefined,
+    onEvents: () => undefined,
     onStatus: (h) => {
       statuses.push(h);
       h(status);
