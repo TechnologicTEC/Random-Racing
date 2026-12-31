@@ -1355,7 +1355,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     view.setWaveTime(waveClock);
     view.setCloudTime(waveClock);
     view.setGrassTime(waveClock);
-    if (shown) view.load(shown);
+    if (shown) view.load(shown, roomAt);
     drawCar();
     setTime(hour);
     renderControls();
