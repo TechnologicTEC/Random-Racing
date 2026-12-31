@@ -11,12 +11,12 @@ It runs in desktop Chrome, Edge and Firefox, with a keyboard or a controller. It
 The game opens on the title card, over an island. Up and down choose, Enter picks (on a controller: the D-pad or stick, A to pick, B to go back).
 
 - **Single player:** choose how to drive.
-  - **Race:** you against the computer racers, three laps. On the Race card, left and right choose how many racers (1 to 7) and their skill (Easy, Normal or Hard), then Start.
+  - **Race:** you against the computer racers, three laps. On the Race card, left and right choose how many racers (1 to 7), their skill (Easy, Normal or Hard) and whether there are items, then Start.
   - **Time trial:** three laps against your ghost.
   - **Free drive:** drive the island with no clock.
 - **Multiplayer:** race friends, each at their own computer (below).
 - **Favourites:** the islands you have saved, with your best times. Enter starts a time trial on one; X (or Delete, or its ✕) removes it.
-- **Settings:** quality (Low for slower computers), the music and effects volumes, sound on or off, the time of day, the camera's distance, the racers and their skill, and the controls.
+- **Settings:** quality (Low for slower computers), the music and effects volumes, sound on or off, the time of day, the camera's distance, the racers, their skill, items on or off, and the controls.
 - **New island:** a new random seed.
 
 Every race starts with a 3-second countdown. Pass through every lap gate; your lap and sector times are on the card in the top corner. Press the throttle in the last moment of the countdown for a boosted start.
@@ -31,6 +31,27 @@ Every race starts with a 3-second countdown. Pass through every lap gate; your l
 
 **Favourites:** star an island from the pause card or the results card (☆ Favourite), or add the island shown from the Favourites card.
 
+## Power-ups
+
+Races against the computer racers and online races have item boxes: rows of crates across the road. Drive through one and the card in the bottom left flicks through the items for two seconds, then lands on yours. Press E (the left bumper on a controller) to use it. You hold one item at a time, and you never get the same one twice in a row.
+
+| Item | What it does | How to avoid it |
+| --- | --- | --- |
+| **Gust** | A burst of speed for 2 seconds | |
+| **Gale** | More speed for 4 seconds; grass does not slow you and nothing can hit you. Only well behind the leader | |
+| **Bubble** | Takes one hit for you, or pops after 8 seconds | |
+| **Seaweed** | Dropped behind you; stays on the road for 45 seconds | Steer round it |
+| **Crab** | Dropped behind you; scuttles from one side of the road to the other for 30 seconds | Time your pass |
+| **Coconut** | Rolls ahead in the lane you were in, and hits the first kart it meets | Change lane |
+| **Gull** | Flies to the kart one place ahead. The card warns "Gull behind you!" | Bubble, Gale or Conch |
+| **Conch** | A blast that spins out every kart close to you, and clears whatever is flying at you or lying nearby (but not a Big Wave) | Keep your distance |
+| **Parrot** | Flies to the nearest kart ahead that has an item (behind, if you lead) and brings the item back to you, ready to use | Use your item first |
+| **Big Wave** | Rolls ahead across the whole road and hits every kart it reaches. The card warns "Wave behind you!" | Drive off the road, Bubble or Gale |
+
+A hit spins you out for about a second, then nothing can hit you for two more. Your own Seaweed and Crab can hit you too if you turn back into them. What a box gives depends on your place: the leader gets things to drop and to defend with, the last few karts get speed, the Gull and the Big Wave.
+
+The computer racers use items on you just as they do on each other; Hard racers pick their moment best. To race without items, turn **Items** off on the Race card, in Settings, or in the lobby (the host chooses). Time trials and free drive have none.
+
 ## Multiplayer
 
 Race up to seven friends, each at their own computer, on one island. Computer racers fill the empty places, so there are up to 8 karts in a race.
@@ -38,7 +59,7 @@ Race up to seven friends, each at their own computer, on one island. Computer ra
 - **Your name:** type it the first time you choose Multiplayer (up to 12 characters: letters, digits, spaces, `-`, `_` and `'`). It is kept in this browser; without one, the room calls you "Player 3" or the like.
 - **Host a room:** the game makes a room with a 4-letter code, such as KWPT, and copies its link (`...?room=KWPT`); C copies it again. Send your friends the link or the code. Rooms are invite-only: there is no public list.
 - **Join a room:** open the link a friend sent, or choose Join a room and type the code (in any case).
-- **The lobby:** everyone in the room is listed in their kart's colour, ready or still loading. The host chooses the island (keep it, a new one, a seed or share code, or a favourite), how many racers and their skill, and presses Start race whenever they like; everyone else sees "Waiting for" the host. Someone still loading the island holds the start back for up to 15 seconds, then the race goes without them and they watch it.
+- **The lobby:** everyone in the room is listed in their kart's colour, ready or still loading. The host chooses the island (keep it, a new one, a seed or share code, or a favourite), how many racers, their skill and whether there are items, and presses Start race whenever they like; everyone else sees "Waiting for" the host. Someone still loading the island holds the start back for up to 15 seconds, then the race goes without them and they watch it.
 - **The race:** the same countdown, places and results as a race against the racers. The big time on the race card is the race's since the start, the same for everyone, with this lap's under it. Your friends' karts are drawn a moment behind where they really are, with their names over them in their kart's colour (the racers have none). Their karts are solid, but each computer moves only its own kart: a bump turns yours, never theirs. Esc does not pause an online race: it opens Resume, Settings and Leave room while your kart coasts with nothing pressed.
 - **The finish:** when the first player finishes, a 60-second clock shows on everyone's race card. The race ends when it runs out, or sooner once every player is in. Anyone still racing then is placed by how far they got, with no time. Everyone sees the same results, then the room goes back to its lobby for the next race.
 - **Joining late:** someone who joins during a race watches it live, the camera on the leading player (left and right switch karts), and races in the next one.
@@ -71,7 +92,7 @@ A controller works once a button on it is pressed. The controls are also on the 
 
 ## What is kept
 
-Your settings, favourites, best times and ghosts are kept in this browser on this computer. Clearing the site's data in the browser removes them. Multiplayer sends your name and your kart's position, through Random Racing's game server on Cloudflare, to the others in your room while you are in it. The game keeps no record of it after the room closes, and there are no accounts. Everything else stays in this browser.
+Your settings, favourites, best times and ghosts are kept in this browser on this computer. Clearing the site's data in the browser removes them. Multiplayer sends your name, your kart's position and your items, through Random Racing's game server on Cloudflare, to the others in your room while you are in it. The game keeps no record of it after the room closes, and there are no accounts. Everything else stays in this browser.
 
 ## Credits
 
