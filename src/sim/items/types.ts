@@ -132,6 +132,8 @@ export interface ItemKart {
   racing: boolean;
   /** Waiting to be put back, or just put back and passing through the others: takes nothing and cannot be hit. */
   away: boolean;
+  /** No longer in the race: its player has left, or not been heard from for a while (online). It counts for no place, no band and no target. */
+  gone?: boolean;
   /** Whether its driver holds the item button. */
   press: boolean;
 }
