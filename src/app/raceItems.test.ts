@@ -3,8 +3,8 @@ import { config } from '../config';
 import { generateWorld, type WorldResult } from '../gen';
 import { onRoad } from '../render/itemPlaces';
 import { createItemRules, startItems, thingPlace, type ItemRules } from '../sim/items/rules';
-import type { ItemKart, ItemNews, ItemsState, KartItems, Thing } from '../sim/items/types';
-import { askedItemSeed, countTaken, createItemsShown, drawItemSeed, kartItemLook } from './raceItems';
+import { EFFECT, type ItemKart, type ItemsState, type KartItems, type Thing } from '../sim/items/types';
+import { askedItemSeed, countTaken, createItemsShown, drawItemSeed, kartItemLook, networkItemLook } from './raceItems';
 
 let world: WorldResult;
 let rules: ItemRules;
@@ -120,11 +120,63 @@ describe('what the items do to how a kart looks (M9.9)', () => {
   });
 });
 
+describe('what the items do to how a kart from the network looks (M9.11)', () => {
+  const at = (over: Partial<KartItems>, effect: number, moment: number) => networkItemLook({ ...none, ...over }, effect, moment, rules, look);
+
+  it('is nothing for a kart nothing acts on', () => {
+    expect(at({}, 0, 500)).toBeUndefined();
+    expect(at({ hitAt: 100, poppedAt: 100, gustUntil: 300 }, 0, 500)).toBeUndefined();
+  });
+
+  it('shows a Gust, a Gale and a Bubble by what its record says, though the news of them never came', () => {
+    expect(at({}, EFFECT.gust, 500)).toEqual({ spin: 0, bubble: 0, gust: true, gale: false, hitFor: -1 });
+    expect(at({}, EFFECT.gust | EFFECT.gale, 500)).toMatchObject({ gust: false, gale: true });
+    expect(at({}, EFFECT.bubble, 500)).toMatchObject({ bubble: 1 });
+  });
+
+  it('shows none its record does not have, though the news that ended it never came', () => {
+    expect(at({ gustUntil: 900, galeUntil: 900, bubbleUntil: 900 }, 0, 500)).toBeUndefined();
+  });
+
+  it('grows a bubble and fades it by the steps it is known to have gone up and popped', () => {
+    const from = 500;
+    const until = from + rules.steps.bubble;
+    expect(at({ bubbleUntil: until }, EFFECT.bubble, from + look.appear / 2)!.bubble).toBeCloseTo(0.5, 9);
+    expect(at({ bubbleUntil: until }, EFFECT.bubble, from + look.appear)!.bubble).toBe(1);
+    // Popped at step 700, the kart still drawn from a moment before it, then after.
+    expect(at({ poppedAt: 700 }, EFFECT.bubble, 698)!.bubble).toBe(1);
+    expect(at({ poppedAt: 700 }, 0, 700 + look.box.pop / 2)!.bubble).toBeCloseTo(0.5, 9);
+    expect(at({ poppedAt: 700 }, 0, 700 + look.box.pop)).toBeUndefined();
+  });
+
+  it('turns through a hit from the step it happened', () => {
+    expect(at({ hitAt: 100 }, 0, 99)).toBeUndefined();
+    expect(at({ hitAt: 100 }, EFFECT.spun, 100 + rules.steps.spin / 4)).toMatchObject({ spin: 0.25, hitFor: rules.steps.spin / 4 });
+    expect(at({ hitAt: 100 }, 0, 100 + rules.steps.spin)).toBeUndefined();
+  });
+});
+
 describe('how often you have taken each item (M9.9)', () => {
-  it('counts your own boxes alone', () => {
-    const news = (over: Partial<ItemNews>): ItemNews => ({ type: 'take', kart: 0, clock: 100, item: 'gust', id: 0, along: 0, off: 0, other: -1, ...over });
-    const times = countTaken({ gust: 1 }, [news({}), news({ item: 'gull' }), news({ kart: 3 }), news({ type: 'use' }), news({ type: 'hit', item: 'coconut' })]);
-    expect(times).toEqual({ gust: 2, gull: 1 });
-    expect(countTaken(times, [])).toBe(times);
+  const kart = (over: Partial<KartItems>): KartItems => ({ ...none, ...over });
+
+  it('counts a box as your kart is seen to have taken it, whichever kart of the race is yours', () => {
+    const times = countTaken({ gust: 1 }, kart({}), kart({ held: 'gust', tookAt: 100 }));
+    expect(times).toEqual({ gust: 2 });
+    expect(countTaken(times, kart({ usedAt: 120, used: 'gust', tookAt: 100 }), kart({ usedAt: 120, used: 'gust', tookAt: 200, held: 'gull' }))).toEqual({ gust: 2, gull: 1 });
+    // Taken and used again before it was looked at.
+    expect(countTaken(times, kart({}), kart({ tookAt: 100, usedAt: 102, used: 'bubble' }))).toEqual({ gust: 2, bubble: 1 });
+  });
+
+  it('counts nothing while nothing new is taken, nor one lost at the finish before it was seen', () => {
+    const times = { gust: 1 };
+    const holding = kart({ held: 'gust', tookAt: 100 });
+    expect(countTaken(times, holding, holding)).toBe(times);
+    expect(countTaken(times, holding, kart({ tookAt: 100, usedAt: 110, used: 'gust' }))).toBe(times);
+    expect(countTaken(times, kart({ usedAt: 50, used: 'gull' }), kart({ tookAt: 100, usedAt: 50, used: 'gull' }))).toBe(times);
+  });
+
+  it('counts the item a kart is first seen with (a page reloaded)', () => {
+    expect(countTaken({}, null, kart({ held: 'gale', tookAt: 100 }))).toEqual({ gale: 1 });
+    expect(countTaken({}, null, kart({}))).toEqual({});
   });
 });

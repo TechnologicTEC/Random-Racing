@@ -435,4 +435,24 @@ describe('items in an online race (M9.10)', () => {
     expect(ana.session!.kartsToDraw(ana.link.localNow())).toEqual([expect.objectContaining({ slot: 2, item: itemNumber('gull'), effect: EFFECT.bubble })]);
     h.free();
   }, 60_000);
+
+  it('says how far behind the race each kart is drawn, in steps: karts driven here not at all, the others as their connections ask (M9.11)', () => {
+    const h = room(PARKED.slice(0, 3), { racers: 1 });
+    const [ana, ben] = h.players as [OnlinePlayer, OnlinePlayer, OnlinePlayer];
+    pastGo(h, 1000);
+    const { drawBehind, drawBehindMax } = config.online;
+    const behindOf = (p: OnlinePlayer): number[] => {
+      p.session!.kartsToDraw(p.link.localNow());
+      return p.session!.behind();
+    };
+    // Ana hosts: her own kart and the racer (the last slot) are driven on her computer.
+    const [host, guest] = [behindOf(ana), behindOf(ben)];
+    expect(ana.session!.driven()).toEqual([true, false, false, true]);
+    expect([host[0], host[3], guest[1]]).toEqual([0, 0, 0]);
+    for (const steps of [host[1]!, host[2]!, guest[0]!, guest[2]!, guest[3]!]) {
+      expect(steps).toBeGreaterThanOrEqual(drawBehind * stepsPerSecond);
+      expect(steps).toBeLessThanOrEqual(drawBehindMax * stepsPerSecond);
+    }
+    h.free();
+  }, 60_000);
 });

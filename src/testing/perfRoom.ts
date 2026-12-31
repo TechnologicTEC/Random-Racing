@@ -11,7 +11,9 @@
  *
  * With `items` (M9.10) the race is recorded with them: each friend's records say what its kart holds and what acts on it,
  * and the news of its boxes, items and hits goes out ahead of them, as a page sends it. What the friends' karts did is
- * the recording's: only the page's own kart is judged here.
+ * the recording's: only the page's own kart is judged here. By themselves these racers left the road empty of items nine
+ * tenths of the time, so the friends are dealt extra ones as it is recorded (M9.11, `EXTRA_EVERY`), and the page has
+ * every kind to draw.
  *
  * The page runs everything else as in a real online race: the lobby followed, the session stepped on the shared clock,
  * the karts smoothed and drawn with their name tags, the places. Its own kart is driven by `standin=` (a racer).
@@ -24,7 +26,7 @@ import type { KartRecord, RaceView } from '../net/types';
 import type { CarState } from '../sim/field';
 import { NEUTRAL_INPUT } from '../sim/input';
 import { effectOf } from '../sim/items/rules';
-import { itemNumber, type ItemNews } from '../sim/items/types';
+import { itemNumber, type ItemKind, type ItemNews } from '../sim/items/types';
 import type { Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
 import { createRacing, type Racing } from '../sim/racers';
@@ -54,6 +56,17 @@ const RELAY_SEED = 10;
 /** What the recorded race's items are dealt from. The page's own are dealt from the race it joins. */
 const ITEMS_SEED = 7;
 
+/**
+ * In a recorded race with items, a friend with an empty hand is given one this often (s), each friend and each kind in
+ * turn. Measured on seeds 1, 7 and 8 in the spells `npm run perf` times: something on the road 68% to 100% of the time,
+ * one to two things at once; by itself the race had 0.11 to 0.18 at once.
+ */
+const EXTRA_EVERY = 1;
+/** The extra items in turn: mostly those that leave something on the road. */
+const EXTRAS: readonly ItemKind[] = ['seaweed', 'coconut', 'gull', 'bubble', 'seaweed', 'coconut', 'gust', 'gull', 'gale'];
+/** The box an extra item is said to come from: none there is, so no box is shut. */
+const NO_BOX = 60_000;
+
 /** The friends join this far apart (ms of the relay's clock), so they take slots 1 to 7 in order. */
 const JOIN_GAP = 50;
 /** The relay's clock when the page connects: the friends have joined and the host's settings are in. */
@@ -70,7 +83,7 @@ export interface RecordedKart {
 /**
  * Records M7.6's race of 8 (7 Hard racers and a Hard stand-in at the back of the grid) from the countdown's start to
  * `afterGo` seconds after "go": each kart's record every `online.sendEvery` steps, as `session.ts` sends a kart.
- * With `items`, a race with them.
+ * With `items`, a race with them, and more of them than its boxes give (`EXTRA_EVERY`).
  */
 export function recordRace(rapier: Rapier, world: WorldResult, cfg: GameConfig, afterGo: number, items = false): RecordedKart[] {
   const sps = cfg.sim.stepsPerSecond;
@@ -78,8 +91,20 @@ export function recordRace(rapier: Rapier, world: WorldResult, cfg: GameConfig, 
   const passSteps = Math.max(1, Math.round(cfg.racers.passThrough * sps));
   const racing = createRacing(rapier, world, cfg, { racers: 7, skill: 'hard', yourSlot: 7, standIn: 'hard', grid: RECORDED_GRID, ...(items ? { items: { seed: ITEMS_SEED } } : {}) });
   const karts: RecordedKart[] = RECORDED_GRID.map((grid) => ({ grid, records: [], news: [] }));
+  const extraEvery = Math.round(EXTRA_EVERY * sps);
+  const go = raceSteps(cfg.sim.race, sps).countdown;
+  let extras = 0;
   try {
     for (let step = 1; step <= steps; step++) {
+      const held = racing.items();
+      if (held && step > go && (step - go) % extraEvery === 0) {
+        const k = 1 + (((step - go) / extraEvery - 1) % (karts.length - 1));
+        if (held.karts[k]!.held === null) {
+          const extra: ItemNews = { type: 'take', kart: k, clock: held.clock, item: EXTRAS[extras++ % EXTRAS.length]!, id: NO_BOX, along: 0, off: 0, other: -1 };
+          racing.hear([extra]);
+          karts[k]!.news.push(extra);
+        }
+      }
       racing.step(NEUTRAL_INPUT);
       for (const news of racing.tell()) karts[news.kart]!.news.push(news);
       if (step % cfg.online.sendEvery !== 0) continue;

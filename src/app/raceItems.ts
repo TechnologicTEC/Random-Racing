@@ -2,13 +2,13 @@ import type { ItemsLook } from '../config';
 import { onRoad, type ItemsShown } from '../render/itemPlaces';
 import type { KartItemLook } from '../render/kartItems';
 import { effectOf, thingPlace, type ItemRules } from '../sim/items/rules';
-import { EFFECT, type ItemKart, type ItemNews, type ItemsState, type KartItems } from '../sim/items/types';
+import { EFFECT, type ItemKart, type ItemsState, type KartItems } from '../sim/items/types';
 import type { RoadWorld } from '../sim/items/road';
 import type { TimesTaken } from './itemCard';
 
 /**
- * A race's items as the page shows them (M9.9), pure: the rules' state (`Racing.items`) turned into what the view draws,
- * at the moment the karts are drawn (whole steps, or part way between the last two).
+ * A race's items as the page shows them (M9.9), pure: the rules' state (`Racing.items`, online `Session.items`) turned
+ * into what the view draws, at the moment the karts are drawn (whole steps, or part way between the last two).
  */
 
 /** The seeds a race's items are dealt from: whole numbers under this. */
@@ -52,11 +52,28 @@ export function createItemsShown(world: RoadWorld, rules: ItemRules): (state: It
 
 /** What the items do to how a kart is drawn at a moment, for `kartPose`; undefined when nothing does, and the kart is then drawn as in a race without items. */
 export function kartItemLook(kart: KartItems, moment: number, rules: ItemRules, look: Pick<ItemsLook, 'appear' | 'box'>): KartItemLook | undefined {
-  const acts = effectOf(kart, moment, rules);
+  return lookOf(kart, effectOf(kart, moment, rules), bubbleWhole(kart, moment, rules, look), moment, rules);
+}
+
+/**
+ * The same for a kart from the network (M9.11), at the moment it is drawn: a little behind the race (`Session.behind`).
+ * Its Gust, Gale and Bubble are what its own computer sends with where it is (`effect`, `DrawnKart.effect`), so they come
+ * and go with the kart drawn, and are right though news of them was lost; the steps they are stamped with say only how
+ * far a bubble has grown or faded, and when a hit was.
+ */
+export function networkItemLook(kart: KartItems, effect: number, moment: number, rules: ItemRules, look: Pick<ItemsLook, 'appear' | 'box'>): KartItemLook | undefined {
+  const up = moment < kart.bubbleUntil;
+  const whole = bubbleWhole(kart, moment, rules, look);
+  // Its record and what is known of its bubble agree but for a moment, or for news lost: then the record is right.
+  const bubble = effect & EFFECT.bubble ? (up ? whole : 1) : up ? 0 : whole;
+  return lookOf(kart, (effect & ~EFFECT.spun) | (effectOf(kart, moment, rules) & EFFECT.spun), bubble, moment, rules);
+}
+
+/** A kart's look from what acts on it (`EFFECT`'s bits) and how whole its bubble is. */
+function lookOf(kart: KartItems, acts: number, bubble: number, moment: number, rules: ItemRules): KartItemLook | undefined {
   const spun = (acts & EFFECT.spun) !== 0 && moment >= kart.hitAt;
   const gale = (acts & EFFECT.gale) !== 0;
   const gust = (acts & EFFECT.gust) !== 0 && !gale;
-  const bubble = bubbleWhole(kart, moment, rules, look);
   if (!spun && !gale && !gust && bubble === 0) return undefined;
   const hitFor = spun ? moment - kart.hitAt : -1;
   return { spin: spun ? hitFor / rules.steps.spin : 0, bubble, gust, gale, hitFor };
@@ -70,11 +87,10 @@ function bubbleWhole({ bubbleUntil, poppedAt }: KartItems, moment: number, { ste
   return ended < 0 ? 0 : share(1 - (moment - ended) / box.pop);
 }
 
-/** How often you (kart 0) have taken each item, with this news in. */
-export function countTaken(times: TimesTaken, news: readonly ItemNews[]): TimesTaken {
-  const yours = news.filter((item) => item.type === 'take' && item.kart === 0);
-  if (yours.length === 0) return times;
-  const next = { ...times };
-  for (const { item } of yours) next[item] = (next[item] ?? 0) + 1;
-  return next;
+/** How often you have taken each item, with what your kart has taken since it was last looked at (`was`; null the first time). */
+export function countTaken(times: TimesTaken, was: KartItems | null, now: KartItems): TimesTaken {
+  if (now.tookAt <= (was?.tookAt ?? -1)) return times;
+  // Used already, if it is no longer held; lost at the finish, if neither.
+  const item = now.held ?? (now.usedAt > now.tookAt ? now.used : null);
+  return item === null ? times : { ...times, [item]: (times[item] ?? 0) + 1 };
 }

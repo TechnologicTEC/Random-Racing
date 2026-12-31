@@ -178,6 +178,20 @@ export function easeSmoke(prev: ReadonlyMap<number, number>, karts: readonly Smo
   );
 }
 
+/**
+ * How far each kart of a race is from the camera (M9.11), in field order (`slots`), for the items' sounds: yours (kart
+ * `yours`, -1 while watching) from where it is drawn, the others from where they are (`Session.kartsToDraw`); Infinity for
+ * one that is not drawn.
+ */
+export function kartsAway(slots: readonly number[], yours: number, you: Vec3 | null, karts: readonly DrawnKart[], eye: Vec3): number[] {
+  const distance = (at: Vec3): number => Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+  return slots.map((slot, k) => {
+    if (k === yours) return you ? distance(you) : Infinity;
+    const kart = karts.find((one) => one.slot === slot);
+    return kart && kart.fade > 0 ? distance(kart.position) : Infinity;
+  });
+}
+
 /** Your kart drawn online, and the trails of the others, kept from frame to frame. */
 export interface OnlineDrawing {
   /**
