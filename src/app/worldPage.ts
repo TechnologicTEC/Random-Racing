@@ -70,6 +70,7 @@ import {
   inRoom,
   linkScreen,
   raceGoesOn,
+  raceMove,
   lobbyPlayers,
   menuFor,
   move,
@@ -78,6 +79,7 @@ import {
   setupAfter,
   steps,
   waitingFor,
+  watchesRace,
   type LobbyRoom,
   type Move,
   type RaceSetup,
@@ -3038,9 +3040,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const rejoin = rejoinRecord;
     rejoinRecord = null;
     session = createSession(rapier, shown, config, roomWire, {
-      // A late joiner given a racer's slot (the room had no other free) watches: the session gives a kart only to a
-      // player of the race, so the racer running on in that slot is not theirs.
+      // A late joiner given a racer's slot, or a leaver's (the room had no other free), watches: the session gives a kart
+      // only to a player of the race whom the room does not have watching (M9.19), so the kart in that slot is not theirs.
       slot,
+      watching: watchesRace(slot, room.view()?.players ?? []),
       host: room.host(),
       race,
       clock: roomClock,
@@ -3048,7 +3051,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       ...(dev && asked.standIn ? { standIn: asked.standIn } : {}),
     });
     itemsShown = session.itemRules && createItemsShown(shown, session.itemRules, config.sim.progress);
-    document.body.dataset.onlineRace = race.players.includes(slot) ? 'racing' : 'watching';
+    document.body.dataset.onlineRace = session.yours >= 0 ? 'racing' : 'watching';
   }
   /** Off the race's screens: the session freed, the karts from the network and their tags gone. */
   function endOnline(): void {
@@ -3088,7 +3091,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const results = run?.results ?? raceResults;
     // Your row: your kart's, none while watching (a watcher's slot may be a racer's: the session gives it no kart).
     const slot = room?.slot() ?? -1;
-    const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : room?.race()?.players.includes(slot) ? slot : -1;
+    const race = room?.race();
+    const raced = race != null && raceMove(race, slot, room?.view()?.players ?? []) === 'go';
+    const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : raced ? slot : -1;
     const sps = config.sim.stepsPerSecond;
     const rows = run
       ? onlineStandings(

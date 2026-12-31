@@ -86,7 +86,7 @@ export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow
         news.welcomed(welcomes === 1);
         if (message.room.phase === 'racing' && message.room.race) {
           race = message.room.race;
-          news.move(raceMove(message.room.race, message.slot));
+          news.move(raceMove(message.room.race, message.slot, message.room.players));
         } else if (message.room.phase === 'lobby' && phase !== null && phase !== 'lobby') {
           news.move('backToLobby');
         }
@@ -104,7 +104,7 @@ export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow
         return;
       case 'go':
         race = message.race;
-        if (slot !== null) news.move(raceMove(message.race, slot));
+        if (slot !== null) news.move(raceMove(message.race, slot, view?.players ?? []));
         return;
       case 'results':
         results = message.order;

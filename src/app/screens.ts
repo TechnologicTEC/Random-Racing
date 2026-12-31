@@ -601,9 +601,18 @@ export function changeRoomSetting(
   }
 }
 
-/** What the server's race means for you (M8.7a): `go` when it has you as a player, `watch` otherwise (joined late, or still loading). */
-export function raceMove(race: RaceView, slot: number): 'go' | 'watch' {
-  return race.players.includes(slot) ? 'go' : 'watch';
+/**
+ * What the server's race means for you (M8.7a): `go` when it has you as a player, `watch` otherwise (joined late, or still
+ * loading). Your slot alone does not say so: a late joiner may be given that of a player who left, and the room's
+ * `players` then have it as watching (M9.19).
+ */
+export function raceMove(race: RaceView, slot: number, players: readonly PlayerView[]): 'go' | 'watch' {
+  return race.players.includes(slot) && !watchesRace(slot, players) ? 'go' : 'watch';
+}
+
+/** Whether the room has the player in a slot watching its race. */
+export function watchesRace(slot: number, players: readonly PlayerView[]): boolean {
+  return players.find((p) => p.slot === slot)?.status === 'watching';
 }
 
 function isHost(view: RoomView, slot: number): boolean {

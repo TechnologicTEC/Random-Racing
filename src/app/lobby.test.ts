@@ -154,6 +154,11 @@ describe('following a room over its link', () => {
     const late = follow();
     late.fake.hear({ type: 'welcome', slot: 3, token: 't', room: view({ phase: 'racing', race: race([1, 2]) }) });
     expect(late.moves).toEqual(['watch']);
+    // Given the slot of a player who left the race (M9.19): the race has the slot, but not you.
+    const instead = follow();
+    const players: RoomView['players'] = [{ slot: 1, name: 'Tane', host: true, status: 'racing' }, { slot: 2, name: 'Kiri', host: false, status: 'watching' }];
+    instead.fake.hear({ type: 'welcome', slot: 2, token: 't', room: view({ phase: 'racing', race: race([1, 2]), players }) });
+    expect(instead.moves).toEqual(['watch']);
     const back = follow();
     back.fake.hear({ type: 'welcome', slot: 2, token: 't', room: view({ phase: 'racing', race: race([1, 2]) }) });
     expect(back.moves).toEqual(['go']);
