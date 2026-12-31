@@ -99,7 +99,7 @@ describe('a perf race with items (M9.10)', () => {
     }
     expect(room.race!.items).toBe(true);
     // Enough to time the drawing of: every kind of thing and effect, and something on the road most of the time (M9.11).
-    expect([...seen].sort()).toEqual(['bubble', 'coconut', 'gale', 'gull', 'gust', 'seaweed', 'spun']);
+    expect([...seen].sort()).toEqual(['bubble', 'coconut', 'conch', 'crab', 'gale', 'gull', 'gust', 'parrot', 'seaweed', 'spun', 'wave']);
     console.log(`perf race with items: something on the road in ${((100 * withThings) / frames).toFixed(0)}% of frames`);
     expect(withThings / frames).toBeGreaterThan(0.5);
     expect(new Set(heard.map((event) => event.type))).toContain('take');
@@ -112,11 +112,13 @@ describe('a perf race with items (M9.10)', () => {
     const state = session!.items()!;
     const stepOf = (event: EventRecord): number => Math.round(((event.time - race!.startAt) * SPS) / 1000) + COUNTDOWN;
     for (let slot = 1; slot <= 7; slot++) {
-      const last = (type: EventRecord['type']): number => {
-        const own = heard.filter((event) => event.slot === slot && event.type === type);
+      const last = (is: (event: EventRecord) => boolean): number => {
+        const own = heard.filter(is);
         return own.length ? stepOf(own.at(-1)!) : -1;
       };
-      expect(state.karts[slot - 1], `slot ${slot}`).toMatchObject({ tookAt: last('take'), usedAt: last('use') });
+      // From a box, or brought by its Parrot (M9.17).
+      const took = last((event) => (event.type === 'take' && event.slot === slot) || (event.type === 'rob' && event.other === slot));
+      expect(state.karts[slot - 1], `slot ${slot}`).toMatchObject({ tookAt: took, usedAt: last((event) => event.type === 'use' && event.slot === slot) });
     }
     // Each thing a friend let go is its own slot's.
     for (const thing of state.things) expect(heard.some((event) => event.type === 'use' && event.id === thing.id && event.slot === thing.owner + 1) || thing.owner === 7).toBe(true);
