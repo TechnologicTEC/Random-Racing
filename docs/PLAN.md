@@ -245,7 +245,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.9** Single player on the page (2026-12-31)
   - [x] **M9.10** Online without the page, through the fake relay (2026-12-31)
 - **Wave 4** (one sub-agent, and the lead's heavy runs):
-  - [ ] **M9.11** Online on the page; items in `npm run perf`
+  - [x] **M9.11** (2027-01-01) Online on the page; items in `npm run perf`
 - [ ] **Check-in with Tane** and friends on the preview address
 - **The second half** (Tane, 2027-01-01: four more items so the leader has a choice, a roll on the card; `docs/plan/M9-power-ups.md`, "The second half"):
   - [x] **M9.13** The shared shapes for ten items; Tane's three sounds (2027-01-01)
