@@ -1,14 +1,14 @@
 import type { SoundConfig } from '../config';
 import { cueNotes, TONE_CUES, type CueName, type ToneCue } from './cues';
 import { GROUND_KINDS, noiseSamples, soundTargets, type GroundKind, type Heard, type SoundTargets } from './sound';
-import { SOUND_FILES, type SoundFileName } from './soundFiles';
+import { ITEM_SOUNDS, SOUND_FILES, type ItemSoundName, type SoundFileName } from './soundFiles';
 
 /**
  * The car's and the race's sound on the page (M6.4b), in Web Audio: the screech's and the snow's noise playing on and
  * set each frame, a whoosh or a thud started when `hearCar` says so, the lap's chime, and since M6.4g the recorded
  * sounds Tane picked (`soundFiles.ts`): the countdown, the gravel under the wheels on rock, and the finish; since M6.4h
- * the music. No engine (M6.4c, Tane at check-in 2). Browsers allow no sound before the first key or click, so nothing is built, and no file
- * fetched, until `start`.
+ * the music, and since M9.8 the items' files. No engine (M6.4c, Tane at check-in 2). Browsers allow no sound before the
+ * first key or click, so nothing is built, and no file fetched, until `start`.
  */
 export interface CarSound {
   /** Builds the sound, fetches its files and starts it. Call it on a key or a click (a browser allows no sound before); again, nothing. */
@@ -23,8 +23,11 @@ export interface CarSound {
   cue(name: CueName): void;
   /** Whether a sound file has been fetched and decoded. */
   ready(name: FilePlayed): boolean;
-  /** Plays a sound file once, from `from` seconds into it (M6.4g); false, and nothing played, if it is not ready. */
-  playFile(name: FilePlayed, from?: number): boolean;
+  /**
+   * Plays a sound file once, from `from` seconds into it (M6.4g; an item's from past its silence unless said, M9.8), at
+   * `gain` of its loudness, 0 to 1; false, and nothing played, if it is not ready.
+   */
+  playFile(name: FilePlayed, from?: number, gain?: number): boolean;
   /**
    * The music for this frame (M6.4h): a file in `public/sounds/` to loop at `level` of the music's volume, or null for
    * none. A new track fades the old one out and the new one in (at once after silence, M6.4i); a new level eases in;
@@ -35,8 +38,10 @@ export interface CarSound {
   status(): SoundStatus;
 }
 
-/** The sound files played once, as cues (the gravel loops under the wheels instead). */
-export type FilePlayed = 'countdown' | 'finish';
+/** The race's sound files played once, as cues (the gravel loops under the wheels instead). */
+type RaceFile = 'countdown' | 'finish';
+/** Every sound file played once: the race's and the items' (M9.8). */
+export type FilePlayed = RaceFile | ItemSoundName;
 
 export type FileState = 'none' | 'loading' | 'ready' | 'failed';
 
@@ -66,7 +71,9 @@ export interface SoundStatus {
   /** Where each sound file is: not asked for before `start`, then loading, then ready or failed (M6.4g). */
   files: Record<SoundFileName, FileState>;
   /** How many times each file played as a cue has been played (M6.4g). */
-  played: Record<FilePlayed, number>;
+  played: Record<RaceFile, number>;
+  /** The items' sound files (M9.8): where each is, and how many times it has been played. */
+  items: { files: Record<ItemSoundName, FileState>; played: Record<ItemSoundName, number> };
   /** The music (M6.4h): the track wanted (its path in `public/sounds/`), whether it is playing, and its gain (`music` times the level asked for). */
   music: { track: string | null; playing: boolean; level: number };
 }
@@ -85,6 +92,8 @@ interface GroundVoice {
   recording: AudioBufferSourceNode | null;
 }
 
+const isItem = (name: FilePlayed): name is ItemSoundName => name in ITEM_SOUNDS;
+
 interface Graph {
   context: AudioContext;
   master: GainNode;
@@ -96,7 +105,7 @@ interface Graph {
   screech: GainNode;
   ground: Record<GroundKind, GroundVoice>;
   noise: AudioBuffer;
-  files: Partial<Record<SoundFileName, AudioBuffer>>;
+  files: Partial<Record<SoundFileName | ItemSoundName, AudioBuffer>>;
 }
 
 export interface CarSoundOptions {
@@ -128,7 +137,10 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
   let thuds = 0;
   const cues = Object.fromEntries(TONE_CUES.map((name) => [name, 0])) as Record<ToneCue, number>;
   const files = Object.fromEntries(Object.keys(SOUND_FILES).map((name) => [name, 'none'])) as Record<SoundFileName, FileState>;
-  const played: Record<FilePlayed, number> = { countdown: 0, finish: 0 };
+  const played: Record<RaceFile, number> = { countdown: 0, finish: 0 };
+  const itemNames = Object.keys(ITEM_SOUNDS) as ItemSoundName[];
+  const itemFiles = Object.fromEntries(itemNames.map((name) => [name, 'none'])) as Record<ItemSoundName, FileState>;
+  const itemsPlayed = Object.fromEntries(itemNames.map((name) => [name, 0])) as Record<ItemSoundName, number>;
   let musicTrack: string | null = null;
   let musicLevel = 0;
   /** A track change waiting for the old one to fade out. */
@@ -208,15 +220,15 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
     return { context, master, effects, music: { element, level: musicLevel }, screechFilter, screech, ground, noise, files: {} };
   };
 
-  /** Fetches and decodes every sound file (M6.4g); the gravel starts looping, silent, as soon as it is ready. */
+  /** Fetches and decodes every sound file (M6.4g; the items' too, M9.8); the gravel starts looping, silent, as soon as it is ready. */
   const load = (g: Graph): void => {
-    for (const [name, file] of Object.entries(SOUND_FILES) as [SoundFileName, (typeof SOUND_FILES)[SoundFileName]][]) {
-      files[name] = 'loading';
-      loadBytes(`${base}sounds/${file.path}`)
+    const fetchInto = <Name extends SoundFileName | ItemSoundName>(name: Name, path: string, states: Record<Name, FileState>): void => {
+      states[name] = 'loading';
+      loadBytes(`${base}sounds/${path}`)
         .then((bytes) => g.context.decodeAudioData(bytes))
         .then((buffer) => {
           g.files[name] = buffer;
-          files[name] = 'ready';
+          states[name] = 'ready';
           if (name === 'gravel') {
             const recording = g.context.createBufferSource();
             recording.buffer = buffer;
@@ -227,9 +239,11 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
           }
         })
         .catch(() => {
-          files[name] = 'failed';
+          states[name] = 'failed';
         });
-    }
+    };
+    for (const name of Object.keys(SOUND_FILES) as SoundFileName[]) fetchInto(name, SOUND_FILES[name].path, files);
+    for (const name of itemNames) fetchInto(name, ITEM_SOUNDS[name].path, itemFiles);
   };
 
   /** A boost's whoosh: noise through a band rising from `from` to `to`, swelling in and fading out (`whooshAt`). */
@@ -347,19 +361,20 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
     cue(name: CueName) {
       if (graph && (TONE_CUES as readonly string[]).includes(name)) playCue(graph, name as ToneCue);
     },
-    ready: (name) => files[name] === 'ready',
-    playFile(name, from = 0) {
+    ready: (name) => (isItem(name) ? itemFiles[name] : files[name]) === 'ready',
+    playFile(name, from = isItem(name) ? ITEM_SOUNDS[name].from : 0, gain = 1) {
       const buffer = graph?.files[name];
       if (!graph || !buffer) return false;
       const { context } = graph;
       const source = context.createBufferSource();
       source.buffer = buffer;
       const level = context.createGain();
-      level.gain.value = cfg.files[name];
+      level.gain.value = (isItem(name) ? 1 / ITEM_SOUNDS[name].peak : cfg.files[name]) * Math.max(0, Math.min(gain, 1));
       source.connect(level);
       level.connect(graph.effects);
       source.start(context.currentTime, Math.max(0, Math.min(from, buffer.duration)));
-      played[name]++;
+      if (isItem(name)) itemsPlayed[name]++;
+      else played[name]++;
       return true;
     },
     setMusic(path, level) {
@@ -405,6 +420,7 @@ export function createCarSound(cfg: SoundConfig, options: CarSoundOptions = {}):
       cues: { ...cues },
       files: { ...files },
       played: { ...played },
+      items: { files: { ...itemFiles }, played: { ...itemsPlayed } },
       music: { track: musicTrack, playing: graph !== null && !graph.music.element.paused, level: musicTrack === null ? 0 : musicLevel },
     }),
   };
