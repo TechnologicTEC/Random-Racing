@@ -1,0 +1,270 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { config } from '../config';
+import { generateWorld, type WorldResult } from '../gen';
+import type { CarState, RaceTakeover } from './field';
+import { makeInput, NEUTRAL_INPUT, type InputRecord } from './input';
+import { EFFECT, type ItemNews, type ItemsState } from './items/types';
+import type { BodyMotion } from './physics/carBody';
+import { loadRapier, type Rapier } from './physics/rapier';
+import { raceMetres } from './places';
+import { raceSteps } from './race';
+import { createRacing, type Racing, type RacingSetup } from './racers';
+
+/** A race with items (M9.6): the items' rules stepped beside the field, the racers using what they take. Seed 7. */
+let rapier: Rapier;
+let world: WorldResult;
+beforeAll(async () => {
+  rapier = await loadRapier();
+  world = generateWorld(7, config);
+}, 60_000);
+
+const perSecond = config.sim.stepsPerSecond;
+const { countdown } = raceSteps(config.sim.race, perSecond);
+const EIGHT: RacingSetup = { racers: 7, skill: 'normal', yourSlot: 3, standIn: true, items: { seed: 7 } };
+const start = (setup: RacingSetup): Racing => createRacing(rapier, world, config, setup);
+const motionOf = (state: BodyMotion): BodyMotion => ({ position: { ...state.position }, rotation: { ...state.rotation }, velocity: { ...state.velocity }, spin: { ...state.spin } });
+const raceOf = (state: CarState): RaceTakeover => {
+  const race = state.race!;
+  return { phase: race.phase, started: race.started, missed: race.missed, laps: race.laps.length, next: race.next, along: state.progress!.along, total: race.total };
+};
+/** Another computer's news of a kart. */
+const news = (over: Partial<ItemNews> & Pick<ItemNews, 'type' | 'kart' | 'clock' | 'item'>): ItemNews => ({ id: 0, along: 0, off: 0, other: -1, ...over });
+/** Puts an item in a kart's hand, as news of a box taken does. */
+const give = (racing: Racing, kart: number, item: ItemNews['item']): void => racing.hear([news({ type: 'take', kart, clock: racing.items()!.clock, item })]);
+const run = (racing: Racing, steps: number, input: InputRecord = NEUTRAL_INPUT): void => {
+  for (let step = 0; step < steps; step++) racing.step(input);
+};
+
+describe('a race with items (M9.6)', () => {
+  it('has none unless asked: nothing to read, nothing told, and the button does nothing', () => {
+    const plain = start({ racers: 1, skill: 'normal', yourSlot: 0, standIn: true });
+    const pressed = start({ racers: 1, skill: 'normal', yourSlot: 0, standIn: true });
+    expect(plain.items()).toBeNull();
+    expect(plain.itemRules).toBeNull();
+    pressed.hear([news({ type: 'take', kart: 0, clock: 0, item: 'gust' })]);
+    for (let step = 0; step < countdown + 120; step++) {
+      plain.step(NEUTRAL_INPUT);
+      pressed.step(makeInput({ item: true }), step + 40);
+    }
+    expect(pressed.hash()).toBe(plain.hash());
+    expect(pressed.hash()).toBe(pressed.field.hash());
+    expect(pressed.tell()).toEqual([]);
+    plain.free();
+    pressed.free();
+  });
+
+  it('starts with every box standing and every hand empty, its clock the steps taken, its fingerprint the items too', () => {
+    const racing = start(EIGHT);
+    expect(racing.items()!.karts.every((kart) => kart.held === null)).toBe(true);
+    expect(racing.items()!.boxes).toHaveLength(racing.itemRules!.boxes.length);
+    const before = racing.items()!;
+    const kept = structuredClone(before);
+    run(racing, 10);
+    expect(racing.items()!.clock).toBe(10);
+    // What was read before is never changed afterwards.
+    expect(before).toEqual(kept);
+    expect(racing.hash()).not.toBe(racing.field.hash());
+    racing.free();
+  });
+
+  it('gives each kart as the things on the road are placed by: where it is, its place and how far it has come', () => {
+    const racing = start(EIGHT);
+    run(racing, countdown + 300);
+    const states = racing.field.states();
+    const length = racing.itemRules!.length;
+    expect(racing.itemKarts()).toEqual(
+      states.map((state, k) => ({ along: state.progress!.along, off: state.progress!.off, speed: state.speed, place: racing.places()[k], metres: raceMetres(state, length), racing: true, away: false, press: expect.any(Boolean) })),
+    );
+    racing.free();
+  });
+
+  it('uses nothing for a button held through "go" until it is let go and pressed again', () => {
+    const racing = start({ racers: 1, skill: 'easy', yourSlot: 0, items: { seed: 7 } });
+    const held = makeInput({ throttle: 1, item: true });
+    run(racing, countdown + 5, held);
+    give(racing, 0, 'gust');
+    run(racing, 60, held);
+    expect(racing.items()!.karts[0]).toMatchObject({ held: 'gust', usedAt: -1 });
+    run(racing, 1, makeInput({ throttle: 1 }));
+    expect(racing.items()!.karts[0]!.held).toBe('gust');
+    run(racing, 1, held);
+    expect(racing.items()!.karts[0]).toMatchObject({ held: null, used: 'gust', usedAt: racing.items()!.clock });
+    racing.free();
+  });
+
+  it('uses nothing for a button held with empty hands over a box until it is pressed again', () => {
+    // A racer's kart driven by its own inputs, with the button held down all the way to its first box and past it.
+    const racing = start({ racers: 0, skill: 'normal', yourSlot: 0, standIn: false, items: { seed: 7 } });
+    const leader = start({ racers: 0, skill: 'normal', yourSlot: 0, standIn: true });
+    const step = (item: boolean): void => {
+      leader.step(NEUTRAL_INPUT);
+      racing.step({ ...leader.field.states()[0]!.input, item: item ? 1 : 0 });
+    };
+    const mine = () => racing.items()!.karts[0]!;
+    for (let i = 0; i < 60 * perSecond && mine().held === null; i++) step(true);
+    expect(mine().held, 'took a box').not.toBeNull();
+    for (let i = 0; i < 30; i++) step(true);
+    expect(mine().usedAt).toBe(-1);
+    step(false);
+    step(true);
+    expect(mine().usedAt).toBe(racing.items()!.clock);
+    racing.free();
+    leader.free();
+  }, 60_000);
+
+  it('does to the kart what its item does: a Gust takes it past its own top speed, a hit slows it', () => {
+    const racing = start({ racers: 0, skill: 'normal', yourSlot: 0, standIn: false, items: { seed: 7 } });
+    const plain = start({ racers: 0, skill: 'normal', yourSlot: 0, standIn: false });
+    const go = makeInput({ throttle: 1 });
+    const both = (item: 0 | 1, steps: number): void => {
+      for (let i = 0; i < steps; i++) {
+        racing.step({ ...go, item });
+        plain.step(go);
+      }
+    };
+    both(0, countdown + 60);
+    give(racing, 0, 'gust');
+    both(0, 1);
+    both(1, 90);
+    const speeds = (): [number, number] => [racing.field.states()[0]!.speed, plain.field.states()[0]!.speed];
+    expect(speeds()[0], 'with a gust').toBeGreaterThan(speeds()[1] + 3);
+    // Seaweed from nobody the kart knows, laid just in front of it.
+    const { along, off } = racing.field.states()[0]!.progress!;
+    racing.hear([news({ type: 'use', kart: 0, clock: racing.items()!.clock - 100, item: 'seaweed', id: 9, along: along + 3, off })]);
+    racing.tell();
+    const [before] = speeds();
+    both(0, 50);
+    expect(racing.tell().map((told) => told.type)).toEqual(['hit']);
+    expect(speeds()[0], `after a hit at ${before.toFixed(1)} m/s`).toBeLessThan(Math.min(before - 5, config.items.hit.to * config.car.engine.topSpeed + 0.5));
+    // Told once, then forgotten.
+    expect(racing.tell()).toEqual([]);
+    racing.free();
+    plain.free();
+  });
+
+  it('hits no kart that waits to be put back, is put back on this step or passes through the others, and does again after', () => {
+    const racing = start({ racers: 0, skill: 'normal', yourSlot: 0, standIn: false, items: { seed: 7 } });
+    run(racing, countdown + 60, makeInput({ throttle: 1 }));
+    expect(racing.itemKarts()[0]!.away).toBe(false);
+    // R: put back on that step, then passing through for its 1.5 s.
+    const weed = (id: number): void => {
+      const { along, off } = racing.field.states()[0]!.progress!;
+      racing.hear([news({ type: 'use', kart: 0, clock: racing.items()!.clock - 100, item: 'seaweed', id, along, off })]);
+    };
+    weed(1);
+    racing.step(makeInput({ reset: true }));
+    const passing = Math.round(config.racers.passThrough * perSecond);
+    weed(2);
+    for (let step = 1; step < passing; step++) {
+      expect(racing.itemKarts()[0]!.away, `step ${step}`).toBe(true);
+      racing.step(NEUTRAL_INPUT);
+    }
+    expect(racing.tell()).toEqual([]);
+    racing.step(NEUTRAL_INPUT);
+    racing.step(NEUTRAL_INPUT);
+    expect(racing.itemKarts()[0]!.away).toBe(false);
+    expect(racing.tell().map((told) => told.type)).toEqual(['hit']);
+    racing.free();
+  });
+
+  it('runs the same twice, step for step, and otherwise with another seed for its items', () => {
+    const race = (seed: number): { hashes: string[]; items: ItemsState } => {
+      const racing = start({ ...EIGHT, items: { seed } });
+      const hashes: string[] = [];
+      for (let step = 0; step < countdown + 25 * perSecond; step++) {
+        racing.step(NEUTRAL_INPUT);
+        if (step % 100 === 0) hashes.push(racing.hash());
+      }
+      const items = racing.items()!;
+      racing.free();
+      return { hashes, items };
+    };
+    const [once, again, other] = [race(7), race(7), race(8)];
+    expect(again).toEqual(once);
+    expect(once.items.karts.some((kart) => kart.tookAt >= 0), 'boxes taken').toBe(true);
+    expect(other.hashes[other.hashes.length - 1]).not.toBe(once.hashes[once.hashes.length - 1]);
+    expect(other.items.karts.map((kart) => [kart.held, kart.used])).not.toEqual(once.items.karts.map((kart) => [kart.held, kart.used]));
+  }, 60_000);
+
+  it("steps by the clock given, never judging another computer's kart but showing what it is told of it", () => {
+    // Kart 1 is another computer's, stepped along a recorded race; seaweed lies in its way and boxes too.
+    const steps = countdown + 20 * perSecond;
+    const setup: RacingSetup = { racers: 2, skill: 'normal', yourSlot: 0, standIn: true };
+    const recorded = start(setup);
+    const sent: { motion: BodyMotion; race: RaceTakeover }[] = [];
+    for (let step = 0; step < steps; step++) {
+      recorded.step(NEUTRAL_INPUT);
+      const state = recorded.field.states()[1]!;
+      sent.push({ motion: motionOf(state), race: raceOf(state) });
+    }
+    recorded.free();
+    const racing = start({ ...setup, players: [0, 1], racers: 1, grid: [0, 1, 2], remote: [false, true, false], items: { seed: 7 } });
+    const LATE = 5000;
+    /** Whether kart 1 has driven through a box here. */
+    let crossed = false;
+    for (let step = 0; step < steps; step++) {
+      racing.field.moveRemote(1, sent[step]!.motion, false, sent[step]!.race);
+      const clock = LATE + step + 1;
+      if (step === countdown + 5 * perSecond) {
+        const { along } = racing.field.states()[1]!.progress!;
+        racing.hear([news({ type: 'take', kart: 1, clock: clock - 2, item: 'coconut' }), news({ type: 'use', kart: 1, clock: clock - 1, item: 'seaweed', id: 77, along: along + 30, off: racing.field.states()[1]!.progress!.off })]);
+      }
+      racing.step(NEUTRAL_INPUT, clock);
+      expect(racing.items()!.clock).toBe(clock);
+      const there = racing.itemKarts()[1]!;
+      crossed ||= racing.itemRules!.boxes.some((box) => Math.abs(there.along - box.along) <= config.items.rows.reach && Math.abs(there.off - box.off) <= config.items.rows.reach);
+      if (step === countdown + 5 * perSecond) expect(racing.items()!.things).toContainEqual(expect.objectContaining({ owner: 1, id: 77, kind: 'seaweed' }));
+    }
+    // Nothing was decided here for kart 1, which drove over the seaweed and through a box.
+    expect(crossed).toBe(true);
+    const told = racing.tell();
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.every((item) => item.kart !== 1)).toBe(true);
+    expect(racing.items()!.karts[1]).toMatchObject({ usedAt: LATE + countdown + 5 * perSecond, hitAt: -1 });
+    racing.free();
+  }, 60_000);
+
+  it('judges a kart no more once it is handed to another computer, and again once taken over', () => {
+    const racing = start({ racers: 1, skill: 'normal', yourSlot: 0, standIn: true, items: { seed: 7 } });
+    run(racing, countdown + 60);
+    const hand = (): void => {
+      const state = racing.field.states()[1]!;
+      racing.field.moveRemote(1, motionOf(state), false, raceOf(state));
+    };
+    const weedOn = (id: number): void => {
+      const { along, off } = racing.field.states()[1]!.progress!;
+      racing.hear([news({ type: 'use', kart: 0, clock: racing.items()!.clock - 5, item: 'seaweed', id, along, off })]);
+    };
+    hand();
+    racing.tell();
+    weedOn(1);
+    run(racing, 1);
+    expect(racing.tell()).toEqual([]);
+    const state = racing.field.states()[1]!;
+    racing.takeOver(1, { motion: motionOf(state), race: raceOf(state), clock: 60 });
+    weedOn(2);
+    run(racing, 1);
+    expect(racing.tell().map((told) => [told.type, told.kart])).toContainEqual(['hit', 1]);
+    racing.free();
+  });
+
+  it('takes a kart over with what is known of it here, or with its record where nothing is', () => {
+    const racing = start({ racers: 2, skill: 'hard', yourSlot: 0, remote: [false, true, true], items: { seed: 7 } });
+    run(racing, countdown + 60);
+    const from = (k: number) => {
+      const state = racing.field.states()[k]!;
+      return { motion: motionOf(state), race: { ...raceOf(state), phase: 'racing' as const }, clock: 61 };
+    };
+    for (const k of [1, 2]) racing.field.moveRemote(k, from(k).motion, false, from(k).race);
+    racing.hear([news({ type: 'take', kart: 1, clock: racing.items()!.clock - 50, item: 'seaweed' })]);
+    run(racing, 1);
+    racing.takeOver(1, from(1), { held: 'gale', effect: EFFECT.bubble });
+    // Its box was heard of, so what it holds is known; nothing it used was, so its bubble is believed.
+    expect(racing.items()!.karts[1]).toMatchObject({ held: 'seaweed', bubbleUntil: racing.items()!.clock + racing.itemRules!.steps.bubble });
+    racing.takeOver(2, from(2), { held: 'gull', effect: EFFECT.bubble | EFFECT.gale | EFFECT.spun });
+    const { steps } = racing.itemRules!;
+    const now = racing.items()!.clock;
+    expect(racing.items()!.karts[2]).toMatchObject({ held: 'gull', bubbleUntil: now + steps.bubble, galeUntil: now + steps.gale, gustUntil: -1, hitAt: now });
+    racing.free();
+  });
+});

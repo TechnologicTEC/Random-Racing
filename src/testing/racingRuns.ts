@@ -8,6 +8,7 @@ import type { WorldResult } from '../gen/types';
 import { BOT, createBot } from '../sim/bot/bot';
 import type { Hit } from '../sim/car/drift';
 import { makeInput, NEUTRAL_INPUT, packInput, type InputRecord } from '../sim/input';
+import { ITEM_KINDS, type ItemKind, type ItemNews } from '../sim/items/types';
 import type { Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
 import { createRacing, type RacingConfig, type RacingSetup } from '../sim/racers';
@@ -28,11 +29,23 @@ export interface RacingRun {
   overtakes: number;
   /** How many times a kart was put back. */
   respawns: number[];
+  /** With items (M9.6): everything that happened with them, in order; empty without. */
+  news: ItemNews[];
   /** Steps taken, the countdown's included. */
   steps: number;
   /** The fingerprint at the end. */
   hash: string;
 }
+
+/** How many times each kart was hit by an item in a race (M9.6), kart 0's first. */
+export const hitsOf = ({ totals, news }: RacingRun): number[] => totals.map((_, k) => news.filter((item) => item.type === 'hit' && item.kart === k).length);
+
+/** How many of each item were used in a race (M9.6). */
+export const usedIn = ({ news }: RacingRun): Record<ItemKind, number> =>
+  Object.fromEntries(ITEM_KINDS.map((kind) => [kind, news.filter((item) => item.type === 'use' && item.item === kind).length])) as Record<ItemKind, number>;
+
+/** From the first kart's finish to the last's, in steps; Infinity if one did not finish. */
+export const spreadOf = ({ totals }: RacingRun): number => Math.max(...totals.map((total) => total ?? Infinity)) - Math.min(...totals.map((total) => total ?? Infinity));
 
 /** Whether a touch is a wall's (a wall or the gate), as the bot's laps count them. */
 const isWall = (touch: Hit): boolean => touch === 'wall' || touch === 'gate';
@@ -75,6 +88,7 @@ export function runRacing(rapier: Rapier, world: WorldResult, cfg: Cfg, setup: R
     kartContacts,
     overtakes,
     respawns: states.map((state) => state.respawn.respawns),
+    news: racing.tell(),
     steps,
     hash: racing.hash(),
   };
