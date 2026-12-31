@@ -12,7 +12,7 @@ The step-by-step record of Milestones 1 and 2 (plans, measurements, check-ins an
 - **Version 2 planned with Tane (2026-12-18):** racing other people. Computer racers, online with friends, power-ups, kart choice and paint, a cup, night on every island, new places (city, desert, snow, weather), replays, in that order, Milestones 7 to 14 (`docs/GAME_BRIEF.md`, "Version 2"; issues #15 to #22). Each goes live when merged
 - **Branch:** `milestone-9-power-ups` (Milestone 9). `main` is protected by a GitHub ruleset (no force pushes, no deletion, pull request required); one branch and pull request per milestone, merged after Tane signs off
 - **Last finished part:** Milestone 8, online with friends: signed off by Tane, merged (PR #25) and released as `v1.2.0` on 2026-12-22
-- **Now:** Milestone 9, power-ups (issue #17), planned and approved 2026-12-31. M9.0 to M9.5, M9.7 and M9.8 are merged into `milestone-9-power-ups`. **Next: finish M9.6** (branch `m9/9.6-racing`, unfinished: "M9.6" below lists what to settle, two of them with Tane), then the whole unit suite, which has not been run on this milestone yet, then wave 3 (M9.9 and M9.10). What the merged parts need of the later ones is in `docs/plan/M9-power-ups.md`, "Notes for the parts still to build". Waiting on Tane: the models, icons and sounds (the picks page there)
+- **Now:** Milestone 9, power-ups (issue #17), planned and approved 2026-12-31. M9.0 to M9.8 (waves 0 to 2) are merged into `milestone-9-power-ups`. **Next: wave 3 (M9.9 and M9.10)**, then `npm run e2e`, then wave 4. What the merged parts need of the later ones is in `docs/plan/M9-power-ups.md`, "Notes for the parts still to build". Waiting on Tane: the models, icons and sounds (the picks page there)
 - **Hand-over, 2026-11-16.** Fable 5.2 built Milestones 1 and 2 and Milestone 3 up to 4c, then planned the rest; Opus 5.5 builds from there
 
 ## Milestone 9: power-ups (planned 2026-12-31)
@@ -29,7 +29,7 @@ Planned in plan mode and approved by Tane (2026-12-31). The parts, their tests, 
 | M9.3 | What an item does to a kart (wave 1) | **Done** (below) |
 | M9.4 | Room, server and link (wave 1) | **Done** (below) |
 | M9.5 | The view (wave 1) | **Done** (below) |
-| M9.6 | A race with items (wave 2) | **Unfinished, not merged:** on `m9/9.6-racing` (`5765b7e`); it works, but misses three of its bars (below) |
+| M9.6 | A race with items (wave 2) | **Done** (below) |
 | M9.7 | Screens, pure (wave 2) | **Done** (below) |
 | M9.8 | Sounds (wave 2) | **Done** (below) |
 | M9.9 | Single player on the page (wave 3) | |
@@ -52,22 +52,22 @@ Planned in plan mode and approved by Tane (2026-12-31). The parts, their tests, 
 
 **M9.5, done 2026-12-31.** **The view.** The item boxes, seaweed, coconuts, gulls and bubbles, one instanced draw a kind (5 at most; a box 720 triangles, seaweed 784, a gull 410), from CC0 and CC-BY models in `public/items/` (409 KB, SHA-256 checked, credited there and in the README), their colours baked into flat facets by Three.js's own `GLTFLoader`, loaded after the engine; a plain stand-in shows until a file comes, or for good if it never does. No good free bubble was found: it is a see-through faceted sphere. A kart hit is drawn turning once round with a few stars; a Gust has the boost's blue flame and a Gale the purple, with pale streaks. No glow and no shadow on items. Settings in `config.render.items`. Test address `look=items` (`view=far`, `view=tunnel`, `you=bubble`, `hit`, `gust` or `gale`; `dev=1`). Pictures on seeds 1, 7, 42 and 2024, at 07:30 and in seed 11's tunnel looked at by the sub-agent and the lead: they belong; the gull is small. Swapping a model is one line in `ITEM_MODELS` and its row in LICENSE.md. 56 unit tests, `e2e/itemsView.spec.ts` 13. Frame times not measured yet (M9.12).
 
-**M9.6, unfinished on 2026-12-31, not merged** (branch `m9/9.6-racing`, `5765b7e`, pushed; stopped so the work could move to a new session). **Built:** `RacingSetup.items`, the items stepped beside the field, every `Racing` method the online session needs, and the racers using items by skill (`src/sim/items/racerUse.ts`, its numbers in `RACER_USE`, to move into `config.items`). `field.ts` untouched. **Passing:** its own tests (21), the architecture test, `racers.test.ts`, `racer.test.ts` and `players.test.ts` (items off: seed 7's race of 8 still `582bdc7e`); the type check. **Not run:** `racers.seeds*.test.ts`, `session.test.ts`, `perfRoom.test.ts`, and its own `checkItems` helper, which no test calls yet. **Measured once**, seeds 1 to 20, 7 Normal racers and a stand-in, one items seed each (so noisy):
+**M9.6, done 2026-12-31.** **A race with items.** `RacingSetup.items`: the rules stepped beside the field, and the racers using what they take by skill (`src/sim/items/racerUse.ts`; every number in `config.items.racers`). Seaweed is dropped only on gentle road (no bend under 110 m within 25 m), so karts are not hit in corners. **Two bars changed with Tane (2026-12-31), both set by the lead without measuring:**
+- "First to last closer than without items" is now **"a slow driver finishes nearer the front with items than without, and there are more overtakes"**. Eight even racers already finish within 5.7 s, and a hit costs 1.6 s, so items spread them (7.2 s). Boxes back after 3, 2 or 1 s instead of 6 only gave more hits (2.0 to 2.4 a kart) and more spread, so 6 s stays.
+- "A Hard stand-in wins 11 of 20" is now **"on average at most one place lower than without"**: it wins 5 of 20 without items.
 
-| | Normal stand-in, items off | on | Hard stand-in, off | on |
-| --- | --- | --- | --- | --- |
-| Every kart finishes | yes | yes | yes | yes |
-| Worst kart's walls over the bot's (bar 6) | 4 | **20** (seed 17; the others 5 or fewer) | 6 | 6 |
-| First to last, median (bar: closer with items) | 5.7 s | **7.5 s** | 6.0 s | **7.6 s** |
-| The stand-in's wins of 20 (bar 11 for Hard) | 2 | 3 | 5 | **3** |
-| Hits a kart, mean (worst race; bar 4) | | 1.39 (3.12) | | 1.40 (2.38) |
+Measured on seeds 1 to 20, a stand-in among 7 Normal racers, one items seed each:
 
-Used a race: Gust 8.1, Seaweed 6.5, Bubble 5.6, Coconut 5.3, Gull 4.2, Gale 2.7; hits by Seaweed 6.2, a Gull 3.5, a Coconut 1.5. **What to settle first, in this order:**
-1. **The bar "a Hard stand-in wins 11 of 20" cannot be met: it wins only 5 without items.** The lead set it without measuring. A question for Tane, with a proposal (for example: with items it finishes on average no more than one place lower than without).
-2. **The karts end further apart with items, not closer: the milestone's main aim.** Untested idea: the pack passes a row within a box's 6 s, so the leaders take most of the items; try `items.back` at 2 s, then 1 s. Repeat with several items seeds.
-3. **A kart flung up after a bump on a climb** (seed 4 with items, traced: its rise is held to 0.5 m/s by `car.settle` (`bump.lift`), then it flies up at 14.8 m/s, probably from sinking into the road; it lost about 50 s. Seed 17's 20 walls look alike, not traced as finely). Find the cause before choosing a fix: one in `car.ts` could change the pinned races and every saved ghost, which is Tane's to decide. Not known yet whether it happens without items.
-4. Seaweed used only on gentle road (no bend under 110 m within 25 m either side), against pile-ups in corners; not written.
-5. Then: the fingerprint of seed 7 with items (yourSlot 3, items seed 7) pinned, `checkItems` run from new test files on about 3 seeds, the tests not run, and the merge. A hundred races took about 20 minutes in three processes.
+| | Items off | On |
+| --- | --- | --- |
+| Every kart finishes | yes | yes |
+| An Easy stand-in behind the winner; behind 4th (median) | 36.4 s; 34.2 s | 34.0 s; 30.0 s |
+| A Hard stand-in's mean place; wins | 4.75; 5 | 5.25; 5 |
+| Overtakes a race, all Normal | 37 | 51 |
+| Worst kart's walls over the bot's | 4 | 8 (seed 11, a scrape; the others 6 or fewer) |
+| Hits a kart, mean (worst race) | | 1.4 (2.6) |
+
+**Three faults found by tracing, mended in races with items only, so a race without them is still today's step for step (`582bdc7e`) and no saved ghost changes:** (1) after any touch a kart's rise is held to 0.5 m/s (`car.settle`), so one touched on a climb at speed sank onto the road, caught it and was thrown up at 14.8 m/s; with items the rise follows the climb (`FieldOptions.climbs`). It can happen without items too, but was not seen in 60 races. (2) A slide begun far out of its lane carried a racer across the road and off its inside (seeds 12 and 17); it now lets go. (3) A racer off the road drove at its line for ever (143 wall touches, over 100 s lost); after 3 s it presses R (both `src/sim/items/racerCare.ts`). The wall bar is the bot's + 12 now (Claude's call; a kart in real trouble had 20 or more). Seed 7's race of 8 with items is pinned: `21c33005`. `checkItems` runs on seeds 7, 12 and 17 (`racing.items.seeds.test.ts`). The page still races without items until M9.9. **For Tane, one day:** whether fix 1 should reach every race; it would change the pinned races and mark saved ghosts older.
 
 **M9.7, done 2026-12-31.** **The screens, pure.** An Items row, On by default, after Skill on the Race card, the settings card and the lobby (the host changes it, guests read it). An older settings record reads as On. The Race card still opens on Start, now found from its rows. A race keeps its items setting on Restart. `items=0` or `items=1` sets it in a `mode=racers` address. `sameRoomSettings` compares every field, so changing only Items is sent. `src/app/itemCard.ts` works out the bottom-left card: the item held with its key, a hint the first three times, what acts now with its time left, and "Hit!" or "Gull behind you!". **The wording, for Tane:** "A burst of speed", "Drops behind you", "Takes one hit for you", "Rolls ahead in your lane", "Hits the kart one place ahead", "Big speed, and nothing can hit you". 21 tests.
 

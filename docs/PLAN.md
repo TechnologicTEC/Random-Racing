@@ -238,7 +238,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.4** Room, server and link: events and the Items setting (2026-12-31)
   - [x] **M9.5** The view: boxes and items from online models, the spin, the bubble (2026-12-31)
 - **Wave 2** (three sub-agents at once):
-  - [ ] **M9.6** A race with items; racers use them (unfinished on `m9/9.6-racing`: STATE.md, "M9.6")
+  - [x] **M9.6** A race with items; racers use them (2026-12-31; two bars changed with Tane: STATE.md, "M9.6")
   - [x] **M9.7** The screens, pure: the Items row, the item card (2026-12-31)
   - [x] **M9.8** Sounds (2026-12-31; Tane to listen)
 - **Wave 3** (two sub-agents at once):
