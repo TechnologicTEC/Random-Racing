@@ -13,6 +13,7 @@
  * connection may send.
  */
 import type { GameConfig, RaceConfig } from '../config';
+import { itemOf } from '../sim/items/types';
 import { placesOf, type PlaceInput } from '../sim/places';
 import type { RaceState } from '../sim/race';
 import { cleanName, helloProblem } from './protocol';
@@ -44,6 +45,23 @@ const TOKEN_DRAWN = 12;
 const TOKEN_COUNTED = 4;
 /** The rate limit counts messages in windows of this many milliseconds ("in one second"). */
 const RATE_WINDOW = 1000;
+/**
+ * What an item event (M9) may say: the server is open to anyone, and a box taken or a thing let go far in the future
+ * would never come back or go away on any computer. Its time at most this far ahead of the room's, and this far behind
+ * (ms: a shared clock is right to a few hundredths of a second, and a message held up on a bad line is seconds late);
+ * its place at most this far along the lap and to either side of the road (metres); its number and item as they are
+ * packed.
+ */
+const EVENT_AHEAD = 1000;
+const EVENT_BEHIND = 10_000;
+const EVENT_ALONG = 10_000;
+const EVENT_OFF = 100;
+const EVENT_ID = 65_535;
+/**
+ * The most of one connection's events passed on in one window of the rate limit; the rest are dropped. A host with 7
+ * racers told of 17 in its busiest second (M9.2's rules, 8 karts bunched up and using every item at once, two hours of it).
+ */
+const EVENTS_PASSED = 40;
 /** A new room's settings, until the host sends theirs. */
 const FIRST_SETTINGS: RoomSettings = { seed: 0, version: 1, racers: 7, skill: 'normal', items: true };
 
@@ -69,6 +87,8 @@ export interface RoomMember {
   /** The rate limit's window: when it began, and the messages counted in it. */
   rateFrom: number;
   rateCount: number;
+  /** The item events of its passed on in that window. */
+  eventCount: number;
 }
 
 /** The room as the server keeps it. Plain data. */
@@ -337,6 +357,7 @@ function join(step: Step, conn: ConnId, hello: Extract<ClientMessage, { type: 'h
     loaded: null,
     rateFrom: step.now,
     rateCount: 1,
+    eventCount: 0,
   };
   r.joins += 1;
   r.members = [...r.members, m].sort((a, b) => a.slot - b.slot);
@@ -401,14 +422,16 @@ function karts(step: Step, m: RoomMember, records: readonly KartRecord[]): void 
 
 /**
  * Item events (M9), passed on in order while a race with items runs: a player's own, and the host's racers' too;
- * anything else dropped. Nothing is kept: a page that was away has missed them.
+ * anything else dropped, as is one that cannot be true and any over `EVENTS_PASSED` a second. None is kept: a page that
+ * was away has missed them.
  */
 function events(step: Step, m: RoomMember, list: readonly EventRecord[]): void {
   const r = step.room;
   const race = r.race;
   if (r.phase !== 'racing' || !race || !race.items) return;
   const most = step.cfg.online.maxPlayers;
-  const kept = list.filter((event) => soundEvent(event, most) && speaksFor(r, race, m, event.slot));
+  const kept = list.filter((event) => soundEvent(event, step.now, most) && speaksFor(r, race, m, event.slot)).slice(0, EVENTS_PASSED - m.eventCount);
+  m.eventCount += kept.length;
   const to = connected(r).filter((c) => c !== m.conn);
   if (kept.length && to.length) step.send.push({ kind: 'events', to, events: kept });
 }
@@ -571,6 +594,7 @@ function overLimit(m: RoomMember, bytes: number, step: Step): RefuseReason | nul
 function startCounting(m: RoomMember, now: number, count = 1): void {
   m.rateFrom = now;
   m.rateCount = count;
+  m.eventCount = 0;
 }
 
 // ---------------------------------------------------------------- Small helpers
@@ -660,10 +684,26 @@ function finiteRecord(rec: KartRecord): boolean {
   return numbers.every(Number.isFinite);
 }
 
-/** Every number in an event finite, and the other kart it names a room slot or 0 for none (its own slot is checked by `speaksFor`). */
-function soundEvent(event: EventRecord, most: number): boolean {
-  const { slot, time, item, id, along, off, other } = event;
-  return [slot, time, item, id, along, off].every(Number.isFinite) && Number.isInteger(other) && other >= 0 && other <= most;
+/**
+ * Whether an event could be true at `now`: about now, somewhere on or by a road, of a real item, and the other kart it
+ * names a room slot or 0 for none (its own slot is checked by `speaksFor`). A number that is not finite passes none of it.
+ */
+function soundEvent(event: EventRecord, now: number, most: number): boolean {
+  const { time, item, id, along, off, other } = event;
+  return (
+    time <= now + EVENT_AHEAD &&
+    time >= now - EVENT_BEHIND &&
+    along >= 0 &&
+    along <= EVENT_ALONG &&
+    Math.abs(off) <= EVENT_OFF &&
+    Number.isInteger(id) &&
+    id >= 0 &&
+    id <= EVENT_ID &&
+    itemOf(item) !== null &&
+    Number.isInteger(other) &&
+    other >= 0 &&
+    other <= most
+  );
 }
 
 function member(r: RoomState, slot: number | null): RoomMember | undefined {
