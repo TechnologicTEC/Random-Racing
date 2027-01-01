@@ -8,6 +8,7 @@ import { loadRapier } from '../src/sim/physics/rapier';
 import type { RunRecord } from '../src/sim/record';
 import { botRecord } from '../src/testing/botDriver';
 import { letGo, offRoad, slideTo } from './drifting';
+import { isError } from './errors';
 
 /**
  * The sound on the 3D page (M6.4b; no engine since M6.4c). Browsers allow no sound before the first key or click, so
@@ -26,7 +27,7 @@ function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
   return errors;
 }

@@ -5,6 +5,7 @@ import { formatClock } from '../src/debug/trackLab/format';
 import { generateWorld } from '../src/gen';
 import { makeInput, packInput } from '../src/sim/input';
 import { startFreeDrive, startTimeTrial } from './menus';
+import { isError } from './errors';
 
 /**
  * The settings (M6.6b): the card opened from the title and from the pause, each setting changed with the keys and kept
@@ -31,7 +32,7 @@ function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
   return errors;
 }

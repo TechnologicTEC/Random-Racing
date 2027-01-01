@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PROTOCOL, encodeMessage } from '../src/net/protocol';
 import { openMultiplayer, startTimeTrial } from './menus';
+import { isError } from './errors';
 
 /**
  * The game as it is hosted (M6.9b, Tane 2026-12-02: GitHub Pages, at `/Random-Racing/` under the site). Run with
@@ -35,7 +36,7 @@ test('opens and races from under /Random-Racing/, every file from under it', asy
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
   await served(true);
   await openTitle(page, 'seed=7');

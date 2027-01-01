@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { isError } from './errors';
 
 /** Opens the lab (with lab=1, as the 3D view is the default page) or a contact sheet, in developer mode (Tane after M6.6b). */
 async function openLab(page: Page, query: string): Promise<void> {
@@ -26,7 +27,7 @@ test('opens on the seed from the URL and draws a track', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
 
   await openLab(page, '?seed=48213');

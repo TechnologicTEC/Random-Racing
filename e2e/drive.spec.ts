@@ -11,6 +11,7 @@ import { checkpointCount } from '../src/sim/track/progress';
 import { seaOpenings } from '../src/testing/checkSeeds';
 import { seaDriver } from '../src/testing/seaDriver';
 import { letGo, slideTo } from './drifting';
+import { isError } from './errors';
 
 /**
  * The simulation on the 3D page (Milestone 3, step 5). Tests step it with
@@ -30,7 +31,7 @@ function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
   return errors;
 }
@@ -336,7 +337,8 @@ test.describe('the look of the drift (6h-5: sprites and bloom)', () => {
   });
 
   test('draws the island exactly the same with the bloom on or off when no effect is shown, and blooms a slide', async ({ page }) => {
-    test.setTimeout(180_000);
+    // Six pages drawn in software: 85 s alone in Chromium, past 180 s with three browsers at once (M9.12).
+    test.setTimeout(300_000);
     const still = async (query: string): Promise<Buffer> => {
       await openDriving(page, query);
       await expect(page.locator('body')).toHaveAttribute('data-effects', 'ready', { timeout: 30_000 });

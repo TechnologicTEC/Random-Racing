@@ -188,6 +188,73 @@ describe('following a room over its link', () => {
     expect(room.view()?.settings.racers).toBe(2);
   });
 
+  describe('the host’s settings changed again before the room has answered (M9.12)', () => {
+    const first = view().settings;
+    const fewer = { ...first, racers: 4 };
+    const hard = { ...fewer, skill: 'hard' as const };
+    /** A host who has gone down to 4 racers, then up to Hard, with neither answered yet. */
+    const hurried = () => {
+      const made = follow();
+      made.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      made.room.setSettings(fewer);
+      made.room.setSettings(hard);
+      return made;
+    };
+
+    it('an answer to an earlier change does not undo the later ones, so the next step builds on what is shown', () => {
+      const { fake, room } = hurried();
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(hard);
+      room.setSettings(changeRoomSetting(room.view()!.settings, 'items', 1, 2));
+      expect(fake.sent.at(-1)).toEqual({ type: 'settings', settings: { ...hard, items: false } });
+      fake.hear({ type: 'room', room: view({ settings: hard }) });
+      expect(room.view()?.settings).toEqual({ ...hard, items: false });
+      // All answered: the room's word again, whatever it is.
+      fake.hear({ type: 'room', room: view({ settings: { ...hard, items: false } }) });
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(fewer);
+    });
+
+    it('there and back again: the answer to the way there does not undo the way back', () => {
+      const { fake, room } = follow();
+      fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      room.setSettings(fewer);
+      room.setSettings(first);
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(first);
+      fake.hear({ type: 'room', room: view({ settings: first }) });
+      expect(room.view()?.settings).toEqual(first);
+    });
+
+    it('a player joining meanwhile is shown, with the racers held to the places left', () => {
+      const made = follow();
+      const alone = [view().players[0]!];
+      made.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view({ players: alone, settings: { ...first, racers: 7 } }) });
+      made.room.setSettings({ ...first, racers: 7, skill: 'hard' });
+      made.fake.hear({ type: 'room', room: view({ settings: { ...first, racers: 6 } }) });
+      expect(made.room.view()?.players).toHaveLength(2);
+      expect(made.room.view()?.settings).toEqual({ ...first, racers: 6, skill: 'hard' });
+      made.fake.hear({ type: 'room', room: view({ settings: { ...first, racers: 6, skill: 'hard' } }) });
+      made.fake.hear({ type: 'room', room: view({ settings: first }) });
+      expect(made.room.view()?.settings).toEqual(first);
+    });
+
+    it('the room has the last word once it leaves the lobby, once you are not its host, and when it welcomes you again', () => {
+      const started = hurried();
+      started.fake.hear({ type: 'room', room: view({ phase: 'loading' }) });
+      expect(started.room.view()?.settings).toEqual(first);
+      const passed = hurried();
+      const players = view().players.map((p) => ({ ...p, host: p.slot === 2 }));
+      passed.fake.hear({ type: 'room', room: view({ players }) });
+      expect(passed.room.view()?.settings).toEqual(first);
+      const back = hurried();
+      back.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      expect(back.room.view()?.settings).toEqual(first);
+      back.fake.hear({ type: 'room', room: view() });
+      expect(back.room.view()?.settings).toEqual(first);
+    });
+  });
+
   it('keeps the last results the server sent', () => {
     const { fake, room } = follow();
     expect(room.results()).toBeNull();

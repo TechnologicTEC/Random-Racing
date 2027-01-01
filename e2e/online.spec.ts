@@ -62,7 +62,8 @@ async function hostRoom(page: Page, name: string): Promise<{ code: string; link:
   return { code: code!, link: link! };
 }
 
-/** From the title: Multiplayer, a name, then the room's code typed as given; in the lobby, welcomed. */
+/** From the title: Multiplayer, a name, then the room's code typed as given and Enter. The lobby shows only until the
+ *  room answers, so a refusal can have put the page back on the Multiplayer card before a test looks (M9.12). */
 async function joinByCode(page: Page, name: string, typed: string): Promise<void> {
   await openMultiplayer(page);
   await typeName(page, name);
@@ -70,7 +71,6 @@ async function joinByCode(page: Page, name: string, typed: string): Promise<void
   await expect(page.getByTestId('code-input')).toBeFocused();
   await page.keyboard.type(typed);
   await page.keyboard.press('Enter');
-  await expect(body(page)).toHaveAttribute('data-screen', 'lobby');
 }
 
 /** The names each page lists, in slot order, and each player's colour: their slot's. */
