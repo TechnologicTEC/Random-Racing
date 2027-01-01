@@ -5,7 +5,7 @@ const press = (...codes: string[]) => keysToInput(new Set(codes));
 
 describe('keysToInput', () => {
   it('gives nothing pressed when no key is held', () => {
-    expect(press()).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false });
+    expect(press()).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false, item: false });
   });
 
   it('accelerates with W or the up arrow', () => {
@@ -40,8 +40,13 @@ describe('keysToInput', () => {
     expect(press('KeyR').reset).toBe(true);
   });
 
+  it('uses an item with E (M9.1)', () => {
+    expect(press('KeyE').item).toBe(true);
+    expect(press('KeyW').item).toBe(false);
+  });
+
   it('holds throttle, brake, steering and drift at once', () => {
-    expect(press('KeyW', 'KeyS', 'KeyD', 'Space')).toEqual({ throttle: 1, brake: 1, steer: 1, drift: true, reset: false });
+    expect(press('KeyW', 'KeyS', 'KeyD', 'Space')).toEqual({ throttle: 1, brake: 1, steer: 1, drift: true, reset: false, item: false });
   });
 
   it('ignores keys that are for the page, not the car', () => {

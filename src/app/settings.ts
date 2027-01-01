@@ -7,8 +7,8 @@ import type { Skill } from '../sim/racers';
 /**
  * The player's settings (M6.6a), pure: the record kept in `localStorage`, the settings card's rows and what each
  * change makes, and what the settings do to the sound, the chase camera and the time of day. **Drawing and sound
- * only**, but for the racers and their skill (M7.5a), which the page reads when a race against the racers starts from
- * the Single player card, and your name online (M8.7a): nothing here reaches the time trial's simulation or the
+ * only**, but for the racers, their skill (M7.5a) and the items (M9.7), which the page reads when a race against the
+ * racers starts from the Race card, and your name online (M8.7a): nothing here reaches the time trial's simulation or the
  * generator, so ghosts, seeds and the bot never change.
  */
 
@@ -48,6 +48,8 @@ export interface Settings {
   /** How many computer racers a race from the Single player card has, 1 to 7 (M7.5a), and how well they drive. */
   racers: number;
   skill: Skill;
+  /** Whether a race against the racers, or a room you host, has item boxes (Tane, M9: on unless turned off). */
+  items: boolean;
   /**
    * Your name online (M8.7a), as the room shows it (`cleanName`, up to `online.nameMax` characters); '' until one is
    * typed, when the Multiplayer card asks for it first. Typed on the Multiplayer card, not on the settings card.
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   camera: 'middle',
   racers: MOST_RACERS,
   skill: 'normal',
+  items: true,
   name: '',
 };
 
@@ -86,6 +89,11 @@ const SKILL_NAMES: Record<Skill, string> = { easy: 'Easy', normal: 'Normal', har
 /** What a skill is called on the cards. */
 export function skillName(skill: Skill): string {
   return SKILL_NAMES[skill];
+}
+
+/** What the items setting is called on the cards (M9.7). */
+export function itemsName(items: boolean): string {
+  return items ? 'On' : 'Off';
 }
 
 type Storing = Pick<Storage, 'getItem' | 'setItem'> | null;
@@ -125,6 +133,8 @@ export function readSettings(storage: Storing, cfg: SettingsReading = config): S
     // A record kept before M7.5a has neither: 7 racers at Normal.
     racers: typeof r.racers === 'number' && Number.isInteger(r.racers) && r.racers >= 1 && r.racers <= MOST_RACERS ? r.racers : DEFAULT_SETTINGS.racers,
     skill: SKILLS.includes(r.skill as Skill) ? (r.skill as Skill) : DEFAULT_SETTINGS.skill,
+    // A record kept before M9.7 has none: On.
+    items: typeof r.items === 'boolean' ? r.items : DEFAULT_SETTINGS.items,
     // A record kept before M8 has none: the Multiplayer card asks for it on first use.
     name: typeof r.name === 'string' ? cleanName(r.name, cfg.online.nameMax) : DEFAULT_SETTINGS.name,
   };
@@ -160,7 +170,7 @@ export function writeSettings(storage: Storing, settings: Settings): boolean {
 }
 
 /** One row of the settings card. */
-export type SettingRow = 'quality' | 'music' | 'effects' | 'sound' | 'time' | 'camera' | 'racers' | 'skill' | 'controls' | 'back';
+export type SettingRow = 'quality' | 'music' | 'effects' | 'sound' | 'time' | 'camera' | 'racers' | 'skill' | 'items' | 'controls' | 'back';
 
 export interface SettingRowView {
   row: SettingRow;
@@ -179,8 +189,8 @@ export function settingRow(settings: Settings, row: Exclude<SettingRow, 'control
 }
 
 /**
- * The settings card's rows, in order: each setting with its value, then Controls and Back. The racers and their skill
- * (M7.5a) are on the Single player card too; changed here, from a race's pause, they are for the next race started from
+ * The settings card's rows, in order: each setting with its value, then Controls and Back. The racers, their skill
+ * (M7.5a) and the items (M9.7) are on the Race card too; changed here, from a race's pause, they are for the next race started from
  * that card, not the one paused.
  */
 export function settingRows(settings: Settings): SettingRowView[] {
@@ -194,14 +204,15 @@ export function settingRows(settings: Settings): SettingRowView[] {
     setting('camera', 'Camera', CAMERA_NAMES[settings.camera]),
     setting('racers', 'Racers', String(settings.racers)),
     setting('skill', 'Skill', skillName(settings.skill)),
+    setting('items', 'Items', itemsName(settings.items)),
     { row: 'controls', label: 'Controls', value: '', changes: false },
     { row: 'back', label: 'Back', value: '', changes: false },
   ];
 }
 
 /**
- * The settings after one step on a row (1 right, -1 left): a volume by `volumeStep`, held to 0 and 100; the quality
- * and the sound flipped; the time of day through the seed's own and the periods, held at the ends; the camera nearer
+ * The settings after one step on a row (1 right, -1 left): a volume by `volumeStep`, held to 0 and 100; the quality,
+ * the sound and the items flipped; the time of day through the seed's own and the periods, held at the ends; the camera nearer
  * or farther, held at the ends; the racers one more or fewer, from 1 to 7; the skill easier or harder, held at the ends.
  * Controls and Back change nothing. The record given is never changed.
  */
@@ -215,6 +226,8 @@ export function changeSetting(
   switch (row) {
     case 'quality':
       return { ...settings, quality: settings.quality === 'high' ? 'low' : 'high' };
+    case 'items':
+      return { ...settings, items: !settings.items };
     case 'sound':
       return { ...settings, muted: !settings.muted };
     case 'music':
@@ -291,6 +304,7 @@ export const CONTROLS: readonly Control[] = [
   { action: 'Brake and reverse', keys: 'S or Down', pad: 'Left trigger' },
   { action: 'Steer', keys: 'A and D, or Left and Right', pad: 'Left stick' },
   { action: 'Drift', keys: 'Space or Shift (hold)', pad: 'Right bumper (hold)' },
+  { action: 'Use an item (races only)', keys: 'E', pad: 'Left bumper' },
   { action: 'Back to the last checkpoint', keys: 'R', pad: 'Back / View' },
   { action: 'Change camera', keys: 'C', pad: 'Y' },
   { action: 'Pause', keys: 'Esc', pad: 'Start / Menu' },

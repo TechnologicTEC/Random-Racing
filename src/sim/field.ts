@@ -7,6 +7,7 @@ import { DRIFT_ENDS, type Hit } from './car/drift';
 import { surfaceFinder } from './car/surface';
 import type { Course } from './course';
 import { NEUTRAL_INPUT, packInput, unpackInput, type InputRecord } from './input';
+import type { KartAid } from './items/types';
 import { createFieldPhysics, type BodyMotion, type KartPhysics, type Touch } from './physics/carBody';
 import type { Rapier } from './physics/rapier';
 import { rotate } from './quat';
@@ -27,8 +28,14 @@ import { checkpointAt, checkpointCount, placeOnLap, startProgress, stepProgress,
 export interface Field {
   /** How many karts race. */
   readonly count: number;
-  /** Moves every kart on by one step, each with what its driver asks for during it: one input a kart, kart 0's first. */
-  step(inputs: readonly InputRecord[]): void;
+  /**
+   * Moves every kart on by one step, each with what its driver asks for during it: one input a kart, kart 0's first.
+   *
+   * @param aids what an item does to each kart for this step (M9.3), one a kart, null for a kart nothing acts on; without
+   *   it, nothing acts on any. It acts on no kart that is held, waiting to be put back or put back on this step, and on
+   *   none from the network. The items' rules work it out afresh each step, so the field remembers nothing of it
+   */
+  step(inputs: readonly InputRecord[], aids?: readonly (KartAid | null)[]): void;
   /** Every kart as it is now, as plain numbers, kart 0's first. */
   states(): CarState[];
   /**
@@ -110,6 +117,12 @@ export interface FieldOptions {
    * at its start until `moveRemote` says where it is.
    */
   remote?: readonly boolean[];
+  /**
+   * After a touch, hold a kart's rise to `car.bump.lift` over what the ground's climb takes, not over the level (M9.6).
+   * Held as on the level, a kart touched going up a hill at speed sinks onto the road, its underside catches it, and it
+   * is thrown up: rare, but a race with items has many more touches. Without this every step is as it was before M9.
+   */
+  climbs?: boolean;
 }
 
 /** How a field is started on any course: as on an island, and where each kart goes back to before it has passed a checkpoint. */
@@ -247,7 +260,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
   const clearance = 2 * Math.sqrt(halfWidth * halfWidth + halfHeight * halfHeight + halfLength * halfLength);
   const karts: Kart[] = starts.map((start, k) => ({
     physics: physics.karts[k]!,
-    car: createCar(physics.karts[k]!, cfg, surfaceOf),
+    car: createCar(physics.karts[k]!, cfg, surfaceOf, options.climbs === true),
     home: options.homes?.[k] ?? start,
     input: NEUTRAL_INPUT,
     touch: null,
@@ -327,7 +340,7 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
   }
 
   /** A kart's reset or placing, and its pushes for the step, from where it is now (before the physics moves on). */
-  function before(kart: Kart, next: InputRecord): void {
+  function before(kart: Kart, next: InputRecord, aid: KartAid | null): void {
     // During a race's countdown the kart is held, and once it is finished it is left to coast: nothing pressed acts, R included.
     const held = kart.race !== null && kart.race.phase !== 'racing';
     // R, on the step it goes down: the kart is put back at once, wait or no wait.
@@ -343,11 +356,12 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
       putBack(kart);
       kart.waiting = false;
     }
-    // While waiting, and on the step the kart is put back, nothing the driver presses acts.
-    kart.driven = kart.waiting || placing || held ? NEUTRAL_INPUT : next;
+    // While waiting, and on the step the kart is put back, nothing the driver presses acts, nor does an item.
+    const idle = kart.waiting || placing || held;
+    kart.driven = idle ? NEUTRAL_INPUT : next;
     // A boosted start's launch, for its first second from "go" (Tane at the sign-off).
     const launch = kart.race && launching(kart.race, raceTimes) ? cfg.sim.race.launch.accel : null;
-    kart.car.step(kart.driven, kart.touch, launch);
+    kart.car.step(kart.driven, kart.touch, launch, idle ? null : aid);
   }
 
   /** What a kart is against after the physics step, and its place, respawn and race moved on. */
@@ -434,7 +448,8 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
     const { touch, progress, respawn, race } = kart;
     const slope = touch?.normal ?? NO_SLOPE;
     hasher
-      .numbers([packInput(kart.input)])
+      // Without the item button (M9.1): the car never reads it, so pressing it changes no race that has no items.
+      .numbers([packInput({ ...kart.input, item: 0 })])
       .numbers([position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w])
       .numbers([velocity.x, velocity.y, velocity.z, spin.x, spin.y, spin.z])
       .numbers([PHASES.indexOf(d.phase), d.dir, d.charge, d.hopLeft, d.slide, d.boostLeft, d.boostTier, d.held ? 1 : 0, TOUCHES.indexOf(touch?.thing ?? null)])
@@ -454,11 +469,12 @@ export function createFieldOn(rapier: Rapier, course: Course, cfg: PhysicsConfig
 
   return {
     count: karts.length,
-    step(inputs) {
+    step(inputs, aids) {
       if (inputs.length !== karts.length) throw new Error(`A field of ${karts.length} karts needs ${karts.length} inputs, not ${inputs.length}`);
+      if (aids && aids.length !== karts.length) throw new Error(`A field of ${karts.length} karts needs ${karts.length} aids, not ${aids.length}`);
       // Every kart's reset and pushes in kart order, from where it is now; then the physics moves everything on at once.
-      // A remote kart's input is ignored (M8.4a).
-      karts.forEach((kart, k) => (kart.remote ? beforeRemote(kart) : before(kart, inputs[k]!)));
+      // A remote kart's input and aid are ignored (M8.4a).
+      karts.forEach((kart, k) => (kart.remote ? beforeRemote(kart) : before(kart, inputs[k]!, aids?.[k] ?? null)));
       physics.step();
       for (const kart of karts) (kart.remote ? afterRemote : after)(kart);
       step++;

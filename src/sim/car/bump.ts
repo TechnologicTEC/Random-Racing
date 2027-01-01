@@ -55,3 +55,14 @@ export function pushDirection(normal: Vec3): Vec3 {
   const n = flat(normal);
   return n ? { x: n.x, y: 0, z: n.z } : { x: 0, y: 0, z: 0 };
 }
+
+/**
+ * How fast the ground under the wheels carries the car up as it drives, in m/s (M9.6): 0 on the level, downhill, with no
+ * wheel down, and on a face steeper than 45 degrees, which is a thing to hit and not a road to follow.
+ *
+ * @param ground the ground's direction, pointing up out of it, of any length: the wheels' added up
+ */
+export function climbRate(velocity: Vec3, ground: Vec3): number {
+  if (ground.y <= 0 || ground.x * ground.x + ground.z * ground.z > ground.y * ground.y) return 0;
+  return Math.max(0, 0 - (velocity.x * ground.x + velocity.z * ground.z) / ground.y);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../../config';
-import { bounces, wallPush, wallTurn } from './bump';
+import { bounces, climbRate, wallPush, wallTurn } from './bump';
 
 const car = config.car;
 const UP = { x: 0, y: 1, z: 0 };
@@ -71,5 +71,28 @@ describe('wallPush: how fast a new hit sends the car off the wall', () => {
     // Already leaving it faster than the push: nothing.
     expect(wallPush({ x: -3, y: 0, z: 0 }, RIGHT_WALL, car)).toBe(0);
     expect(wallPush({ x: 0, y: 0, z: 0 }, { x: -0.8, y: 0.6, z: 0 }, car)).toBeCloseTo(car.bump.push, 12);
+  });
+});
+
+describe('climbRate: how fast the ground under the wheels carries the car up (M9.6)', () => {
+  // Ground rising 15 m in every 100 towards -z: its direction, not one long, as four wheels' added up.
+  const hill = { x: 0, y: 4, z: 0.6 };
+
+  it('is the climb times the speed uphill, however long the direction given', () => {
+    expect(climbRate({ x: 0, y: 0, z: -40 }, hill)).toBeCloseTo(6, 9);
+    expect(climbRate({ x: 0, y: 3, z: -40 }, { x: 0, y: 1, z: 0.15 })).toBeCloseTo(6, 9);
+  });
+
+  it('is nothing on the level, across the slope, downhill and with no wheel down', () => {
+    expect(climbRate({ x: 0, y: 0, z: -40 }, { x: 0, y: 4, z: 0 })).toBe(0);
+    expect(climbRate({ x: 40, y: 0, z: 0 }, hill)).toBe(0);
+    expect(climbRate({ x: 0, y: 0, z: 40 }, hill)).toBe(0);
+    expect(climbRate({ x: 0, y: 0, z: -40 }, { x: 0, y: 0, z: 0 })).toBe(0);
+  });
+
+  it('is nothing on a face steeper than 45 degrees, which nobody drives up', () => {
+    expect(climbRate({ x: 0, y: 0, z: -40 }, { x: 0, y: 1, z: 0.99 })).toBeCloseTo(39.6, 9);
+    expect(climbRate({ x: 0, y: 0, z: -40 }, { x: 0, y: 1, z: 1.01 })).toBe(0);
+    expect(climbRate({ x: 0, y: 0, z: -40 }, { x: 0, y: -1, z: 1 })).toBe(0);
   });
 });

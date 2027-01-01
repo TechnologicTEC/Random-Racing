@@ -10,6 +10,8 @@ export const EFFECT_FILES: Record<SpriteKind, string> = {
   glow: 'circle_05.png',
   flame: 'muzzle_04.png',
   smoke: 'smoke_06.png',
+  // M9.5: the same soft dot, stretched long and drawn see-through in the world's light, not as light added.
+  wind: 'circle_05.png',
 };
 
 /**

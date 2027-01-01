@@ -4,8 +4,11 @@
  * the server on port 8788 with `ROOM_TEST` on, so a test room may ask for its timers sped up).
  */
 import { expect, test } from '@playwright/test';
-import { PROTOCOL, ROOM_LETTERS, decodeServer, encodeMessage, packKarts, unpackBinary } from '../src/net/protocol';
-import type { ClientMessage, KartRecord, LinkStatus, RoomView, ServerMessage } from '../src/net/types';
+import { PROTOCOL, ROOM_LETTERS, decodeServer, encodeMessage, packEvents, packKarts, unpackBinary } from '../src/net/protocol';
+import { createRoom as newRoom, roomView, stepRoom, type RoomState } from '../src/net/room';
+import { SAVE_EVERY, savesNow } from '../server/saves';
+import { broughtUpToDate } from '../server/stored';
+import type { ClientMessage, EventRecord, KartRecord, LinkStatus, RoomView, ServerMessage } from '../src/net/types';
 import { createRoom as createRoomOverLink, createServerLink, type RoomDeps } from '../src/app/online';
 import { config } from '../src/config';
 
@@ -22,6 +25,8 @@ class Client {
   readonly messages: ServerMessage[] = [];
   /** Each binary message's records, while `keep` is on. */
   readonly karts: KartRecord[][] = [];
+  /** Each event message's events (M9). */
+  readonly events: EventRecord[][] = [];
   keep = true;
   /** Per sending slot: records received, and records that came in out of order (by their `time`). */
   readonly heard = new Map<number, { count: number; last: number; disorder: number }>();
@@ -41,6 +46,7 @@ class Client {
         return;
       }
       const binary = unpackBinary(new Uint8Array(event.data as ArrayBuffer));
+      if (binary?.kind === 'event') this.events.push(binary.events);
       if (binary?.kind !== 'karts') return;
       if (this.keep) this.karts.push(binary.records);
       for (const record of binary.records) {
@@ -64,6 +70,10 @@ class Client {
 
   sendKarts(records: readonly KartRecord[]): void {
     this.ws.send(packKarts(records));
+  }
+
+  sendEvents(events: readonly EventRecord[]): void {
+    this.ws.send(packEvents(events));
   }
 
   /** The newest message of a type, once one has come. */
@@ -135,7 +145,7 @@ async function joinAll(code: string, count: number): Promise<Client[]> {
 /** The host picks seed 7 with no racers, everyone loads it, the host presses Start: every player has "go". */
 async function startRace(clients: Client[]): Promise<Message<'go'>> {
   const host = clients[0]!;
-  host.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  host.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal', items: true } });
   for (const c of clients) c.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   await waitFor('everyone ready', () => {
     const view = host.view();
@@ -162,6 +172,11 @@ function kart(slot: number, time: number): KartRecord {
     item: 0,
     effect: 0,
   };
+}
+
+/** An item event of `slot` at `time` (the server's clock); `id` its number in a run of them. */
+function news(slot: number, id: number, time = 1234.5): EventRecord {
+  return { type: 'use', slot, time, item: 5, id, along: 321.5, off: -2.25, other: 1 };
 }
 
 function closeAll(clients: Client[]): void {
@@ -212,6 +227,81 @@ test('a room is made, three join, and a kart message reaches the other two, stam
   closeAll(clients);
 });
 
+test('item events (M9.4) reach the other two in order, never their sender, and only for the sender\'s own kart', async () => {
+  const code = await createRoom();
+  const clients = await joinAll(code, 3);
+  const [a, b, c] = clients as [Client, Client, Client];
+  await startRace(clients);
+
+  // Twenty messages of two (the 40 a second the room passes on), a kart between them, and in the middle one claiming
+  // another player's slot and one dated a minute ahead.
+  const now = Date.now();
+  for (let k = 0; k < 20; k++) {
+    b.sendEvents([news(2, 2 * k, now), news(2, 2 * k + 1, now)]);
+    if (k === 10) b.sendEvents([news(3, 999, now), news(2, 998, now + 60_000)]);
+    if (k % 4 === 0) b.sendKarts([kart(2, k + 1)]);
+  }
+  const all = Array.from({ length: 40 }, (_, id) => news(2, id, now));
+  await waitFor('b\'s events at a and c', () => a.events.flat().length >= 40 && c.events.flat().length >= 40);
+  // One back the other way, so anything meant for b has come by now.
+  a.sendEvents([news(1, 7, now)]);
+  await waitFor('a\'s event at b and c', () => b.events.length === 1 && c.events.flat().length === 41);
+  expect(a.events.flat()).toEqual(all);
+  expect(b.events).toEqual([[news(1, 7, now)]]);
+  expect(c.events.flat()).toEqual([...all, news(1, 7, now)]);
+  for (const x of clients) expect(x.closed).toBeNull();
+  closeAll(clients);
+});
+
+test('item events are no reason to write to storage; karts still are, once a second (M9.4)', () => {
+  const events = { type: 'events', conn: 'c', events: [news(1, 1)], bytes: 24 } as const;
+  const karts = { type: 'karts', conn: 'c', records: [kart(1, 1)], bytes: 59 } as const;
+  const passedOn = [{ kind: 'events', to: ['d'], events: [news(1, 1)] }] as const;
+  expect(savesNow({ ...events, events: [...events.events] }, passedOn, 60_000)).toBe(false);
+  expect(savesNow({ ...karts, records: [...karts.records] }, [], SAVE_EVERY)).toBe(true);
+  expect(savesNow({ ...karts, records: [...karts.records] }, [], SAVE_EVERY - 1)).toBe(false);
+  // Something told on the same step (the host handed on, say) is still saved at once.
+  expect(savesNow({ ...events, events: [...events.events] }, [...passedOn, { kind: 'send', to: ['d'], message: { type: 'host', slot: 2 } }], 0)).toBe(true);
+});
+
+test('a room stored by version 1.2.0, from before the items, is brought up to date as it is read (M9.4)', () => {
+  // A room mid-race as today's rules keep it, then as 1.2.0 kept it: without the fields added since.
+  const rules = { online: config.online, sim: config.sim };
+  let room = newRoom('ABCD', 1000);
+  const hello = { type: 'hello', protocol: PROTOCOL, name: 'Ana' } as const;
+  room = stepRoom(room, { type: 'join', conn: 'a', hello }, 1000, () => 0.5, rules).room;
+  room = stepRoom(room, { type: 'message', conn: 'a', message: { type: 'loaded', seed: 0, version: 1, lapLength: 1000 }, bytes: 60 }, 1100, () => 0.5, rules).room;
+  const old = (from: RoomState): RoomState => {
+    const copy = JSON.parse(JSON.stringify(from)) as { settings: { items?: boolean }; race: { items?: boolean } | null; members: { eventCount?: number }[] };
+    delete copy.settings.items;
+    if (copy.race) delete copy.race.items;
+    for (const m of copy.members) delete m.eventCount;
+    return copy as unknown as RoomState;
+  };
+  const readable = (r: RoomState) => decodeServer(encodeMessage({ type: 'welcome', slot: 1, token: 'tok', room: roomView(r) })) !== null;
+
+  // In the lobby: items on, as for a new room, and no race to fill.
+  const lobby = old(room);
+  expect(readable(lobby)).toBe(false);
+  expect(broughtUpToDate(lobby)).toEqual(room);
+  expect(readable(broughtUpToDate(lobby))).toBe(true);
+  expect(lobby.settings.items).toBeUndefined(); // the one given is left as it was
+
+  // Racing: the race under way was started without items, and stays so; the next has them.
+  room = stepRoom(room, { type: 'message', conn: 'a', message: { type: 'start' }, bytes: 20 }, 1200, () => 0.5, rules).room;
+  expect(room.phase).toBe('racing');
+  const racing = old(room);
+  expect(readable(racing)).toBe(false);
+  expect(broughtUpToDate(racing)).toEqual({ ...room, race: { ...room.race!, items: false } });
+  expect(readable(broughtUpToDate(racing))).toBe(true);
+
+  // One stored by this version is left as it is, whichever way its items are set.
+  for (const items of [true, false]) {
+    const now: RoomState = { ...room, settings: { ...room.settings, items }, race: { ...room.race!, items: !items } };
+    expect(broughtUpToDate(now)).toEqual(now);
+  }
+});
+
 test('the host\'s socket closed mid-race makes the next player host', async () => {
   const code = await createRoom();
   const clients = await joinAll(code, 3);
@@ -259,11 +349,13 @@ test('an unknown code, a 9th player, another message version and a foreign addre
   expect(await ninth.refusal()).toBe('full');
   closeAll(eight);
 
-  // Another message version.
-  const other = new Client(await createRoom());
-  await other.opened;
-  other.send({ type: 'hello', protocol: PROTOCOL + 1, name: 'Old page' });
-  expect(await other.refusal()).toBe('protocol');
+  // Another message version: a newer one, and version 1.2's, from before the power-ups.
+  for (const protocol of [PROTOCOL + 1, 1]) {
+    const other = new Client(await createRoom());
+    await other.opened;
+    other.send({ type: 'hello', protocol, name: 'Old page' });
+    expect(await other.refusal()).toBe('protocol');
+  }
 
   // A foreign address, or none, at the socket and when making a room.
   const open = await createRoom();
@@ -331,7 +423,7 @@ test('the game\'s own link (M8.6b) makes a room, two join, karts go both ways, p
   expect(Math.abs(pong.server - Date.now())).toBeLessThan(5000);
 
   // A race, so the room passes karts on.
-  a.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal' } });
+  a.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'normal', items: true } });
   a.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   b.link.send({ type: 'loaded', seed: 7, version: 1, lapLength: 1000 });
   await waitFor('both ready', () => a.view()?.settings.seed === 7 && a.view()!.players.every((p) => p.status === 'ready'));
@@ -370,7 +462,7 @@ test('an empty room closes once its idle time has passed', async () => {
 });
 
 test('a 5-minute race\'s worth of kart messages from 8 connections passes without one dropped', async () => {
-  // Sped up 10 times: the room's timers and its message limit (40 a second becomes 400) with it. Each connection
+  // Sped up 10 times: the room's timers and its message limit (60 a second becomes 600) with it. Each connection
   // sends its kart 20 times a second of race (every 3 steps at 60), so every 5 ms here: 6,000 messages each in 30 s.
   const speed = 10;
   const raceSeconds = 300;

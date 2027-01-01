@@ -101,6 +101,9 @@ const COUNTDOWN = config.sim.race.countdown * SPS;
 /** How long the race of 8 is timed after "go", in seconds: past the pack's first slides on seeds 1, 7 and 8 (13.5, 5 and 10 s). */
 const RACE_TIMED = 25;
 const QUALITIES = { High: 'high', Low: 'low' } as const;
+/** The races are timed with items (M9.11), dealt from one seed so every run draws the same: Items is on unless a player turns it off. */
+const ITEMS_SEED = 7;
+const WITH_ITEMS = `items=1&itemseed=${ITEMS_SEED}`;
 
 /**
  * Times every frame the page draws until `stop` says so, from the page's own frames (`requestAnimationFrame`): with
@@ -143,7 +146,7 @@ async function timeFrames(page: Page, until: { step: number } | 'run-on over'): 
 
 /** Opens a race against the racers and checks it is drawn on a graphics card. */
 async function openRace(page: Page, seed: number, query: string): Promise<string> {
-  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&mode=racers&racers=7&${query}${extra}`);
+  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&mode=racers&racers=7&${WITH_ITEMS}&${query}${extra}`);
   await expect(page.locator('body')).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
   await expect(page.locator('body')).toHaveAttribute('data-drive-step', /\d+/, { timeout: 30_000 });
   card = await page.evaluate(() => window.seedCircuit.view!.graphics());
@@ -193,12 +196,12 @@ async function raceOf8(page: Page, seed: number, quality: string, level: string)
 
 /** Where your kart finishes in the run-on's race, a step from the start: worked out in Node once a seed. */
 const finishes = new Map<number, number>();
-const RUN_ON: RacingSetup = { racers: 7, skill: 'easy', yourSlot: 0, standIn: 'hard' };
+const RUN_ON: RacingSetup = { racers: 7, skill: 'easy', yourSlot: 0, standIn: 'hard', items: { seed: ITEMS_SEED } };
 
 /**
  * The race running on behind the results card (M7.5b, at up to `racers.results.speed` times real time, its steps in a
  * frame held to `racers.results.budget` since M7.6): 7 Easy racers and your kart driven by a Hard racer from the front
- * (`standin=hard`), so the racers finish 37 to 39 s of race after you (seeds 1, 7, 8; about 6 s at six times). Jumped
+ * (`standin=hard`), so the racers finish well after you (37 to 39 s of race on seeds 1, 7 and 8 before items). Jumped
  * to a second before your finish, then every frame timed from the results card until the race stops running on, and
  * how long that took. The camera circles the track behind the card.
  */
@@ -239,12 +242,13 @@ const SEND = config.online.sendEvery;
  * shared clock, the friends' karts smoothed and drawn with their name tags, the places. Every frame timed from "go" for
  * `ONLINE_TIMED` seconds: the first `RACE_TIMED` as M7.6's race, turn one (from a second before a friend's kart first
  * slides to 4 s after, read from the recorded race), and a later spell (`ONLINE_LATER`), with how many friends' karts
- * were within 50 m of yours in the recorded race.
+ * were within 50 m of yours in the recorded race. The race has items (M9.11), more of them than its boxes would give, so
+ * that there is something of every kind to draw (`EXTRA_EVERY`, `perfRoom.ts`).
  */
 async function onlineRace(page: Page, seed: number, quality: string, level: string): Promise<void> {
-  if (!recorded.has(seed)) recorded.set(seed, recordRace(await loadRapier(), generateWorld(seed, config), config, ONLINE_TIMED));
+  if (!recorded.has(seed)) recorded.set(seed, recordRace(await loadRapier(), generateWorld(seed, config), config, ONLINE_TIMED, true));
   const karts = recorded.get(seed)!;
-  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&dev=1&room=PERF&name=You&fakeroom=1&standin=hard&quality=${level}${extra}`);
+  await page.goto(`/?seed=${seed}&time=13:00&sync=1&bot=off&dev=1&room=PERF&name=You&fakeroom=1&standin=hard&items=1&quality=${level}${extra}`);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-world-ready', 'true', { timeout: 45_000 });
   // The race recorded in the page and the room started: "go" is about 4 s off.

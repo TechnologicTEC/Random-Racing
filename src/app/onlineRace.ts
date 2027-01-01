@@ -1,6 +1,6 @@
 import { chaseNext, chaseStart, type ChaseRoomAt, type ChaseView } from '../camera/chase';
 import type { ChaseConfig, OnlineViewConfig } from '../config';
-import type { DrawnKart, RaceView, ResultLine } from '../net/types';
+import type { DrawnKart, PlayerView, RaceView, ResultLine } from '../net/types';
 import { easeShare, packShare, slidingNear } from '../render/carShape';
 import type { NameTag } from '../render/nameTags';
 import { kartOpacity, slotColour } from '../render/remoteKarts';
@@ -28,10 +28,10 @@ export function racerSlotName(slot: number): string {
 
 /**
  * Each kart of a race by its room slot, slot order: the players by the names the room has for them (`Player N` for one it
- * has lost), the racers by `racerSlotName`.
+ * has lost, whose slot a late joiner watching the race may have by now, M9.19), the racers by `racerSlotName`.
  */
-export function raceNames(race: Pick<RaceView, 'players' | 'racers'>, players: readonly { slot: number; name: string }[]): Map<number, string> {
-  const named = new Map(players.map((p) => [p.slot, p.name]));
+export function raceNames(race: Pick<RaceView, 'players' | 'racers'>, players: readonly (Pick<PlayerView, 'slot' | 'name'> & Partial<Pick<PlayerView, 'status'>>)[]): Map<number, string> {
+  const named = new Map(players.filter((p) => p.status !== 'watching').map((p) => [p.slot, p.name]));
   const slots = [...race.players, ...race.racers].sort((a, b) => a - b);
   return new Map(slots.map((slot) => [slot, race.racers.includes(slot) ? racerSlotName(slot) : named.get(slot) || `Player ${slot}`]));
 }
@@ -176,6 +176,23 @@ export function easeSmoke(prev: ReadonlyMap<number, number>, karts: readonly Smo
       return [kart.key, last === undefined ? target : easeShare(last, target, seconds, ease)];
     }),
   );
+}
+
+/**
+ * Where each kart of a race is drawn (M9.19), in field order (`slots`): yours (kart `yours`, -1 while watching) where you
+ * are, the others where the network's are (`Session.kartsToDraw`); null for one that is not drawn.
+ */
+export function kartsDrawnAt(slots: readonly number[], yours: number, you: Vec3 | null, karts: readonly DrawnKart[]): (Vec3 | null)[] {
+  return slots.map((slot, k) => {
+    if (k === yours) return you;
+    const kart = karts.find((one) => one.slot === slot);
+    return kart && kart.fade > 0 ? kart.position : null;
+  });
+}
+
+/** How far each kart of a race is from the camera (M9.11), for the items' sounds, by where each is drawn; Infinity for one that is not. */
+export function kartsAway(drawnAt: readonly (Vec3 | null)[], eye: Vec3): number[] {
+  return drawnAt.map((at) => (at ? Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z) : Infinity));
 }
 
 /** Your kart drawn online, and the trails of the others, kept from frame to frame. */

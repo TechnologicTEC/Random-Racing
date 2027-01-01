@@ -21,6 +21,8 @@ async function openNoting(page: Page, address: string): Promise<void> {
     await route.continue();
   });
   await page.addInitScript(() => {
+    // A page lists 250 files unless told; the dev server's hundreds of modules fill that before the pictures come (M9.12).
+    performance.setResourceTimingBufferSize(2000);
     const marks: Marks = { workers: [] };
     (window as unknown as { loadingMarks: Marks }).loadingMarks = marks;
     const Made = window.Worker;

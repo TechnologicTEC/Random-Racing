@@ -22,6 +22,9 @@ import { createGrassView } from './grassView';
 import { createNameTagsView } from './nameTagsView';
 import type { NameTag } from './nameTags';
 import { RACER_COLOURS, TERRAIN, toLinear, type Rgb } from './palette';
+import type { BubbleSpot, ItemsShown } from './itemPlaces';
+import type { ItemModelKind } from './itemShapes';
+import { createItemsView } from './itemsView';
 import { createKartSlots } from './kartSlots';
 import type { ShownKart } from './remoteKarts';
 import { createRoadMaterial, createRoadMesh } from './road';
@@ -31,6 +34,7 @@ import { createSkyDome } from './sky';
 import { buildTerrainChunks, chunkStrides, coveredColours, detailOptions } from './terrainChunks';
 import { createWater, type Water } from './water';
 import { waterDepthGrid } from './waterDepth';
+import type { Shape } from './treeShapes';
 import { dimColours, tunnelLightAt } from './tunnelLight';
 
 /** What the renderer is drawing, for checks and the performance pass. */
@@ -54,6 +58,8 @@ export interface ViewStats {
   shaded: number;
   /** How far from the camera trees, rocks and barriers cast shadows, in metres; 0 with shadows off. */
   shadowReach: number;
+  /** The item boxes, things and bubbles drawn (M9.5): how many, in how many draw calls and triangles. */
+  items: { shown: number; calls: number; triangles: number };
   /** Shader programs Three.js has built so far: it should stop growing once the island has been drawn. */
   programs: number;
 }
@@ -128,6 +134,13 @@ export interface WorldView {
    * hidden from `range` metres (`online.tagRange`) and where the ground hides the kart (`nameTags.ts`).
    */
   setNames(tags: readonly (NameTag | null)[], range: number): void;
+  /**
+   * Draws the race's item boxes and everything items have left on the road (M9.5), or none for null. The bubbles are the
+   * karts' own: they come with each kart's pose (`KartPose.bubble`).
+   */
+  setItems(shown: ItemsShown | null): void;
+  /** The shape an item box or item is drawn with, once its file is there (`loadItemModels`); a plain stand-in until then. Gives back whether that changes the picture. */
+  setItemModel(kind: ItemModelKind, shape: Shape): boolean;
   /** The pictures the drift's effects are drawn with, once loaded (`loadEffectTextures`). */
   setEffectTextures(textures: EffectTextures): void;
   /** The speed lines over the picture while a boost runs (`speedLines`); none for an empty list. */
@@ -277,6 +290,18 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   });
   /** Every kart view besides your own, for what is done to all of them. */
   const others = (): CarView[] => [...racers.views(), ...remotes.views().map((remote) => remote.view)];
+  // The item boxes, what items leave on the road, and the bubbles round karts (M9.5), a draw call a kind.
+  const items = createItemsView(cfg.items, (material) => shade.patch(material));
+  scene.add(items.object);
+  /** The karts' bubbles by where the karts come from: your own, the racers, the network's. */
+  const bubbles: Record<'you' | 'racers' | 'karts', BubbleSpot[]> = { you: [], racers: [], karts: [] };
+  /** The bubbles of some karts as just posed, each as see-through as its kart; the rest stay as they are. */
+  const setBubbles = (whose: keyof typeof bubbles, karts: readonly { pose: KartPose; opacity: number }[]): void => {
+    const spots = karts.flatMap(({ pose, opacity }) => (pose.bubble ? [{ position: pose.position, rotation: pose.rotation, whole: pose.bubble * opacity }] : []));
+    if (spots.length === 0 && bubbles[whose].length === 0) return;
+    bubbles[whose] = spots;
+    items.setBubbles([...bubbles.you, ...bubbles.racers, ...bubbles.karts], lightAt);
+  };
   // The name tags over the karts (M8.7b), HTML over the picture; nothing is added to the page until a tag is given.
   const names = createNameTagsView(canvas, cfg.online.tags);
   // The glow round the drift's effects, and the speed lines over the picture (6h-5); every kart's effects glow.
@@ -294,15 +319,17 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
   // build (M7.6): if so the next frame is drawn once with all of them first, so that happens now and not at the first
   // slide of a race (about 100 ms on the Arc laptop, a dozen shaders at once).
   let cold = true;
-  /** One frame with every effect a race can show, each clear, then everything as it was; the frame's own drawing comes after. */
+  /** One frame with every effect and item a race can show, each clear, then everything as it was; the frame's own drawing comes after. */
   const warm = (): void => {
     cold = false;
     car.warm(true);
+    items.warm(true);
     speedLinesView.set([{ from: [0, 0], to: [0, 0.01], alpha: 0 }]);
     renderer.render(scene, camera);
     bloom.render(scene, camera, karts);
     speedLinesView.render(renderer);
     car.warm(false);
+    items.warm(false);
     speedLinesView.set(lines);
   };
   const smokeLight = new THREE.Color();
@@ -524,6 +551,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     setCar(pose) {
       car.set(pose);
+      setBubbles('you', pose ? [{ pose, opacity: 1 }] : []);
       if (pose) car.setShare(lightAt ? lightAt(pose.position.x, pose.position.y, pose.position.z) : 1);
     },
 
@@ -533,14 +561,25 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
 
     setRacers(poses) {
       racers.set(poses);
+      setBubbles('racers', poses.flatMap((pose) => (pose ? [{ pose, opacity: 1 }] : [])));
     },
 
     setKarts(shown) {
       remotes.set(shown);
+      setBubbles('karts', shown.flatMap((kart) => (kart ? [kart] : [])));
     },
 
     setNames(tags, range) {
       names.set(tags, range);
+    },
+
+    setItems(shown) {
+      items.set(shown, lightAt);
+    },
+
+    setItemModel(kind, shape) {
+      // Drawn with the shaders its stand-in had, so there is nothing to build (`warm`).
+      return items.setModel(kind, shape);
     },
 
     setEffectTextures(textures) {
@@ -599,6 +638,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
         nearGroups: shown ? counts.nearGroups : 0,
         blades: grass.object.visible ? grass.count() : 0,
         shaded: shade.shaded(),
+        items: items.counts(),
         shadowReach: shadowsShown ? sun.shadow.camera.far : 0,
         programs: renderer.info.programs?.length ?? 0,
       };
@@ -695,6 +735,7 @@ export function createWorldView(canvas: HTMLCanvasElement, cfg: RenderConfig, pi
       decor.dispose();
       car.dispose();
       for (const other of others()) other.dispose();
+      items.dispose();
       names.dispose();
       ghost.dispose();
       bloom.dispose();

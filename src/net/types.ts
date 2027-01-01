@@ -9,6 +9,7 @@
  * stored and read back by the server (`JSON.stringify` and `JSON.parse`).
  */
 import type { Skill } from '../sim/bot/racer';
+import type { ItemNews } from '../sim/items/types';
 import type { DriftPhase } from '../sim/car/drift';
 import type { BodyMotion } from '../sim/physics/carBody';
 import type { Quat, Vec3 } from '../sim/quat';
@@ -37,9 +38,9 @@ export interface KartRecord {
   drift: KartDrift;
   flags: KartFlags;
   race: KartRace;
-  /** The item the kart holds (M9); always 0 in M8. */
+  /** The item the kart holds (M9, `itemNumber`); 0 for none. */
   item: number;
-  /** What is acting on the kart (M9: spun, shrunk and so on); always 0 in M8. */
+  /** What is acting on the kart (M9, the bits of `EFFECT`): spun out, a bubble, a gust, a gale. */
   effect: number;
 }
 
@@ -77,15 +78,25 @@ export interface KartRace {
   total: number;
 }
 
-/** Something that happens once (M9: an item used, a box taken, a kart hit). Kept so M9 fits; nothing sends one in M8. */
+/**
+ * Something that happened with an item (M9.1): a box taken, an item used, a kart hit or a hit blocked. `ItemNews` with
+ * the karts as room slots and the moment as shared-clock time.
+ */
 export interface EventRecord {
+  type: ItemNews['type'];
+  /** The room slot of the kart that took, used, was hit, popped, blocked or was robbed. */
   slot: number;
   /** Milliseconds on the shared clock. */
   time: number;
-  /** What happened; 0 in M8. */
-  type: number;
-  /** One number about it; 0 in M8. */
-  value: number;
+  /** The item (`itemNumber`), 1 to 10. */
+  item: number;
+  /** The box taken, or the thing's number (0 to 65535). */
+  id: number;
+  /** Where a thing starts, in metres along the lap and right of the centre line. */
+  along: number;
+  off: number;
+  /** The room slot a gull or a parrot flies to, or of the thing's owner; 0 for none. */
+  other: number;
 }
 
 /** A binary message as read (`unpackBinary`). */
@@ -104,6 +115,8 @@ export interface RoomSettings {
   /** Computer racers filling the empty places: 0 up to 8 minus the players. */
   racers: number;
   skill: Skill;
+  /** Whether the race has item boxes (M9; Tane: on unless the host turns them off). */
+  items: boolean;
 }
 
 /** A player as everyone in the room sees them. Their colour is their slot's (slot 1 the kart's own, then `RACER_COLOURS`). */
@@ -123,6 +136,8 @@ export interface RaceView {
   seed: number;
   version: number;
   skill: Skill;
+  /** Whether it has item boxes (M9). */
+  items: boolean;
   /** When "go" is, in milliseconds on the shared clock. The countdown runs before it. */
   startAt: number;
   /** Each kart's grid slot (0 the front row's middle), by room slot: `grid[slot - 1]`; 8 long, -1 for a slot with no kart in the race. */
@@ -199,6 +214,8 @@ export type RoomEvent =
   | { type: 'join'; conn: ConnId; hello: Extract<ClientMessage, { type: 'hello' }> }
   | { type: 'message'; conn: ConnId; message: ClientMessage; bytes: number }
   | { type: 'karts'; conn: ConnId; records: KartRecord[]; bytes: number }
+  /** Item events (M9). */
+  | { type: 'events'; conn: ConnId; events: EventRecord[]; bytes: number }
   /** A message that could not be read (`decodeClient` or `unpackBinary` gave nothing). */
   | { type: 'unreadable'; conn: ConnId; bytes: number }
   | { type: 'close'; conn: ConnId }
@@ -209,6 +226,8 @@ export type Outgoing =
   | { kind: 'send'; to: readonly ConnId[]; message: ServerMessage }
   /** Kart records to pass on as one binary message: a player's own stamped with its slot, the host's racers as sent. */
   | { kind: 'relay'; to: readonly ConnId[]; records: readonly KartRecord[] }
+  /** Item events to pass on as one binary message (M9): a player's own, or the host's racers', as sent. */
+  | { kind: 'events'; to: readonly ConnId[]; events: readonly EventRecord[] }
   | { kind: 'close'; conn: ConnId; why: RefuseReason };
 
 /**
@@ -230,8 +249,11 @@ export interface RoomStep<Room> {
 export interface Link {
   send(message: ClientMessage): void;
   sendKarts(records: readonly KartRecord[]): void;
+  /** Item events (M9), any number, in order: sent only while open, like karts; otherwise dropped. */
+  sendEvents(events: readonly EventRecord[]): void;
   onMessage(handler: (message: ServerMessage, receivedAt: number) => void): void;
   onKarts(handler: (records: readonly KartRecord[], receivedAt: number) => void): void;
+  onEvents(handler: (events: readonly EventRecord[], receivedAt: number) => void): void;
   onStatus(handler: (status: LinkStatus) => void): void;
   close(): void;
 }
@@ -245,6 +267,9 @@ export interface DrawnKart extends BodyMotion {
   steer: number;
   drift: KartDrift;
   flags: KartFlags;
+  /** The item it holds and what acts on it (M9), from its newest record. */
+  item: number;
+  effect: number;
   /** 1 while it is heard from; falling to 0 once it has been silent for `online.fadeAfter`. */
   fade: number;
 }

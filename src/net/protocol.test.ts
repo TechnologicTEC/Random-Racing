@@ -4,6 +4,7 @@ import {
   decodeClient,
   decodeServer,
   encodeMessage,
+  EVENT_LIMIT,
   helloProblem,
   KART_BYTES,
   normaliseCode,
@@ -14,7 +15,8 @@ import {
   unpackBinary,
   ROOM_LETTERS,
 } from './protocol';
-import type { ClientMessage, KartRecord, ServerMessage } from './types';
+import { ITEM_KINDS, itemNumber } from '../sim/items/types';
+import type { ClientMessage, EventRecord, KartRecord, ServerMessage } from './types';
 
 /** A kart record with every field away from zero, so a field dropped or swapped shows. */
 function record(slot: number, over: Partial<KartRecord> = {}): KartRecord {
@@ -123,9 +125,9 @@ describe('kart records', () => {
     expect(() => packKarts([1, 2, 3, 4, 5, 6, 7, 8, 1].map((slot) => record(slot)))).toThrow();
   });
 
-  it('keep the fields for power-ups (M9) as zeros for now', () => {
-    const got = unpackBinary(packKarts([record(5, { item: 0, effect: 0 })]));
-    expect(got?.kind === 'karts' && [got.records[0]!.item, got.records[0]!.effect]).toEqual([0, 0]);
+  it('carry the item held and what acts on the kart (M9.1)', () => {
+    const got = unpackBinary(packKarts([record(5, { item: 6, effect: 15 })]));
+    expect(got?.kind === 'karts' && [got.records[0]!.item, got.records[0]!.effect]).toEqual([6, 15]);
   });
 });
 
@@ -137,9 +139,38 @@ describe('binary messages', () => {
     expect(unpackBinary(cut)).toBeNull();
   });
 
-  it('round-trips an event (kept for M9) as zeros now', () => {
-    const got = unpackBinary(packEvents([{ slot: 2, time: 12345.5, type: 0, value: 0 }]));
-    expect(got).toEqual({ kind: 'event', events: [{ slot: 2, time: 12345.5, type: 0, value: 0 }] });
+  /** An event with every field away from zero. */
+  const event = (over: Partial<EventRecord> = {}): EventRecord => ({ type: 'use', slot: 2, time: 1_797_797_358_319.5, item: 5, id: 65535, along: 1234.5, off: -7.25, other: 8, ...over });
+
+  it('round-trip item events: a box taken, an item used, a kart hit, a hit blocked, a bubble popped (M9.1)', () => {
+    const events = [event(), event({ type: 'take', slot: 1, id: 3, other: 0 }), event({ type: 'hit', slot: 8, item: 2, along: 0, off: 0 }), event({ type: 'block', along: 0, off: 0 }), event({ type: 'pop', along: 0, off: 0 })];
+    expect(unpackBinary(packEvents(events))).toEqual({ kind: 'event', events });
+    // 22 bytes an event and the message's two: an event for each type.
+    expect(packEvents(events)).toHaveLength(2 + events.length * 22);
+  });
+
+  it('carry a robbery and each of the ten items (M9.13)', () => {
+    const events = [event({ type: 'rob', slot: 4, item: 7, id: 900, other: 2 }), ...ITEM_KINDS.map((kind) => event({ item: itemNumber(kind) }))];
+    expect(unpackBinary(packEvents(events))).toEqual({ kind: 'event', events });
+    expect(unpackBinary(packEvents([event({ item: ITEM_KINDS.length + 1 })]))).toBeNull();
+  });
+
+  it('read an event of an unknown type, item or with a broken number as nothing (M9.1)', () => {
+    const spoilt = (at: number, value: number): Uint8Array => {
+      const bytes = packEvents([event()]);
+      bytes[2 + at] = value;
+      return bytes;
+    };
+    expect(unpackBinary(spoilt(0, 9))).toBeNull();
+    expect(unpackBinary(spoilt(10, ITEM_KINDS.length + 1))).toBeNull();
+    expect(unpackBinary(packEvents([event({ along: Number.NaN })]))).toBeNull();
+    expect(unpackBinary(packEvents([event({ time: Number.POSITIVE_INFINITY })]))).toBeNull();
+    expect(unpackBinary(packEvents([event()]).slice(0, 20))).toBeNull();
+  });
+
+  it('refuse to pack no events, or more than one message carries', () => {
+    expect(() => packEvents([])).toThrow();
+    expect(() => packEvents(Array.from({ length: EVENT_LIMIT + 1 }, () => event()))).toThrow();
   });
 });
 
@@ -148,16 +179,16 @@ describe('room messages', () => {
     code: 'KWPT',
     phase: 'lobby' as const,
     players: [{ slot: 1, name: 'Tane', host: true, status: 'ready' as const }],
-    settings: { seed: 48213, version: 1, racers: 5, skill: 'normal' as const },
+    settings: { seed: 48213, version: 1, racers: 5, skill: 'normal' as const, items: true },
     race: null,
     endsAt: null,
   };
-  const race = { seed: 48213, version: 1, skill: 'hard' as const, startAt: 1_797_797_400_000, grid: [3, 0, 1, 2], players: [1, 2], racers: [3, 4] };
+  const race = { seed: 48213, version: 1, skill: 'hard' as const, items: false, startAt: 1_797_797_400_000, grid: [3, 0, 1, 2], players: [1, 2], racers: [3, 4] };
 
   const clients: ClientMessage[] = [
     { type: 'hello', protocol: PROTOCOL, name: 'Tane' },
     { type: 'hello', protocol: PROTOCOL, name: 'Sam', token: 'abc123' },
-    { type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'easy' } },
+    { type: 'settings', settings: { seed: 7, version: 1, racers: 0, skill: 'easy', items: false } },
     { type: 'start' },
     { type: 'loaded', seed: 7, version: 1, lapLength: 1987.25 },
     { type: 'ping', t: 1234.5 },
@@ -187,6 +218,13 @@ describe('room messages', () => {
       expect(decodeClient(text)).toBeNull();
       expect(decodeServer(text)).toBeNull();
     }
+  });
+
+  it('reads settings or a race without the Items choice as nothing (M9.1: another message version)', () => {
+    expect(decodeClient('{"type":"settings","settings":{"seed":7,"version":1,"racers":0,"skill":"easy"}}')).toBeNull();
+    const { items: _, ...without } = race;
+    expect(decodeServer(JSON.stringify({ type: 'go', race: without }))).toBeNull();
+    expect(PROTOCOL).toBe(2);
   });
 
   it('reads a results line without its name as nothing', () => {

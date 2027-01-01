@@ -4,6 +4,7 @@ import { rotate, type Quat, type Vec3 } from '../sim/quat';
 import type { CarState } from '../sim/sim';
 import { driftSprites, hopLift, hopSquash, leanAngle, type Sprite } from './driftEffects';
 import { dustSprites, smokeSprites, type TrailCar } from './trailEffects';
+import { itemSprites, spinTurn, type KartItemLook } from './kartItems';
 import { KART, type Rgb } from './palette';
 import { createShapeBuilder, type Shape } from './treeShapes';
 
@@ -60,7 +61,7 @@ function solid(b: Builder, corners: readonly Point[], faces: ReadonlyArray<reado
  * `[left, right, front, back, height]`. The top can be narrower, shorter or
  * set back from the bottom, which gives the wedges and sloped backs.
  */
-function block(b: Builder, bottom: readonly number[], top: readonly number[], colour: Rgb): void {
+export function block(b: Builder, bottom: readonly number[], top: readonly number[], colour: Rgb): void {
   const ring = ([x0, x1, z0, z1, y]: readonly number[]): Point[] => [
     [x0!, y!, z0!],
     [x1!, y!, z0!],
@@ -157,6 +158,10 @@ export interface KartPose {
   lean: number;
   /** The share of its height the body is drawn at: 1, less as the hop lands (`hopSquash`). */
   squash: number;
+  /** How far the kart, wheels and all, is drawn turned about its own up in a spin-out, in radians (M9.5); the effects are not turned with it. */
+  spun?: number;
+  /** How whole the bubble round it is, 0 to 1 (M9.5), for the view to draw. */
+  bubble?: number;
 }
 
 /**
@@ -241,8 +246,9 @@ export type PosedCar = Pick<CarState, 'step' | 'position' | 'rotation' | 'wheels
  *
  * @param trail the car's last steps, oldest first, one a step (`Driving.recent`); none draws no trail
  * @param moment the moment drawn, in steps (`Driving.moment`)
+ * @param item what an item does to it (M9.5); without it the pose is exactly what it was before there were items
  */
-export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>, trail: readonly TrailCar[] = [], moment = state.step): KartPose {
+export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render' | 'sim'>, trail: readonly TrailCar[] = [], moment = state.step, item?: KartItemLook): KartPose {
   const { rotation } = state;
   const back = { x: -rotation.x, y: -rotation.y, z: -rotation.z, w: rotation.w };
   const look = cfg.render.car;
@@ -270,6 +276,7 @@ export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render'
     const at = rotate(back, { x: sprite.at.x - position.x, y: sprite.at.y - position.y, z: sprite.at.z - position.z });
     sprites.push({ ...sprite, at });
   }
+  if (item) sprites.push(...itemSprites(item, state.drift, state.step, moment, look, cfg.render.items.kart));
   return {
     position,
     rotation,
@@ -277,5 +284,6 @@ export function kartPose(state: PosedCar, cfg: Pick<GameConfig, 'car' | 'render'
     sprites,
     lean: leanAngle(state.drift, cfg.car.drift.angle, look),
     squash: hopSquash(state.drift.hop, look.squash),
+    ...(item ? { spun: spinTurn(item.spin), bubble: item.bubble } : {}),
   };
 }

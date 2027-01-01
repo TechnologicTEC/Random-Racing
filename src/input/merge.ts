@@ -15,5 +15,6 @@ export function mergeInputs(a: RawInput, b: RawInput): Required<RawInput> {
     steer: Math.abs(steerA) > Math.abs(steerB) ? steerA : Math.abs(steerB) > Math.abs(steerA) ? steerB : Math.max(steerA, steerB),
     drift: Boolean(a.drift || b.drift),
     reset: Boolean(a.reset || b.reset),
+    item: Boolean(a.item || b.item),
   };
 }

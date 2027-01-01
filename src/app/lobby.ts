@@ -55,7 +55,10 @@ export interface RoomFollow {
   results(): ResultLine[] | null;
   /** Why the link closed, in one plain line; null while it is open or connecting, and after leaving on purpose. */
   problem(): string | null;
-  /** The host's settings: sent, and shown at once (the server's next room message has the last word). */
+  /**
+   * The host's settings: sent, and shown at once. The room has the last word, but not with an answer to an earlier change
+   * while a later one is on its way (M9.12): the next step would be made from what that answer shows, and undo the later.
+   */
   setSettings(settings: RoomSettings): void;
 }
 
@@ -63,7 +66,7 @@ export interface RoomFollow {
  * Follows a room over its link: the welcome (your slot), the room messages, the pongs (fed to the shared clock), and
  * the race's news as moves: `go` or `watch` (`raceMove`), `raceEnded` on the results, `backToLobby` when the room is back
  * in its lobby, and `lost` when the link closes for any reason but leaving. A welcome into a race under way is a `go`
- * when the race has you in it (a reload), a `watch` otherwise.
+ * when you race in it (a reload), a `watch` otherwise, even in the slot of a player who left it (M9.19).
  */
 export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow {
   let view: RoomView | null = null;
@@ -73,30 +76,49 @@ export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow
   let race: RaceView | null = null;
   let results: ResultLine[] | null = null;
 
-  const isHost = (): boolean => view !== null && view.players.some((p) => p.slot === slot && p.host);
+  /** The host's own settings sent and not yet answered by the room, the oldest first, and the room's from before them. */
+  let asked: RoomSettings[] = [];
+  let before: RoomSettings | null = null;
+
+  const hosts = (room: RoomView): boolean => room.players.some((p) => p.slot === slot && p.host);
+  const isHost = (): boolean => view !== null && hosts(view);
+  /** The room as heard, with the host's own newest settings while it has answered only older ones. */
+  const withAsked = (room: RoomView): RoomView => {
+    if (room.phase !== 'lobby' || !hosts(room)) asked = [];
+    // The room holds the racers to the places left, which a player joining meanwhile changes.
+    const held = (s: RoomSettings): RoomSettings => ({ ...s, racers: Math.min(s.racers, roomRacersMost(room)) });
+    if (asked.length > 0 && before && !sameRoomSettings(room.settings, held(before))) {
+      const answered = asked.findIndex((s) => sameRoomSettings(room.settings, held(s)));
+      asked = answered < 0 ? [] : asked.slice(answered + 1);
+      before = room.settings;
+    }
+    const newest = asked.at(-1);
+    return newest ? { ...room, settings: held(newest) } : room;
+  };
 
   link.onMessage((message, receivedAt) => {
     switch (message.type) {
       case 'welcome': {
         const phase = view?.phase ?? null;
         slot = message.slot;
+        asked = [];
         view = message.room;
         welcomes += 1;
         news.changed();
         news.welcomed(welcomes === 1);
         if (message.room.phase === 'racing' && message.room.race) {
           race = message.room.race;
-          news.move(raceMove(message.room.race, message.slot));
+          news.move(raceMove(message.room.race, message.slot, message.room.players));
         } else if (message.room.phase === 'lobby' && phase !== null && phase !== 'lobby') {
           news.move('backToLobby');
         }
         return;
       }
       case 'room': {
-        const before = view?.phase ?? null;
-        view = message.room;
+        const phase = view?.phase ?? null;
+        view = withAsked(message.room);
         news.changed();
-        if (message.room.phase === 'lobby' && before !== null && before !== 'lobby') news.move('backToLobby');
+        if (message.room.phase === 'lobby' && phase !== null && phase !== 'lobby') news.move('backToLobby');
         return;
       }
       case 'host':
@@ -104,7 +126,7 @@ export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow
         return;
       case 'go':
         race = message.race;
-        if (slot !== null) news.move(raceMove(message.race, slot));
+        if (slot !== null) news.move(raceMove(message.race, slot, view?.players ?? []));
         return;
       case 'results':
         results = message.order;
@@ -135,7 +157,11 @@ export function followRoom(link: Link, clock: Clock, news: RoomNews): RoomFollow
     problem: () => linkProblem(status),
     setSettings(settings) {
       link.send({ type: 'settings', settings });
-      if (view) view = { ...view, settings: { ...settings } };
+      if (view) {
+        if (asked.length === 0) before = view.settings;
+        asked.push({ ...settings });
+        view = { ...view, settings: { ...settings } };
+      }
       news.changed();
     },
   };
@@ -179,9 +205,14 @@ export function islandLine(island: Pick<RoomSettings, 'seed' | 'version'>, name:
   return name ? `${name} · ${code}` : code;
 }
 
-/** A new room's settings, sent by its host: the island shown, and the host's own racers and skill, the racers held to the places left. */
-export function hostSettings(seed: number, version: number, mine: Pick<Settings, 'racers' | 'skill'>, view: RoomView): RoomSettings {
-  return { seed, version, racers: Math.min(mine.racers, roomRacersMost(view)), skill: mine.skill };
+/** A new room's settings, sent by its host: the island shown, and the host's own racers, skill and items, the racers held to the places left. */
+export function hostSettings(seed: number, version: number, mine: Pick<Settings, 'racers' | 'skill' | 'items'>, view: RoomView): RoomSettings {
+  return { seed, version, racers: Math.min(mine.racers, roomRacersMost(view)), skill: mine.skill, items: mine.items };
+}
+
+/** Whether two rooms' settings are the same in every field (M9.7): the host's are sent only when they are not. */
+export function sameRoomSettings(a: RoomSettings, b: RoomSettings): boolean {
+  return (Object.keys(a) as (keyof RoomSettings)[]).every((key) => a[key] === b[key]);
 }
 
 /** The lobby's line while its link opens: making the room, joining it, or joining again after a drop; '' once in. */

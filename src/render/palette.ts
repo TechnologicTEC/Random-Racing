@@ -225,6 +225,40 @@ export function toLinear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
 }
 
+/** The wind of a gust and a gale (M9.5): pale and a little cool, lit by the world's light and see-through, like the smoke. */
+export const WIND: Rgb = [0.93, 0.97, 1];
+
+/** The bubble round a kart (M9.5): a pale sea blue, see-through but for its rim. */
+export const BUBBLE: Rgb = [0.72, 0.92, 1];
+
+/** The plain shapes drawn for the item boxes and items until their files are there (M9.5), near the files' own colours. */
+export const ITEM_STAND_INS = {
+  crate: [0.8, 0.45, 0.2] as Rgb,
+  crateEdge: [0.55, 0.3, 0.14] as Rgb,
+  seaweed: [0.12, 0.6, 0.42] as Rgb,
+  coconut: [0.5, 0.3, 0.22] as Rgb,
+  gull: [0.95, 0.95, 0.94] as Rgb,
+  gullWing: [0.8, 0.82, 0.84] as Rgb,
+  gullBeak: [0.95, 0.55, 0.15] as Rgb,
+  crab: [0.9, 0.25, 0.18] as Rgb,
+  crabEye: [0.12, 0.12, 0.12] as Rgb,
+  conch: [0.82, 0.7, 0.54] as Rgb,
+  conchBand: [0.62, 0.46, 0.32] as Rgb,
+  parrot: [0.9, 0.44, 0.34] as Rgb,
+  parrotWing: [0.1, 0.56, 0.95] as Rgb,
+  parrotBeak: [0.9, 0.9, 0.88] as Rgb,
+};
+
+/** The Big Wave (M9.15), from its foot up: the sea's deep blue, lighter up its back, turquoise in the hollow of its face, spray where that shows through the foam, and pale foam on its crest. */
+export const WAVE = {
+  deep: [0.08, 0.36, 0.6] as Rgb,
+  back: [0.12, 0.47, 0.72] as Rgb,
+  high: [0.2, 0.6, 0.82] as Rgb,
+  hollow: [0.24, 0.7, 0.8] as Rgb,
+  spray: [0.66, 0.86, 0.93] as Rgb,
+  foam: [0.94, 0.97, 0.98] as Rgb,
+};
+
 /** The countdown's lights (M4.3): dark when off, the kerbs' red, and a signal green on "go". */
 export const RACE_LIGHTS = {
   off: [0.2, 0.23, 0.22] as Rgb,

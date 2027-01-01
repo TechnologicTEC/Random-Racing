@@ -1,7 +1,7 @@
 /**
  * One room (M8.3): a Durable Object that keeps the room's state, turns what its sockets do into the room's events,
- * steps the room's rules (`src/net/room.ts`) and does what they say: messages sent, kart records passed on, sockets
- * closed, and the next alarm set. The rules decide everything; this is only the Cloudflare side of them.
+ * steps the room's rules (`src/net/room.ts`) and does what they say: messages sent, kart records and item events passed
+ * on, sockets closed, and the next alarm set. The rules decide everything; this is only the Cloudflare side of them.
  *
  * The sockets use the Hibernation API, so a quiet room costs nothing while its players stay connected. Each socket
  * carries its connection's name (`conn`) in its attachment, and is tagged with it to be found again. The room's state
@@ -10,20 +10,20 @@
  * Storage writes are counted on the free plan (100,000 rows a day, `setAlarm` one row too), and kart records arrive
  * about 20 times a second from every player. So a step that tells anyone something (a welcome, the room, "go", the
  * results, the host, a refusal) is saved at once, but kart records and pongs, which change only the records and the
- * times things were heard, are saved at most once a second; and an alarm already set early enough is left as it is
+ * times things were heard, are saved at most once a second; item events (M9), of which the room keeps nothing, are never
+ * a reason to save (`saves.ts`); and an alarm already set early enough is left as it is
  * (one that wakes the room for nothing is harmless: the rules see nothing due).
  */
 import { DurableObject } from 'cloudflare:workers';
 import { config } from '../src/config';
-import { decodeClient, encodeMessage, packKarts, unpackBinary } from '../src/net/protocol';
+import { decodeClient, encodeMessage, packEvents, packKarts, unpackBinary } from '../src/net/protocol';
 import { createRoom, nextAlarm, stepRoom, type RoomRules, type RoomState } from '../src/net/room';
 import type { ConnId, Outgoing, RefuseReason, RoomEvent } from '../src/net/types';
+import { savesNow } from './saves';
+import { broughtUpToDate } from './stored';
 
 /** The close code of a socket refused or put out; the reason given with it is the `RefuseReason`, as the `refused` message just before it says. */
 export const CLOSE_REFUSED = 4000;
-
-/** Kart records and pongs are saved at most this often, in milliseconds. */
-const SAVE_EVERY = 1000;
 
 /** What the room keeps in storage, under one key so a save is one row written. */
 interface Stored {
@@ -70,7 +70,8 @@ export class RoomObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.stored = ctx.storage.kv.get<Stored>(KEY) ?? null;
+    const stored = ctx.storage.kv.get<Stored>(KEY);
+    this.stored = stored ? { ...stored, room: broughtUpToDate(stored.room) } : null;
     this.rules = rulesFor(this.stored?.speed ?? 1);
     void ctx.blockConcurrencyWhile(async () => {
       this.alarmAt = await ctx.storage.getAlarm();
@@ -144,7 +145,7 @@ export class RoomObject extends DurableObject<Env> {
       await this.shut();
       return;
     }
-    if (event.type === 'alarm' || step.send.some(tells) || now - this.savedAt >= SAVE_EVERY) this.save(now);
+    if (savesNow(event, step.send, now - this.savedAt)) this.save(now);
     await this.wake(step.alarm);
   }
 
@@ -157,6 +158,11 @@ export class RoomObject extends DurableObject<Env> {
       }
       case 'relay': {
         const bytes = packKarts(out.records);
+        for (const conn of out.to) sendTo(this.socket(conn), bytes);
+        return;
+      }
+      case 'events': {
+        const bytes = packEvents(out.events);
         for (const conn of out.to) sendTo(this.socket(conn), bytes);
         return;
       }
@@ -198,14 +204,14 @@ export class RoomObject extends DurableObject<Env> {
   }
 }
 
-/** What a socket's message is to the room: its first hello its joining, then messages, kart records, or something unreadable. */
+/** What a socket's message is to the room: its first hello its joining, then messages, kart records, item events, or something unreadable. */
 function eventOf(ws: WebSocket, attachment: Attachment, data: string | ArrayBuffer): RoomEvent {
   const conn = attachment.conn;
   if (typeof data !== 'string') {
     const bytes = data.byteLength;
     const binary = unpackBinary(data);
-    // Event messages (kept for M9) are not read in M8: they count as unreadable.
-    return binary?.kind === 'karts' ? { type: 'karts', conn, records: binary.records, bytes } : { type: 'unreadable', conn, bytes };
+    if (binary === null) return { type: 'unreadable', conn, bytes };
+    return binary.kind === 'karts' ? { type: 'karts', conn, records: binary.records, bytes } : { type: 'events', conn, events: binary.events, bytes };
   }
   const bytes = encoder.encode(data).byteLength;
   const message = decodeClient(data);
@@ -218,11 +224,6 @@ function eventOf(ws: WebSocket, attachment: Attachment, data: string | ArrayBuff
 }
 
 const encoder = new TextEncoder();
-
-/** Whether a step's output tells anyone something new (so the room is saved at once): anything but kart records and pongs. */
-function tells(out: Outgoing): boolean {
-  return out.kind === 'close' || (out.kind === 'send' && out.message.type !== 'pong');
-}
 
 function sendTo(ws: WebSocket | undefined, data: string | Uint8Array): void {
   try {

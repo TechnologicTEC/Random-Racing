@@ -225,9 +225,40 @@ Built in waves, the parts of a wave at once by sub-agents (the milestone's file,
 - [x] **Check-in with Tane** and friends on the preview address (2026-12-22: all good, no tuning asked for)
 - [x] **M8.10** Tuning; version 1.2.0; pull request; **sign-off**; merge; release (2026-12-22: no tuning asked for; PR #25 signed off and merged, the live site raced on, `v1.2.0` released)
 
-**Milestones 9 to 14** (plan each in plan mode first, on its own branch):
+**Milestone 9: power-ups** (branch `milestone-9-power-ups`, issue #17; the parts: [`docs/plan/M9-power-ups.md`](plan/M9-power-ups.md))
 
-- [ ] **Milestone 9: power-ups** (issue #17)
+Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when"). Tick a part when the lead has merged it.
+
+- **Wave 0** (lead):
+  - [x] **M9.0** Plan approved; this build order, the milestone's file, STATE.md, the brief; issue #17; the assets gathered (2026-12-31; Tane's pick page follows in wave 1)
+  - [x] **M9.1** The shared shapes, `config.items`, the item button, protocol 2 (2026-12-31)
+- **Wave 1** (four sub-agents at once):
+  - [x] **M9.2** The rules, pure: box rows, what a box gives, every item (2026-12-31)
+  - [x] **M9.3** What an item does to a kart: the spin-out and the pushes (2026-12-31; a Gust 2 s long, a hit costs 1.6 s)
+  - [x] **M9.4** Room, server and link: events and the Items setting (2026-12-31)
+  - [x] **M9.5** The view: boxes and items from online models, the spin, the bubble (2026-12-31)
+- **Wave 2** (three sub-agents at once):
+  - [x] **M9.6** A race with items; racers use them (2026-12-31; two bars changed with Tane: STATE.md, "M9.6")
+  - [x] **M9.7** The screens, pure: the Items row, the item card (2026-12-31)
+  - [x] **M9.8** Sounds (2026-12-31; Tane to listen)
+- **Wave 3** (two sub-agents at once):
+  - [x] **M9.9** Single player on the page (2026-12-31)
+  - [x] **M9.10** Online without the page, through the fake relay (2026-12-31)
+- **Wave 4** (one sub-agent, and the lead's heavy runs):
+  - [x] **M9.11** (2027-01-01) Online on the page; items in `npm run perf`
+- [x] **Check-in with Tane** and friends on the preview address (2027-01-01, with all ten items: no changes asked for)
+- **The second half** (Tane, 2027-01-01: four more items so the leader has a choice, a roll on the card; `docs/plan/M9-power-ups.md`, "The second half"):
+  - [x] **M9.13** The shared shapes for ten items; Tane's three sounds (2027-01-01)
+  - [x] **M9.14** (2027-01-01) Rules: the roll, Crab, Conch, Parrot, Wave; the new table
+  - [x] **M9.15** (2027-01-01) View: the four drawn
+  - [x] **M9.16** (2027-01-01) The rolling card, and the sounds
+  - [x] **M9.17** (2027-01-01) Online: robbery, Conch and Wave through the fake relay
+  - [x] **M9.18** (2027-01-01) Racers use the four; the 20-seed bars again, all met
+  - [x] **M9.19** (2027-01-01) The page: all of it joined
+- [ ] **M9.12** (last) Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release
+
+**Milestones 10 to 14** (plan each in plan mode first, on its own branch):
+
 - [ ] **Milestone 10: kart choice and paint** (issue #18)
 - [ ] **Milestone 11: a cup of four islands** (issue #19)
 - [ ] **Milestone 12: night on every island** (issue #20)
@@ -305,6 +336,7 @@ The check-ins are lines in the build order. Bring the page running, a short list
 | What is version 2, and in what order? (Tane, 2026-12-18: online with friends, power-ups, easy overtaking without slipstream, kart choice and paint, computer racers, a cup, night on every island, new places and weather, replays; racers first, then online, then power-ups; not a daily island or ghost sharing) | M7.0 |
 | How many karts, how good are the racers, where do you start? (Tane, 2026-12-18: 8; Easy, Normal, Hard with gentle catch-up; lanes, not a racing line; 1 to 7 racers chosen; a random grid place kept on restart) | M7.0 |
 | Which game server for online play, and who sets it up? (Tane, 2026-12-18: Cloudflare Workers with Durable Objects; Tane sets up the account) | M8.0 |
+| Which items, what a hit does, how many are held, how far the back is favoured, whether items can be off? (Tane, 2026-12-31: six island items; a spin-out of about 1 s; one; clearly; an Items row, on by default; drawn from online assets) | M9.0 |
 | Does the seed or the player pick the new places (city, desert, snow)? Does a seed ever pick night or weather itself? | M13.0 |
 
 ## Where each known issue is dealt with

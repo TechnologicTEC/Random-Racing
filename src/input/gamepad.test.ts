@@ -12,7 +12,7 @@ function buttons(pressed: Record<number, number> = {}): number[] {
 
 describe('padToInput', () => {
   it('gives nothing pressed for a pad at rest', () => {
-    expect(padToInput([0, 0, 0, 0], buttons(), cfg)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false });
+    expect(padToInput([0, 0, 0, 0], buttons(), cfg)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false, item: false });
   });
 
   it('accelerates with the right trigger and brakes with the left', () => {
@@ -47,8 +47,12 @@ describe('padToInput', () => {
     expect(padToInput([0, 0, 0, 0], buttons({ 8: 1 }), cfg).reset).toBe(true);
   });
 
+  it('uses an item with the left bumper (M9.1)', () => {
+    expect(padToInput([0, 0, 0, 0], buttons({ 4: 1 }), cfg)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false, item: true });
+  });
+
   it('copes with a pad that reports fewer axes or buttons', () => {
-    expect(padToInput([], [], cfg)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false });
+    expect(padToInput([], [], cfg)).toEqual({ throttle: 0, brake: 0, steer: 0, drift: false, reset: false, item: false });
   });
 });
 

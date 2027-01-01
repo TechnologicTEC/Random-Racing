@@ -3,7 +3,8 @@ import { config } from '../config';
 import { generateWorld, type WorldResult } from '../gen';
 import { createClock } from '../net/clock';
 import { createSession, type Session } from '../net/session';
-import type { KartRecord, RaceView } from '../net/types';
+import type { EventRecord, KartRecord, RaceView } from '../net/types';
+import { EFFECT } from '../sim/items/types';
 import { NEUTRAL_INPUT } from '../sim/input';
 import { loadRapier, type Rapier } from '../sim/physics/rapier';
 import { raceSteps } from '../sim/race';
@@ -52,6 +53,77 @@ describe('recordRace', () => {
       expect(last.race.along).toBeGreaterThan(0);
     }
   });
+});
+
+describe('a perf race with items (M9.10)', () => {
+  /** Long enough for the pack to go through two rows of boxes and use what it takes. */
+  const AFTER_GO = 25;
+  const FRAME = 1000 / 60;
+
+  it('records what each kart holds, what acts on it and what happens to it, and sends the friends\' items with their karts', () => {
+    const plain = recordRace(rapier, world, config, 1);
+    expect(plain.every((kart) => kart.news.length === 0 && kart.records.every((record) => record.item === 0 && record.effect === 0))).toBe(true);
+
+    const room = createPerfRoom(config, { seed: 7, version: world.generatorVersion, code: 'PERF', localNow: 5000, afterGo: AFTER_GO + 1, items: true });
+    const link = room.connect('Perf');
+    const clock = createClock();
+    const heard: EventRecord[] = [];
+    const records: KartRecord[] = [];
+    let race: RaceView | null = null;
+    link.onMessage((message, at) => {
+      if (message.type === 'pong') clock.addPong(message.t, message.server, at);
+      else if (message.type === 'go') race = message.race;
+    });
+    link.onEvents((events) => heard.push(...events));
+    link.onKarts((list) => records.push(...list));
+    let local = 5000;
+    let session: Session | null = null;
+    room.prepare(rapier, world);
+    link.send({ type: 'loaded', seed: 7, version: world.generatorVersion, lapLength: world.track.candidates[world.track.winnerIndex]!.line.length });
+    const goAt = (): number => race!.startAt + 5000 - 1000;
+    /** What there is on the page to draw, frame by frame after "go" (M9.11). */
+    const seen = new Set<string>();
+    let frames = 0;
+    let withThings = 0;
+    while (!race || local < goAt() + AFTER_GO * 1000) {
+      local += FRAME;
+      room.pump(local);
+      if (race && !session) session = createSession(rapier, world, config, link, { slot: 8, host: false, race, clock, standIn: 'hard' });
+      session?.frame(local, NEUTRAL_INPUT);
+      if (!session || local < goAt()) continue;
+      frames++;
+      const { things } = session.items()!;
+      if (things.length) withThings++;
+      for (const thing of things) seen.add(thing.kind);
+      for (const { effect } of session.kartsToDraw(local)) for (const [name, bit] of Object.entries(EFFECT)) if (effect & bit) seen.add(name);
+    }
+    expect(room.race!.items).toBe(true);
+    // Enough to time the drawing of: every kind of thing and effect, and something on the road most of the time (M9.11).
+    expect([...seen].sort()).toEqual(['bubble', 'coconut', 'conch', 'crab', 'gale', 'gull', 'gust', 'parrot', 'seaweed', 'spun', 'wave']);
+    console.log(`perf race with items: something on the road in ${((100 * withThings) / frames).toFixed(0)}% of frames`);
+    expect(withThings / frames).toBeGreaterThan(0.5);
+    expect(new Set(heard.map((event) => event.type))).toContain('take');
+    expect(new Set(heard.map((event) => event.type))).toContain('use');
+    expect(heard.every((event) => event.slot <= 7)).toBe(true);
+    expect(link.received.eventBytes).toBeGreaterThan(0);
+    expect(records.some((record) => record.item > 0)).toBe(true);
+    expect(records.some((record) => (record.effect & (EFFECT.gust | EFFECT.gale | EFFECT.bubble | EFFECT.spun)) !== 0)).toBe(true);
+    // The page has each friend's last box and item as told, by its slot and step.
+    const state = session!.items()!;
+    const stepOf = (event: EventRecord): number => Math.round(((event.time - race!.startAt) * SPS) / 1000) + COUNTDOWN;
+    for (let slot = 1; slot <= 7; slot++) {
+      const last = (is: (event: EventRecord) => boolean): number => {
+        const own = heard.filter(is);
+        return own.length ? stepOf(own.at(-1)!) : -1;
+      };
+      // From a box, or brought by its Parrot (M9.17).
+      const took = last((event) => (event.type === 'take' && event.slot === slot) || (event.type === 'rob' && event.other === slot));
+      expect(state.karts[slot - 1], `slot ${slot}`).toMatchObject({ tookAt: took, usedAt: last((event) => event.type === 'use' && event.slot === slot) });
+    }
+    // Each thing a friend let go is its own slot's.
+    for (const thing of state.things) expect(heard.some((event) => event.type === 'use' && event.id === thing.id && event.slot === thing.owner + 1) || thing.owner === 7).toBe(true);
+    session!.free();
+  }, 240_000);
 });
 
 describe('createPerfRoom', () => {

@@ -3,6 +3,7 @@ import type { DrawnKart } from '../net/types';
 import type { Surface } from '../sim/car/surface';
 import { rotate, type Vec3 } from '../sim/quat';
 import { effectShare, fadeSprites, kartPose, thinSmoke, type KartPose, type PosedCar } from './carShape';
+import type { KartItemLook } from './kartItems';
 import { KART, RACER_COLOURS, type Rgb } from './palette';
 import type { TrailCar } from './trailEffects';
 
@@ -82,6 +83,7 @@ export interface ShownKart {
  *
  * @param trail its last steps, oldest first (`remoteCar` of each), for the smoke and dust it leaves; none leaves none
  * @param moment the moment drawn, in steps; `step` if not given
+ * @param item what an item does to it (M9.5): its turn and its bubble show from any distance, its sprites as its other effects
  */
 export function shownKart(
   kart: DrawnKart,
@@ -92,12 +94,13 @@ export function shownKart(
   trail: readonly TrailCar[] = [],
   smoke = 1,
   moment = step,
+  item?: KartItemLook,
 ): ShownKart | null {
   const opacity = kartOpacity(kart, cfg.render.online);
   if (opacity <= 0) return null;
   const { effectsFull, effectsWithin } = cfg.render.racers;
   const away = Math.hypot(kart.position.x - eye.x, kart.position.y - eye.y, kart.position.z - eye.z);
   const share = effectShare(away, effectsFull, effectsWithin);
-  const pose = kartPose(remoteCar(kart, step, resting, cfg), cfg, share > 0 ? trail : [], moment);
+  const pose = kartPose(remoteCar(kart, step, resting, cfg), cfg, share > 0 ? trail : [], moment, item);
   return { pose: fadeSprites(thinSmoke(pose, smoke), share * opacity), colour: slotColour(kart.slot), opacity };
 }

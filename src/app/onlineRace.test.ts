@@ -10,6 +10,8 @@ import {
   createOnlineDrawing,
   easeSmoke,
   endsLine,
+  kartsAway,
+  kartsDrawnAt,
   leadingPlayer,
   nameTags,
   onlinePlace,
@@ -34,6 +36,8 @@ function drawn(slot: number, x = 0, extra: Partial<DrawnKart> = {}): DrawnKart {
     steer: 0,
     drift: { phase: 'none', dir: 0, tier: 0, boostTier: 0 },
     flags: { passing: false, respawning: false },
+    item: 0,
+    effect: 0,
     fade: 1,
     ...extra,
   };
@@ -58,6 +62,14 @@ describe('names in an online race (M8.7d)', () => {
       [4, RACER_NAMES[2]],
       [5, 'Player 5'],
     ]);
+  });
+
+  it('does not name a leaver’s kart after the late joiner who has their slot (M9.19)', () => {
+    const names = raceNames({ players: [1, 2], racers: [] }, [
+      { slot: 1, name: 'Tane', status: 'racing' },
+      { slot: 2, name: 'Kiri', status: 'watching' },
+    ]);
+    expect([...names.values()]).toEqual(['Tane', 'Player 2']);
   });
 
   it('puts a tag over the players’ karts only, in their slot’s colour and as solid as the kart', () => {
@@ -170,6 +182,27 @@ describe('the smoke of a pack online (M8.7d)', () => {
     const next = easeSmoke(first, apart, 0.1, near, ease);
     expect(next.get(1)).toBeCloseTo(1 / Math.SQRT2 + 0.1 / ease, 9);
     expect(next.get(3)).toBe(1);
+  });
+});
+
+describe('where each kart is drawn (M9.19)', () => {
+  it('is by kart in field order, yours as you are drawn, the others as the network draws them, none for one faded out or not drawn', () => {
+    const you = { x: 1, y: 2, z: 3 };
+    expect(kartsDrawnAt([1, 3, 4, 6, 8], 1, you, [drawn(6, 40), drawn(1, 25), drawn(8, 5, { fade: 0 })])).toEqual([{ x: 25, y: 0.4, z: 0 }, you, null, { x: 40, y: 0.4, z: 0 }, null]);
+    expect(kartsDrawnAt([1, 2], -1, null, [drawn(1, 3), drawn(2, 4)]).map((at) => at?.x)).toEqual([3, 4]);
+  });
+});
+
+describe('how far each kart is from the camera (M9.11)', () => {
+  const eye = { x: 0, y: 0.4, z: 0 };
+
+  it('is by kart in field order, yours where it is drawn and the others where they are, one faded out or not drawn too far to hear', () => {
+    const away = kartsAway(kartsDrawnAt([1, 3, 4, 6, 8], 1, { x: 0, y: 0.4, z: -12 }, [drawn(6, 40), drawn(1, 25), drawn(8, 5, { fade: 0 })]), eye);
+    expect(away).toEqual([25, 12, Infinity, 40, Infinity]);
+  });
+
+  it('has no kart of yours while watching', () => {
+    expect(kartsAway(kartsDrawnAt([1, 2], -1, null, [drawn(1, 3), drawn(2, 4)]), eye)).toEqual([3, 4]);
   });
 });
 

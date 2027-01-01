@@ -179,7 +179,7 @@ describe('cancelReadout: why the last slide was cancelled, for a while after', (
   });
 
   it('names each cancel in plain words', () => {
-    const words = { wall: 'hit a wall', gate: 'hit the gate', tree: 'hit a tree', rock: 'hit a rock', brake: 'braked', slow: 'too slow', respawn: 'respawn' } as const;
+    const words = { wall: 'hit a wall', gate: 'hit the gate', tree: 'hit a tree', rock: 'hit a rock', brake: 'braked', slow: 'too slow', respawn: 'respawn', item: 'hit by an item' } as const;
     for (const [ended, said] of Object.entries(words)) {
       const first = cancelReadout(null, none, 10, show);
       expect(cancelReadout(first.seen, { ...none, ended: ended as keyof typeof words, ends: 1 }, 11, show).text).toBe(`drift cancelled: ${said}`);

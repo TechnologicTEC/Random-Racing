@@ -1,14 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config';
 import { generateWorld, type WorldResult } from '../gen';
-import type { Skill } from '../sim/bot/racer';
 import { gridPoses } from '../sim/grid';
-import { NEUTRAL_INPUT } from '../sim/input';
 import { loadRapier, type Rapier } from '../sim/physics/rapier';
-import { createFakeRelay, type FakeLink, type FakeRelay, type LinkConditions } from '../testing/fakeRelay';
-import { createClock } from './clock';
-import { createSession, type Session } from './session';
-import type { Clock, KartRecord, RaceView, ResultLine, RoomView } from './types';
+import { OnlineHarness, type FakeRelay, type OnlinePlayer, type OnlinePlayerSpec } from '../testing/fakeRelay';
+import type { Session } from './session';
+import type { KartRecord, RaceView, ResultLine } from './types';
 
 /**
  * One computer's side of an online race (M8.6a), tested through the fake relay: `room.ts` run in memory as the server
@@ -17,150 +14,19 @@ import type { Clock, KartRecord, RaceView, ResultLine, RoomView } from './types'
  */
 let rapier: Rapier;
 let world: WorldResult;
-let lapLength: number;
 beforeAll(async () => {
   rapier = await loadRapier();
   world = generateWorld(7, config);
-  lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
 }, 60_000);
 
-const FRAME = 1000 / 60;
 const STEP_MS = 1000 / config.sim.stepsPerSecond;
 
-/** One person at their own computer. */
-interface Player {
-  name: string;
-  link: FakeLink;
-  clock: Clock;
-  conditions: LinkConditions;
-  standIn: boolean | Skill;
-  /** The race as `go` (or a welcome back mid-race) gave it. */
-  race: RaceView | null;
-  rejoin: KartRecord | undefined;
-  /** The slot the room gave, and who it says is host. */
-  slot: number;
-  hostSlot: number | null;
-  session: Session | null;
-  /** Whether the page is drawing frames: false while stopped, hidden or thrown away. */
-  running: boolean;
-  /** Whether a session may be made for it now (a reloaded page waits while it builds the island). */
-  ready: boolean;
-}
+type Player = OnlinePlayer;
 
-interface Spec {
-  name: string;
-  conditions: LinkConditions;
-  standIn?: boolean | Skill;
-}
-
-/** A room of players at their computers, one race set going, and frames of 1/60 s for every page drawing. */
-class Harness {
-  readonly relay: FakeRelay;
-  readonly players: Player[] = [];
-  private frames = 0;
-
-  constructor(specs: Spec[], racers: number) {
-    this.relay = createFakeRelay(config, { seed: 11 });
-    // One after another, so the slots follow the order they join in.
-    for (const spec of specs) {
-      this.players.push(this.join(spec));
-      this.wait(300);
-    }
-    this.wait(1000);
-    this.players.forEach((p, i) => expect(p.slot).toBe(i + 1));
-    const host = this.players[0]!;
-    host.link.send({ type: 'settings', settings: { seed: 7, version: 1, racers, skill: 'normal' } });
-    for (const p of this.players) p.link.send({ type: 'loaded', seed: 7, version: 1, lapLength });
-    host.link.send({ type: 'start' });
-    while (this.players.some((p) => !p.session)) this.frame();
-  }
-
-  now(): number {
-    return this.relay.now();
-  }
-
-  /** Links a computer to the room; with a token, the same page come back. */
-  join(spec: Spec, token?: string): Player {
-    const link = this.relay.connect(spec.name, spec.conditions, token);
-    const p: Player = {
-      name: spec.name,
-      link,
-      clock: createClock(),
-      conditions: spec.conditions,
-      standIn: spec.standIn ?? true,
-      race: null,
-      rejoin: undefined,
-      slot: 0,
-      hostSlot: null,
-      session: null,
-      running: true,
-      ready: true,
-    };
-    const seeRoom = (room: RoomView) => (p.hostSlot = room.players.find((x) => x.host)?.slot ?? p.hostSlot);
-    link.onMessage((message, at) => {
-      if (message.type === 'pong') p.clock.addPong(message.t, message.server, at);
-      else if (message.type === 'welcome') {
-        p.slot = message.slot;
-        seeRoom(message.room);
-        if (message.room.phase === 'racing' && message.room.race) p.race = message.room.race;
-        p.rejoin = message.rejoin;
-      } else if (message.type === 'room') seeRoom(message.room);
-      else if (message.type === 'host') p.hostSlot = message.slot;
-      else if (message.type === 'go') p.race = message.race;
-    });
-    return p;
-  }
-
-  /** One frame: the network moves on 1/60 s, then every page drawing frames its race. */
-  frame(): void {
-    this.frames++;
-    this.relay.runTo(this.frames * FRAME);
-    for (const p of this.players) {
-      if (!p.running) continue;
-      if (!p.session && p.race && p.ready && p.slot > 0) {
-        p.session = createSession(rapier, world, config, p.link, {
-          slot: p.slot,
-          host: p.hostSlot === p.slot,
-          race: p.race,
-          clock: p.clock,
-          ...(p.rejoin ? { rejoin: p.rejoin } : {}),
-          ...(p.standIn ? { standIn: p.standIn } : {}),
-        });
-      }
-      p.session?.frame(p.link.localNow(), NEUTRAL_INPUT);
-    }
-  }
-
-  /** Frames for `ms`, calling `each` after every frame. */
-  wait(ms: number, each?: () => void): void {
-    const until = this.now() + ms;
-    while (this.now() < until) {
-      this.frame();
-      each?.();
-    }
-  }
-
-  /** Frames until `done`, at most `limit` ms. */
-  until(done: () => boolean, limit: number, each?: () => void): void {
-    const end = this.now() + limit;
-    while (!done() && this.now() < end) {
-      this.frame();
-      each?.();
-    }
-  }
-
-  /** Every page has the server's results. */
-  resultsEverywhere(): boolean {
-    return this.relay.results !== null && this.players.filter((p) => p.running && p.session).every((p) => p.session!.results !== null);
-  }
-
-  /** The laps a player's own kart has finished, as its own session has it. */
-  laps(p: Player): number {
-    return p.session?.you()?.race?.laps.length ?? 0;
-  }
-
-  free(): void {
-    for (const p of this.players) p.session?.free();
+/** These races are Milestone 8's, without items: `session.items.test.ts` and its neighbours race with them. */
+class Harness extends OnlineHarness {
+  constructor(specs: OnlinePlayerSpec[], racers: number) {
+    super(rapier, world, config, specs, { racers, items: false });
   }
 }
 
@@ -449,6 +315,63 @@ describe('M8.7d fixes', () => {
     const record = recordsOf(h.relay, wat.slot).at(-1)!;
     expect(record.from).toBe('Ana');
     expect(record.at).toBeGreaterThan(joinedAt + 3000);
+    h.free();
+  }, 120_000);
+
+  it("a late joiner given the slot of a player who left watches too: the leaver's kart is not theirs, and they send nothing (M9.17)", () => {
+    // Two players and six racers, and a friend watching in every racer's slot: all eight held. Then Ben leaves for good.
+    const h = new OnlineHarness(rapier, world, config, [
+      { name: 'Ana', conditions: { delay: 40, jitter: 10, offset: 800 } },
+      { name: 'Ben', conditions: { delay: 50, offset: 90 } },
+    ], { racers: 6, items: true });
+    const [ana, ben] = h.players as [Player, Player];
+    const race = ana.race!;
+    h.until(() => h.now() > race.startAt + 2000, 10_000);
+    for (const name of ['C', 'D', 'E', 'F', 'G', 'H']) h.join({ name, conditions: { delay: 40 } });
+    h.wait(500);
+    ben.running = false;
+    ben.link.close();
+    h.wait(500);
+    const wat = h.join({ name: 'Wat', conditions: { delay: 60, jitter: 10, offset: -2000 } });
+    h.players.push(wat);
+    h.until(() => wat.session !== null, 3000);
+    // The room could give nothing else: a slot of the race's players, though Wat is none of them.
+    expect(wat.slot).toBe(2);
+    expect(race.players).toContain(wat.slot);
+    expect(h.relay.room().members.find((m) => m.slot === 2)).toMatchObject({ name: 'Wat', racing: false });
+    // Long enough for a page that never heard the leaver to count them as gone.
+    h.wait((config.online.fadeAfter + 1) * 1000);
+    const session = wat.session!;
+    expect(session.yours).toBe(-1);
+    expect(session.you()).toBeNull();
+    expect(session.driven().every((d) => !d)).toBe(true);
+    // The leaver's kart is gone from the race's items for everyone, and the rest race on.
+    for (const p of [ana, wat]) expect(p.session!.itemKarts()[1]!.gone, p.name).toBe(true);
+    expect(session.kartsToDraw(wat.link.localNow()).some((kart) => kart.slot === 1)).toBe(true);
+    h.free();
+  }, 120_000);
+
+  it('a player away too long who is given their old slot again, the room being full, is out of the race: nothing is driven for nobody to see (M9.17)', () => {
+    // As above, all eight held, but it is Ben who comes back, his tab hidden past `rejoinWithin`.
+    const h = new OnlineHarness(rapier, world, config, [
+      { name: 'Ana', conditions: { delay: 40 } },
+      { name: 'Ben', conditions: { delay: 50 }, standIn: false },
+    ], { racers: 6, items: true });
+    const [ana, ben] = h.players as [Player, Player];
+    h.until(() => h.now() > ana.race!.startAt + 2000, 10_000);
+    for (const name of ['C', 'D', 'E', 'F', 'G', 'H']) h.join({ name, conditions: { delay: 40 } });
+    h.wait(500);
+    expect(ben.session!.left).toBe(false);
+    ben.running = false;
+    h.wait((config.online.rejoinWithin + 7) * 1000);
+    ben.link.reconnect();
+    h.wait(500);
+    ben.running = true;
+    h.wait(1000);
+    expect(h.relay.room().members.find((m) => m.slot === 2)).toMatchObject({ name: 'Ben', racing: false });
+    expect(ben.session!.left).toBe(true);
+    // Ana, who never left, races on.
+    expect(ana.session!.left).toBe(false);
     h.free();
   }, 120_000);
 

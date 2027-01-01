@@ -1,6 +1,7 @@
 import './world.css';
 import { createCarSound, type SoundStatus } from '../audio/carSound';
 import { countdownFrom, NO_CUES, raceCues, type CueMemory } from '../audio/cues';
+import { hearItems, itemCues, itemSoundSetup, type ItemsHeard } from '../audio/itemSounds';
 import { musicChoice } from '../audio/music';
 import { hearCar, QUIET, soundSetup, type SoundMemory } from '../audio/sound';
 import { chaseStart, type ChaseView } from '../camera/chase';
@@ -21,14 +22,23 @@ import { easeShare, effectShare, fadeSprites, ghostPose, kartPose, packShare, sl
 import type { EffectTextures } from '../render/carView';
 import { speedLines } from '../render/driftEffects';
 import { loadEffectTextures } from '../render/effectTextures';
+import { loadItemModels } from '../render/itemModels';
+import type { ItemsShown } from '../render/itemPlaces';
+import type { ItemModelKind } from '../render/itemShapes';
+import type { KartItemLook } from '../render/kartItems';
+import { itemsAddress, itemsKarts, madeUpItems, type MadeUpItems } from '../render/madeUpItems';
 import { madeUpPack, packAddress, packShown, type MadeUpPack } from '../render/madeUpPack';
+import type { Shape } from '../render/treeShapes';
 import { remoteCar, shownKart, slotColour, type ShownKart } from '../render/remoteKarts';
 import { createFrameMeter, type FrameStats } from '../render/frameMeter';
 import { createWorldView, type PixelCounts, type ViewStats, type WorldView } from '../render/worldView';
-import { createDevices } from '../input/devices';
+import { createDevices, DRIVING_KEYS } from '../input/devices';
 import { RACE_LIGHTS, RESPAWN_FADE, type Rgb } from '../render/palette';
 import { makeInput, NEUTRAL_INPUT, unpackInput, type RawInput } from '../sim/input';
-import { createRacing } from '../sim/racers';
+import { gullArrives, waveArrives, type ItemRules } from '../sim/items/rules';
+import type { BoxSpot, ItemKart, ItemNews, ItemsState } from '../sim/items/types';
+import type { Vec3 } from '../sim/quat';
+import { createRacing, type Racing } from '../sim/racers';
 import type { Rapier } from '../sim/physics/rapier';
 import { hashHandling, packRun, recordRun, unpackRun, type RecordingSim, type RunRecord } from '../sim/record';
 import { raceSteps, type RacePhase } from '../sim/race';
@@ -43,6 +53,10 @@ import { ordinal, placeLine, racerName, runOnOver, standings, yourPlace } from '
 import { bestWrite, cardChoices, dayOf, favouriteRow, isStarred, ownBest, rowWindow, starWrite, versionNote, writeStar, type CardChoice, type Island } from './favourites';
 import { chooseGhost, ghostGap, ghostPlace, ghostRows, saveVerdict, titleTimes, type ChosenGhost } from './ghost';
 import { GAME_NAME } from './gameName';
+import { createItemButton, padInUse } from './itemButton';
+import { itemCard, type TimesTaken } from './itemCard';
+import { createItemCardView, ITEM_CARD_MARKUP } from './itemCardView';
+import { askedItemSeed, countTaken, createItemsShown, drawItemSeed, kartItemLook, networkItemLook } from './raceItems';
 import { countdownLights, raceCard, startNote, type RaceCard } from './raceCard';
 import {
   againstRacers,
@@ -56,6 +70,7 @@ import {
   inRoom,
   linkScreen,
   raceGoesOn,
+  raceMove,
   lobbyPlayers,
   menuFor,
   move,
@@ -64,6 +79,7 @@ import {
   setupAfter,
   steps,
   waitingFor,
+  watchesRace,
   type LobbyRoom,
   type Move,
   type RaceSetup,
@@ -72,13 +88,13 @@ import {
   type SingleRow,
 } from './screens';
 import { createRoom, createServerLink } from './online';
-import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, slotCss, type RoomFollow } from './lobby';
+import { copyLine, followRoom, hostSettings, islandAfter, islandLine, joiningLine, loadedToSend, phaseLine, roomServer, sameRoomSettings, slotCss, type RoomFollow } from './lobby';
 import { createClock } from '../net/clock';
 import { normaliseCode } from '../net/protocol';
 import type { Clock, DrawnKart, KartRecord, Link, LinkStatus, ResultLine, RoomSettings, RoomView } from '../net/types';
 import { createSession, type Session } from '../net/session';
 import type { PerfRoom } from '../testing/perfRoom';
-import { createOnlineDrawing, easeSmoke, endsLine, leadingPlayer, nameTags, onlinePlace, onlineStandings, raceNames, watchedSlot, type WatchChoice } from './onlineRace';
+import { createOnlineDrawing, easeSmoke, endsLine, kartsAway, kartsDrawnAt, leadingPlayer, nameTags, onlinePlace, onlineStandings, raceNames, watchedSlot, type WatchChoice } from './onlineRace';
 import { ghostKey, openStore, type Favourite, type Store } from './store';
 import { needsRebuild, rebuildSim, tunedCopy } from './tuning';
 import { createTuningPanel } from './tuningPanel';
@@ -123,9 +139,23 @@ export interface DriveHandle {
   reset(): void;
   /**
    * The race against the racers (M7.5b), or null in a time trial or free driving: its setup, every kart as it is
-   * (kart 0 yours), their places, their names, and whether the race has stopped running on behind the results.
+   * (kart 0 yours), their places, their names, whether the race has stopped running on behind the results, and its items
+   * (M9.9), null in a race without them.
    */
-  racing(): { setup: RaceSetup; states: CarState[]; places: number[]; names: string[]; over: boolean } | null;
+  racing(): { setup: RaceSetup; states: CarState[]; places: number[]; names: string[]; over: boolean; items: RaceItemsState | null } | null;
+}
+
+/** The items of the race against the racers on the page (M9.9), for browser tests and the console. */
+export interface RaceItemsState {
+  /** The seed they are dealt from: another each race and each restart, or the address's `itemseed=`. */
+  seed: number;
+  /** Where the boxes stand, in the order of `state.boxes`. */
+  boxes: BoxSpot[];
+  state: ItemsState;
+  /** What the view was last given of them (M9.19); null when nothing of them is drawn. */
+  shown: ItemsShown | null;
+  /** Everything that has happened with them since the race began (`Racing.tell`), the oldest first. */
+  news: ItemNews[];
 }
 
 /**
@@ -214,10 +244,33 @@ export interface OnlineHandle {
   /** The online race being run on the page (M8.7d), or null. */
   race(): OnlineRaceState | null;
   /**
+   * That race's items as this page has them (M9.11), karts in field order: where the boxes stand, what is so after the
+   * last step, and what the page last drew of them. Null in a race without them.
+   */
+  items(): { boxes: BoxSpot[]; state: ItemsState; shown: ItemsShown | null } | null;
+  /**
    * Takes no step of the online race and sends nothing for `ms` milliseconds, as a hidden tab draws no frames (developer
    * mode only; the review's hidden host, M8.7d). Its link still hears the room meanwhile, as a hidden tab's does.
    */
   hide(ms: number): void;
+}
+
+/** The race's items as the page has them in one frame (`seeItems`). */
+interface ItemsSeen {
+  /** The items after the last step, and what they go by. */
+  state: ItemsState;
+  rules: ItemRules;
+  /** Every kart as the rules see it, in field order. */
+  karts: ItemKart[];
+  /** Which kart is yours; null while watching. */
+  you: number | null;
+  /** The moment drawn, in steps of the items' clock. */
+  moment: number;
+  /** Where each kart is drawn, in field order; null for one that is not (M9.19). */
+  drawnAt: (Vec3 | null)[];
+  /** Seconds until a gull reaches yours, or null; and a wave (M9.19). */
+  gullIn: number | null;
+  waveIn: number | null;
 }
 
 /** An online race on the page (M8.7d), for browser tests and the console. Karts in field order (room slot order). */
@@ -287,6 +340,7 @@ const TEMPLATE = `
       <p class="world-drift" data-ref="drift" data-testid="world-drift"><span class="world-tier" data-ref="tier" hidden></span><span data-ref="boost"></span></p>
       <p class="world-cancel" data-ref="cancel" data-testid="world-cancel" hidden></p>
     </div>
+${ITEM_CARD_MARKUP}
     <div class="world-card world-lights" data-ref="lights" data-testid="race-lights" aria-hidden="true" hidden>
       <div class="world-light-row"><span class="world-light" data-ref="light1"></span><span class="world-light" data-ref="light2"></span><span class="world-light" data-ref="light3"></span></div>
       <p class="world-start-note" data-ref="startNote" data-testid="race-start-note" hidden></p>
@@ -331,6 +385,8 @@ const TEMPLATE = `
 
 /** The keys for driving, said on the corner card in a race and in free driving. */
 const DRIVING_HINT = 'W or up drives, S or down brakes and reverses, A and D steer, Space or Shift held while steering drifts, R goes back to the last checkpoint.';
+/** Said after them in a race with items (M9.9). */
+const ITEM_HINT = ' E uses an item.';
 /** Whether the ghost is shown or hidden, remembered between visits (M5.3b). */
 const GHOST_SHOWN_KEY = 'seedCircuit.ghostShown';
 /** On a menu card: the keys and the controller's buttons for it (and, in developer mode, the lab's key). */
@@ -340,7 +396,7 @@ const SETTINGS_KEYS = 'Up and down choose, left and right change, Enter picks, E
 /** On the Single player card (M7.5a), whose corner card stands aside. */
 const SINGLE_KEYS = 'Up and down choose, Enter picks, Esc goes back.';
 /** On the Race card (M7.7a). */
-const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers and skill, Enter picks, Esc goes back.';
+const RACE_SETUP_KEYS = 'Up and down choose, left and right change the racers, skill and items, Enter picks, Esc goes back.';
 /** On the Multiplayer card (M8.7c). */
 const MULTIPLAYER_KEYS = 'Up and down choose, Enter picks, Esc goes back. Type your name and a room’s code in their boxes.';
 /** On the name card a room's link opens with no name kept (M8.7c). */
@@ -349,8 +405,8 @@ const NAME_KEYS = 'Type your name, then Enter joins. Esc goes back.';
 const HOST_KEYS = 'Up and down choose, left and right change: on Island they pick a favourite, and Enter makes a new island. C copies the link; Esc to leave.';
 /** On everyone else's lobby (M8.7c). */
 const GUEST_KEYS = 'C copies the link; Esc to leave.';
-/** The corner card in an online race (M8.7d): Esc opens the room's card, and the race goes on under it. */
-const ONLINE_KEYS = `${DRIVING_HINT} Esc opens the room’s card (the race goes on), M mutes.`;
+/** The corner card in an online race (M8.7d), after the driving keys: Esc opens the room's card, and the race goes on under it. */
+const ONLINE_KEYS = ' Esc opens the room’s card (the race goes on), M mutes.';
 /** `drive.run` and `drive.replay` in an online race (M8.7d): it is stepped by the shared clock, never at once. */
 const ONLINE_NOT_RUN = 'An online race is stepped by the shared clock, not at once: drive it with standin= (with dev=1)';
 /** The corner card on the online results (M8.7d): Esc does nothing there, and everyone goes back to the room by themselves. */
@@ -397,7 +453,9 @@ const NEXT_VIEW: Record<CameraMode, string> = { chase: 'Drive', fly: 'Fly the la
  * `mode=race` to race at once (M4.2c): the car held through a 3-second countdown, then 3 laps timed; `mode=free` to drive with no clock;
  * `mode=racers` to race the computer racers at once (M7.5a), with `racers=1` to `7`, `skill=easy`, `normal` or `hard`,
  * `grid=1` and on (your place, 1 the front) and `standin=easy`, `normal` or `hard` (your kart driven by a racer of that
- * skill, M7.6, for `npm run perf`).
+ * skill, M7.6, for `npm run perf`), and `items=1` or `items=0` with item boxes or without (M9.7);
+ * `itemseed=7` to deal the items of every race against the racers from that seed (M9.9, for tests: 0 to 4294967295),
+ * which otherwise is another each race and each restart.
  */
 export function mountWorldPage(root: HTMLElement): ViewHandle {
   root.innerHTML = TEMPLATE;
@@ -417,6 +475,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const look = params.get('look') ?? '';
   // M8.7b's test address, with `dev=1` only: `look=pack` (`names=1`, `fade=N`, `watch=N`), made-up karts from the network.
   const pack = packAddress(params, dev);
+  // M9.5's, the same way: `look=items` (`view=far` or `view=tunnel`, `you=bubble`, `hit`, `gust` or `gale`), a made-up race's item boxes, items and friends.
+  const itemsScene = itemsAddress(params, dev);
   const at = params.get('at') ?? '';
   const startLap = Number(params.get('lap') ?? '0');
   const askedTime = parseClock(params.get('time') ?? '');
@@ -516,6 +576,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   };
   /** The drift effects' pictures, once loaded: kept, so a view rebuilt for another quality level has them too. */
   let effectTextures: EffectTextures | null = null;
+  /** The item boxes' and items' own shapes, once loaded (M9.5): kept the same way. */
+  const itemModels = new Map<ItemModelKind, Shape>();
   /** Builds the 3D view for a quality level, with the parts the address asked for. */
   // `shadowSky=0.5` tries another share of the sky's light for shadows to take, for judging by eye.
   const askedSky = Number(params.get('shadowSky'));
@@ -531,6 +593,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     made.setShadowsShown(shownParts.shadows);
     made.setBloom(shownParts.bloom);
     if (effectTextures) made.setEffectTextures(effectTextures);
+    for (const [kind, shape] of itemModels) made.setItemModel(kind, shape);
     document.body.dataset.worldQuality = level;
     return made;
   };
@@ -555,6 +618,23 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         // The effects are still drawn, as soft dots.
         document.body.dataset.effects = 'failed';
       });
+  };
+  /**
+   * The item boxes' and items' model files (M9.5), fetched beside the effects' pictures and for the same reason: nothing
+   * the title waits for grows. Until each is in, and for good if it never comes, its plain stand-in is drawn.
+   */
+  document.body.dataset.itemModels = 'loading';
+  let itemsAsked = false;
+  const loadItems = (): void => {
+    if (itemsAsked) return;
+    itemsAsked = true;
+    void loadItemModels(import.meta.env.BASE_URL, (kind, shape) => {
+      itemModels.set(kind, shape);
+      // A still page is drawn again only for a model on show: a frame drawn in software takes a second or more in the tests.
+      if (view.setItemModel(kind, shape)) dirty = true;
+    }).then((missing) => {
+      document.body.dataset.itemModels = missing.length === 0 ? 'ready' : `missing ${missing.sort().join(' ')}`;
+    });
   };
   // Ghosts and favourites (M5.2): kept by the browser, or in memory if it refuses; `data-storage` says which.
   document.body.dataset.storage = 'opening';
@@ -607,6 +687,24 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   let sim: Sim | null = null;
   /** The race against the racers being driven (M7.5b), or null: the same simulation as `sim`, with every kart. */
   let field: FieldSim | null = null;
+  /**
+   * That race itself, for its items (M9.9): null without racers, `racing.items()` null in a race without items. With it,
+   * the seed its items are dealt from, and all that has happened with them (`Racing.tell`).
+   */
+  let racing: Racing | null = null;
+  let itemSeed = 0;
+  let itemNews: ItemNews[] = [];
+  /** The items as the page has them this frame (`seeItems`), of this race or an online one (M9.11); null in a drive without items. */
+  let itemsSeen: ItemsSeen | null = null;
+  /** What turns them into what the view draws, made once a race. */
+  let itemsShown: ReturnType<typeof createItemsShown> | null = null;
+  /** What the view was last given of them; null for none. */
+  let itemsDrawn: ItemsShown | null = null;
+  /** How often you have taken each item on this visit: the card says what one does the first few times. */
+  let timesTaken: TimesTaken = {};
+  /** The items as last heard (`hearItems`), null while nothing of them is. */
+  let itemsHeard: ItemsHeard | null = null;
+  const wantedItemSeed = askedItemSeed(params);
   /** The lap's length of the island shown, for the places. */
   let lapLength = 0;
   /**
@@ -622,6 +720,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           racers: asked.racers ?? settings.racers,
           skill: asked.skill ?? settings.skill,
           yourSlot: drawSlot((asked.racers ?? settings.racers) + 1),
+          items: asked.items ?? settings.items,
           ...(asked.standIn ? { standIn: asked.standIn } : {}),
         }
       : null;
@@ -704,6 +803,25 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   showSound();
   /** The keyboard and any controller. Keys drive only in the driving view. */
   const devices = createDevices(window, config.input, () => mode === 'chase' && steps(screen));
+  /** The item button (M9.9): a tap kept until a step has used it, heard as the key goes down, as one may be up again by the next frame. */
+  const itemButton = createItemButton();
+  /** Whether a controller was used last, not the keys: the item card names its button. */
+  let padLast = false;
+  /** What the driver asks for this frame, in a race with items: a tap on the item button is kept until a step has used it (M9.9; `itemButton.taken` after the steps). */
+  const readWithItems = (): ReturnType<typeof devices.read> => {
+    const read = devices.read();
+    read.item = itemButton.read(read.item);
+    if (typeof navigator.getGamepads === 'function' && padInUse(navigator.getGamepads(), config.input)) padLast = true;
+    return read;
+  };
+  window.addEventListener('keydown', (event) => {
+    if (!DRIVING_KEYS.has(event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
+    padLast = false;
+    const focus = document.activeElement;
+    if (focus instanceof HTMLInputElement || focus instanceof HTMLButtonElement) return;
+    if (event.code === 'KeyE' && !event.repeat && mode === 'chase' && steps(screen)) itemButton.press();
+  });
+  const itemCardView = createItemCardView(ref('item'), import.meta.env.BASE_URL);
   /** Whether the car is drawn in the views other than driving: in the close view of it, or once it has been driven. */
   let lookingAtCar = false;
   let driven = false;
@@ -793,7 +911,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    * The racers (M7.5b), drawn when the car is, in their colours with the drift's effects, faded with the distance from the
    * camera (`render.racers`: whole to 20 m, none from 100 m, where none are worked out).
    */
-  const drawRacers = (others: readonly CarState[], smoke: readonly number[]): void => {
+  const drawRacers = (others: readonly CarState[], smoke: readonly number[], looks: readonly (KartItemLook | undefined)[]): void => {
     const trails = driving.othersRecent();
     const moment = driving.moment();
     const { effectsFull, effectsWithin } = tuned.render.racers;
@@ -801,7 +919,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       others.map((state, k) => {
         const away = Math.hypot(state.position.x - shownEye.x, state.position.y - shownEye.y, state.position.z - shownEye.z);
         const share = shownParts.effects ? effectShare(away, effectsFull, effectsWithin) : 0;
-        const pose = kartPose(state, tuned, share > 0 ? (trails[k] ?? []) : [], moment ?? state.step);
+        const pose = kartPose(state, tuned, share > 0 ? (trails[k] ?? []) : [], moment ?? state.step, looks[k + 1]);
         return fadeSprites(thinSmoke(pose, smoke[k + 1] ?? 1), share);
       }),
     );
@@ -828,10 +946,79 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     view.setKarts(packShown(packMade.pack, restingKart, tuned, shownEye));
     view.setNames(packMade.pack.tags, config.online.tagRange);
   };
-  /** The watching camera on the made-up kart `watch=N` names, or null. */
+  /** The made-up race's items (M9.5, `look=items` with `dev=1`), and the friends among them; none in a tunnel on an island without one. */
+  let itemsMade: { world: WorldResult; items: MadeUpItems | null } | null = null;
+  const drawMadeUpItems = (): void => {
+    if (!itemsScene || !shown || !restingKart) return;
+    if (itemsMade?.world !== shown) itemsMade = { world: shown, items: madeUpItems(shown, tuned, itemsScene.view) };
+    view.setKarts(itemsMade.items ? itemsKarts(itemsMade.items, restingKart, tuned, shownEye) : []);
+    view.setItems(itemsMade.items?.shown ?? null);
+  };
+  /**
+   * Looks at the race's items (M9.9), once a frame after its steps: the race against the racers' or the online race's
+   * (M9.11). Everything that draws or sounds them reads this (`itemsSeen`), so the karts are asked of the physics here
+   * alone, never by a redraw between frames (as when the page is hidden). `local` is the page's clock the frame's karts
+   * are drawn at.
+   */
+  const seeItems = (local = performance.now()): void => {
+    const run = onlineRun();
+    const race = run ?? racing;
+    const state = race?.items();
+    const rules = race?.itemRules;
+    if (!race || !state || !rules) {
+      itemsSeen = null;
+      return;
+    }
+    const you = run ? (run.left || run.yours < 0 ? null : run.yours) : 0;
+    const was = itemsSeen;
+    // Nothing of them changes but by a step, and every step gives a new state.
+    const karts = was?.state === state ? was.karts : race.itemKarts();
+    // Online the items' clock is the shared clock's step, not the field's: they part when a page is reloaded or hidden.
+    const moment = run ? state.clock - 1 + run.blend(local) : (driving.moment() ?? state.clock);
+    const drawnAt = run
+      ? kartsDrawnAt(run.slots, run.yours, onlineDrawing.shown()?.position ?? null, drawnNow)
+      : [driving.shown() ?? null, ...driving.others()].map((kart) => kart && kart.position);
+    itemsSeen = {
+      state,
+      rules,
+      karts,
+      you,
+      moment,
+      drawnAt,
+      gullIn: you === null ? null : gullArrives(state, you, karts, rules),
+      waveIn: you === null ? null : waveArrives(state, you, karts, rules),
+    };
+    if (you !== null) timesTaken = countTaken(timesTaken, was?.state.karts[you] ?? null, state.karts[you]!);
+    // An online race's session has its own use for the news.
+    if (!run && racing) itemNews.push(...racing.tell());
+  };
+  /**
+   * The race's items (M9.9), drawn at the moment the karts are: the boxes and what lies on the road, the card in the bottom
+   * left while you drive (none while watching, M9.11), and what they do to each kart's look, given back for the karts'
+   * poses, in field order: online a kart from the network's at its own moment.
+   */
+  const drawItems = (now: ItemsSeen | null): (KartItemLook | undefined)[] => {
+    itemsDrawn = now && itemsShown ? itemsShown(now.state, now.moment, now.karts, now.drawnAt) : null;
+    if (!itemsScene) view.setItems(itemsDrawn);
+    const yours = now && now.you !== null ? now.state.karts[now.you]! : null;
+    itemCardView.show(now && yours && mode === 'chase' ? itemCard(yours, now.state.clock, tuned.sim.stepsPerSecond, now.gullIn, timesTaken, padLast ? 'LB' : 'E', tuned, now.waveIn) : null);
+    if (!now) return [];
+    const run = onlineRun();
+    const behind = run?.behind();
+    return now.state.karts.map((kart, k) => {
+      const effect = run && k !== now.you ? drawnNow.find((one) => one.slot === run.slots[k])?.effect : undefined;
+      return effect === undefined
+        ? kartItemLook(kart, now.moment, now.rules, tuned.render.items)
+        : networkItemLook(kart, effect, now.moment - (behind?.[k] ?? 0), now.rules, tuned.render.items);
+    });
+  };
+  /** The watching camera on the made-up kart `watch=N` names (or the made-up items' own, in a tunnel), or null. */
   let packWatching: Watching | null = null;
   const packWatch = (): ChaseView | null => {
-    const kart = pack?.watch && packMade ? packMade.pack.karts.find((made) => made.slot === pack.watch) : undefined;
+    const kart =
+      pack?.watch && packMade
+        ? packMade.pack.karts.find((made) => made.slot === pack.watch)
+        : itemsMade?.items?.karts.find((made) => made.kart.slot === itemsMade?.items?.watch)?.kart;
     if (!kart) return null;
     packWatching = watchFrame(packWatching, kart.slot, kart, 0, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
     return packWatching.view;
@@ -843,9 +1030,10 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   /**
    * The karts from the network in an online race (M8.7d; the last `Session.kartsToDraw`, `drawnNow`), as M8.7b draws them:
    * in their slots' colours with their effects and trails, the smoke of a pack thinned; name tags over the players'
-   * karts. Gives them, for the view's `setKarts` after your own, and your kart's share of its smoke.
+   * karts; with what the race's items do to each (`looks`, in field order, M9.11). Gives them, for the view's `setKarts`
+   * after your own, and your kart's share of its smoke.
    */
-  const onlineKarts = (run: Session, you: CarState | null): { others: (ShownKart | null)[]; yourSmoke: number } => {
+  const onlineKarts = (run: Session, you: CarState | null, looks: readonly (KartItemLook | undefined)[]): { others: (ShownKart | null)[]; yourSmoke: number } => {
     const local = performance.now();
     const seconds = onlineDrawnAt === null ? 0 : Math.max(0, (local - onlineDrawnAt) / 1000);
     onlineDrawnAt = local;
@@ -867,7 +1055,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const others = resting
       ? karts.map((kart) => {
           const trail = shownParts.effects ? onlineDrawing.trail(kart, at).map(({ step, kart: then }) => drawable(step, then)) : [];
-          const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at);
+          const one = shownKart(kart, Math.floor(at), resting, tuned, shownEye, trail, onlineSmoke.get(kart.slot) ?? 1, at, looks[run.kartOf(kart.slot)]);
           return one && !shownParts.effects ? { ...one, pose: { ...one.pose, sprites: [] } } : one;
         })
       : [];
@@ -928,11 +1116,13 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const state = online ? onlineDrawing.shown() : sim && (mode === 'chase' || lookingAtCar || driven) ? carState() : null;
     const others = state && field && !online ? driving.others() : [];
     const smoke = state && !online ? packShares([state, ...others]) : [];
-    const net = online ? onlineKarts(online, state) : null;
+    // The items of a race against the racers (M9.9) while its karts are drawn, or of an online race, a watcher's too (M9.11).
+    const looks = drawItems(online || state ? itemsSeen : null);
+    const net = online ? onlineKarts(online, state, looks) : null;
     const yourSmoke = net ? net.yourSmoke : (smoke[0] ?? 1);
     const trail = online ? onlineDrawing.recent() : driving.recent();
     const drawnAt = online ? onlineDrawing.moment() : driving.moment();
-    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step), yourSmoke) : null;
+    const pose = state ? thinSmoke(kartPose(state, tuned, trail, drawnAt ?? state.step, itemsScene?.you ?? looks[online ? online.yours : 0]), yourSmoke) : null;
     const yourPose = pose && !shownParts.effects ? { ...pose, sprites: [] } : pose;
     if (online && net) {
       // Online your kart is in your room slot's colour, as the others see it (slot 1 the kart's own): drawn first among the
@@ -946,8 +1136,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     } else {
       view.setCar(yourPose);
     }
-    drawRacers(others, smoke);
+    drawRacers(others, smoke, looks);
     drawPack();
+    drawMadeUpItems();
     if (online) drawWatchCard(online);
     // How many of the effects' sprites are drawn with the car, for the tests.
     const effectSprites = String(pose && shownParts.effects ? pose.sprites.length : 0);
@@ -997,6 +1188,12 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     sim?.free();
     sim = null;
     field = null;
+    racing = null;
+    itemsShown = null;
+    itemsSeen = null;
+    itemNews = [];
+    itemsHeard = null;
+    itemButton.clear();
     cancelSeen = null;
     driving.setSim(null);
     delete document.body.dataset.driveStep;
@@ -1008,7 +1205,14 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     dropSim();
     lapLength = world.track.candidates[world.track.winnerIndex]!.line.length;
     // A race against the racers (M7.5b): every kart in one field, the racers driven inside its step.
-    field = againstRacers(screen) && raceSetup ? fieldSim(createRacing(engine, world, tuned, raceSetup)) : null;
+    // Its items are dealt from a seed the page draws for each race and each restart (M9.9), or the address's.
+    if (againstRacers(screen) && raceSetup) {
+      const { items, ...setup } = raceSetup;
+      itemSeed = wantedItemSeed ?? drawItemSeed(Math.random);
+      racing = createRacing(engine, world, tuned, items ? { ...setup, items: { seed: itemSeed } } : setup);
+      if (racing.itemRules) itemsShown = createItemsShown(world, racing.itemRules, tuned.sim.progress);
+    }
+    field = racing && fieldSim(racing);
     // A race only on the race's screen: the title, free driving and the rest drive with no clock.
     const made = field ?? createSim(engine, world, tuned, { race: screen.name === 'race' });
     // A race is recorded from its first step (M5.4a): it may become the player's ghost. A race started with tuned
@@ -1024,6 +1228,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     driving.setSim(sim);
     document.body.dataset.driveMs = (performance.now() - started).toFixed(0);
     document.body.dataset.driveStep = String(sim.state().step);
+    seeItems();
     drawCar();
   };
   /** Builds the simulation of a world that has just been shown, unless another island has been asked for meanwhile. */
@@ -1040,6 +1245,8 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   const afterEngine = (world: WorldResult): void => {
     loadEffects();
+    loadItems();
+    itemCardView.loadIcons();
     if (shown === world && (screen.name === 'title' || screen.name === 'race') && !againstRacers(screen)) askBot(world);
   };
   /** Whether a car setting has been moved on the tuning panel since the simulation was last built, and how many times it has been. */
@@ -1106,9 +1313,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           : menuFor(screen).length > 0
           ? menuHint
           : screen.name === 'race'
-            ? `${DRIVING_HINT}${screen.racers ? '' : ' G shows or hides the ghost.'} Esc pauses, M mutes.`
+            ? `${DRIVING_HINT}${screen.racers ? (raceSetup?.items ? ITEM_HINT : '') : ' G shows or hides the ghost.'} Esc pauses, M mutes.`
             : screen.name === 'online'
-              ? ONLINE_KEYS
+              ? `${DRIVING_HINT}${room?.race()?.items ? ITEM_HINT : ''}${ONLINE_KEYS}`
               : screen.name === 'watching'
                 ? WATCH_KEYS
                 : hints[mode];
@@ -1152,7 +1359,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     view.setWaveTime(waveClock);
     view.setCloudTime(waveClock);
     view.setGrassTime(waveClock);
-    if (shown) view.load(shown);
+    if (shown) view.load(shown, roomAt);
     drawCar();
     setTime(hour);
     renderControls();
@@ -1212,6 +1419,22 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     }
   };
   /**
+   * The items' sounds for this frame (M9.9, `itemSounds.ts`): what has happened with them since the frame before, near
+   * you or yours, or near the kart watched in an online race (M9.11); nothing while paused, on a card or behind the
+   * results, and the frame after is then a first.
+   */
+  const itemSoundFrame = (): void => {
+    const now = (steps(screen) || screen.name === 'watching') && mode === 'chase' && !building ? itemsSeen : null;
+    if (!now) {
+      itemsHeard = null;
+      return;
+    }
+    const setup = itemSoundSetup(tuned);
+    const heard = hearItems(itemsHeard, { state: now.state, you: now.you, away: kartsAway(now.drawnAt, shownEye), gullIn: now.gullIn, waveIn: now.waveIn }, setup);
+    for (const cue of itemCues(itemsHeard, heard, setup)) sound.playFile(cue.sound, undefined, cue.gain);
+    itemsHeard = heard;
+  };
+  /**
    * The music for this frame (`musicChoice`; M6.4h, M6.4i): the island's own track behind the title and while driving,
    * lowered under the countdown and paused, gone from the finish line; MintoDog's Best loop on the results card.
    */
@@ -1253,13 +1476,19 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const run = onlineRun();
     if (!run || building) return;
     const local = performance.now();
-    if (local >= hiddenUntil) run.frame(local, screen.name === 'online' ? makeInput(devices.read()) : NEUTRAL_INPUT);
-    const racing = run.yours >= 0 && !run.left;
-    const after = racing ? run.states()[run.yours]! : null;
-    const before = racing ? run.previous()[run.yours]! : null;
+    // Your item button (M9.11), as in a race against the racers: the session steps when it is time to, not every frame.
+    const driven = screen.name === 'online';
+    const button = driven && run.itemRules !== null;
+    const input = driven ? makeInput(button ? readWithItems() : devices.read()) : NEUTRAL_INPUT;
+    const clock = run.items()?.clock;
+    if (local >= hiddenUntil) run.frame(local, input);
+    if (button) itemButton.taken(run.items()?.clock !== clock);
+    const inRace = run.yours >= 0 && !run.left;
+    const after = inRace ? run.states()[run.yours]! : null;
+    const before = inRace ? run.previous()[run.yours]! : null;
     onlineDrawing.frame(before, after, run.blend(local), seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt);
     drawnNow = run.kartsToDraw(local);
-    if (!racing) {
+    if (!inRace) {
       watchChoice = watchedSlot(
         watchChoice,
         drawnNow.map((kart) => kart.slot),
@@ -1268,10 +1497,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       const kart = drawnNow.find((one) => one.slot === watchChoice?.slot);
       watchCamera = kart ? watchFrame(watchCamera, kart.slot, kart, seconds, groundAt, chaseFor(tuned.camera.chase, settings), roomAt) : null;
     }
+    seeItems(local);
     drawCar();
     if (screen.name === 'onlineResults') renderOnlineStandings();
     // "Finished" shown for its two seconds, then the results (M4.4), while the race goes on for the others.
-    const race = racing ? run.you()?.race : null;
+    const race = inRace ? run.you()?.race : null;
     if (race?.phase === 'finished' && race.finishedSteps >= raceSteps(tuned.sim.race, tuned.sim.stepsPerSecond).finishedFor) act('finished');
   };
 
@@ -1308,16 +1538,30 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     // Driving: the fixed-step loop takes its own measure of the frame (at most five steps), unless the picture is held still.
     // Paused, on the title and on the results, no step is taken and nothing pressed is recorded.
     // An online race (M8.7d) is stepped by its session on the shared clock instead (`onlineFrame`).
-    if (steps(screen) && !raceGoesOn(screen) && mode === 'chase' && sim && !building && driving.frame(gap / 1000, makeInput(devices.read()), !holdStill, groundAt, roomAt)) drawCar();
+    if (steps(screen) && !raceGoesOn(screen) && mode === 'chase' && sim && !building) {
+      const withItems = racing?.itemRules != null;
+      const read = withItems ? readWithItems() : devices.read();
+      const before = driving.latest()?.step;
+      const changed = driving.frame(gap / 1000, makeInput(read), !holdStill, groundAt, roomAt);
+      if (withItems) {
+        itemButton.taken(driving.latest()?.step !== before);
+        seeItems();
+      }
+      if (changed) drawCar();
+    }
     onlineFrame(seconds);
     // After you finish a race against the racers, it runs on behind the results card, sped up, until every kart has
     // finished or a minute of race time has gone since you did (M7.5b); the list fills in as they cross the line.
     if (screen.name === 'results' && field && !building && !runOnOver(driving.latestAll(), tuned.sim.stepsPerSecond, config.racers.results.after)) {
-      if (driving.frame(gap / 1000, NEUTRAL_INPUT, !holdStill, groundAt, roomAt, config.racers.results.speed, config.racers.results.budget)) drawCar();
+      if (driving.frame(gap / 1000, NEUTRAL_INPUT, !holdStill, groundAt, roomAt, config.racers.results.speed, config.racers.results.budget)) {
+        seeItems();
+        drawCar();
+      }
     }
     if (screen.name === 'results' && field) renderStandings();
     checkFinished();
     cueFrame();
+    itemSoundFrame();
     hearFrame();
     musicFrame();
     // Behind the title and results cards the camera circles the island by itself.
@@ -2706,7 +2950,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
   const sendRoomSettings = (next: RoomSettings): void => {
     const now = room?.view()?.settings;
     if (!room || !now) return;
-    if (now.seed === next.seed && now.version === next.version && now.racers === next.racers && now.skill === next.skill) return;
+    if (sameRoomSettings(now, next)) return;
     room.setSettings(next);
   };
   /** The host's Start race: the server starts the race once everyone has the island (or after 15 s) and says "go". */
@@ -2777,6 +3021,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     onlineDrawnAt = null;
     drawnNow = [];
     tagsNow = [];
+    itemsSeen = null;
+    itemsHeard = null;
+    itemButton.clear();
     startSession();
   }
   /**
@@ -2793,21 +3040,26 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const rejoin = rejoinRecord;
     rejoinRecord = null;
     session = createSession(rapier, shown, config, roomWire, {
-      // A late joiner given a racer's slot (the room had no other free) watches: the session gives a kart only to a
-      // player of the race, so the racer running on in that slot is not theirs.
+      // A late joiner given a racer's slot, or a leaver's (the room had no other free), watches: the session gives a kart
+      // only to a player of the race whom the room does not have watching (M9.19), so the kart in that slot is not theirs.
       slot,
+      watching: watchesRace(slot, room.view()?.players ?? []),
       host: room.host(),
       race,
       clock: roomClock,
       ...(rejoin ? { rejoin } : {}),
       ...(dev && asked.standIn ? { standIn: asked.standIn } : {}),
     });
-    document.body.dataset.onlineRace = race.players.includes(slot) ? 'racing' : 'watching';
+    itemsShown = session.itemRules && createItemsShown(shown, session.itemRules, config.sim.progress);
+    document.body.dataset.onlineRace = session.yours >= 0 ? 'racing' : 'watching';
   }
   /** Off the race's screens: the session freed, the karts from the network and their tags gone. */
   function endOnline(): void {
     if (session) session.free();
     session = null;
+    itemsShown = null;
+    itemsSeen = null;
+    itemsHeard = null;
     rejoinRecord = null;
     watchChoice = null;
     watchCamera = null;
@@ -2839,7 +3091,9 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
     const results = run?.results ?? raceResults;
     // Your row: your kart's, none while watching (a watcher's slot may be a racer's: the session gives it no kart).
     const slot = room?.slot() ?? -1;
-    const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : room?.race()?.players.includes(slot) ? slot : -1;
+    const race = room?.race();
+    const raced = race != null && raceMove(race, slot, room?.view()?.players ?? []) === 'go';
+    const yourSlot = run ? (run.yours >= 0 ? run.slots[run.yours]! : -1) : raced ? slot : -1;
     const sps = config.sim.stepsPerSecond;
     const rows = run
       ? onlineStandings(
@@ -2970,6 +3224,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
       }
     } else if (m === 'pause') {
       devices.release();
+      itemButton.clear();
     } else if (m === 'quit' || m === 'finished' || m === 'loaded') {
       // A race against the racers saves no ghost and sets no island best (M7.5a).
       if (m === 'finished' && !againstRacers(screen)) saveRace();
@@ -3029,7 +3284,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
    */
   async function openPerfRoom(code: string, seed: number): Promise<void> {
     const { createPerfRoom } = await import('../testing/perfRoom');
-    const made = createPerfRoom(config, { seed, version: GENERATOR_VERSION, code, localNow: performance.now() });
+    const made = createPerfRoom(config, { seed, version: GENERATOR_VERSION, code, localNow: performance.now(), items: asked.items ?? settings.items });
     perfRoom = made;
     window.setInterval(() => {
       if (rapier && shown && !building) made.prepare(rapier, shown);
@@ -3074,6 +3329,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         const state = driving.run(count, makeInput(raw));
         // Drawn at once, with no step of the page's own and the camera straight behind the car.
         driving.frame(0, makeInput({}), false, groundAt, roomAt);
+        seeItems();
         drawCar();
         checkFinished();
         aimCamera();
@@ -3088,6 +3344,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
         let state = sim.state();
         for (const packed of inputs) state = driving.run(1, unpackInput(packed));
         driving.frame(0, makeInput({}), false, groundAt, roomAt);
+        seeItems();
         drawCar();
         checkFinished();
         aimCamera();
@@ -3104,6 +3361,7 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
               places: field.places(),
               names: field.states().map((_, k) => racerName(k)),
               over: runOnOver(field.states(), tuned.sim.stepsPerSecond, config.racers.results.after),
+              items: racing?.itemRules ? { seed: itemSeed, boxes: racing.itemRules.boxes, state: racing.items()!, shown: itemsDrawn, news: [...itemNews] } : null,
             }
           : null,
     },
@@ -3169,6 +3427,11 @@ export function mountWorldPage(root: HTMLElement): ViewHandle {
           drawn: drawnNow.map((kart) => ({ slot: kart.slot, position: vec(kart.position), fade: kart.fade })),
           tags: [...tagsNow],
         };
+      },
+      items: () => {
+        const run = onlineRun();
+        const state = run?.items();
+        return run?.itemRules && state ? { boxes: run.itemRules.boxes, state, shown: itemsDrawn } : null;
       },
       hide: (ms) => {
         if (dev) hiddenUntil = performance.now() + ms;

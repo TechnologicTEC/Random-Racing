@@ -31,7 +31,7 @@ describe('the car view', () => {
   it('draws a body, four wheels, and one mesh of sprites for each kind of effect', () => {
     const car = createCarView(config.render.car);
     expect(lit(car)).toHaveLength(5);
-    expect(sprites(car)).toHaveLength(5);
+    expect(sprites(car)).toHaveLength(6);
     car.dispose();
   });
 
@@ -50,9 +50,9 @@ describe('the car view', () => {
     const car = createCarView(config.render.car);
     const additive = sprites(car).filter((mesh) => (mesh.material as THREE.Material).blending === THREE.AdditiveBlending);
     const blended = sprites(car).filter((mesh) => (mesh.material as THREE.Material).blending === THREE.NormalBlending);
-    // The smoke alone is see-through, not light.
+    // The smoke and the wind (M9.5) alone are see-through, not light.
     expect(additive).toHaveLength(4);
-    expect(blended).toHaveLength(1);
+    expect(blended).toHaveLength(2);
     for (const mesh of sprites(car)) expect((mesh.material as THREE.Material).depthWrite).toBe(false);
     car.set(STILL);
     for (const mesh of sprites(car)) expect(mesh.visible).toBe(false);
@@ -95,7 +95,7 @@ describe('the car view', () => {
     car.set(streak);
     car.warm(true);
     expect(car.object.visible).toBe(true);
-    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(5);
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(6);
     expect(car.glowing()).toBe(true);
     // Drawn wherever the camera looks, so the body's shaders are built too (for the bloom's picture as for the screen).
     for (const mesh of meshes(car.object)) expect(mesh.frustumCulled).toBe(false);
@@ -115,6 +115,37 @@ describe('the car view', () => {
     expect(car.object.visible).toBe(true);
     car.warm(false);
     expect(car.object.visible).toBe(false);
+    expect(car.glowing()).toBe(false);
+    car.dispose();
+  });
+
+  it('turns the kart, wheels and all, on the spot in a spin-out, and leaves its effects where they were (M9.5)', () => {
+    const car = createCarView(config.render.car);
+    const smoke: KartPose['sprites'][number] = { kind: 'smoke', at: { x: 0, y: 0, z: 3 }, axis: { x: 0, y: 0, z: 0 }, width: 1, length: 1, colour: [1, 1, 1], alpha: 1 };
+    const wheels = STILL.wheels.map((wheel, k) => ({ ...wheel, at: { x: k % 2 === 0 ? -0.6 : 0.6, y: 0, z: k < 2 ? -0.8 : 0.8 } }));
+    const place = (mesh: THREE.Object3D) => mesh.getWorldPosition(new THREE.Vector3());
+    car.set({ ...STILL, wheels, sprites: [smoke] });
+    car.object.updateMatrixWorld(true);
+    const before = place(lit(car)[1]!);
+    car.set({ ...STILL, wheels, sprites: [smoke], spun: Math.PI / 2 });
+    car.object.updateMatrixWorld(true);
+    const after = place(lit(car)[1]!);
+    // A quarter turn to the left: the front left wheel goes to the left rear.
+    expect(after.x).toBeCloseTo(before.z, 6);
+    expect(after.z).toBeCloseTo(-before.x, 6);
+    const puff = sprites(car).find((mesh) => mesh.visible)!;
+    expect(puff.matrixWorld.equals(car.object.matrixWorld)).toBe(true);
+    // Back as it was once nothing acts on it.
+    car.set({ ...STILL, wheels, sprites: [] });
+    car.object.updateMatrixWorld(true);
+    expect(place(lit(car)[1]!).distanceTo(before)).toBeLessThan(1e-9);
+    car.dispose();
+  });
+
+  it('does not glow for the wind alone', () => {
+    const car = createCarView(config.render.car);
+    car.set({ ...STILL, sprites: [{ kind: 'wind', at: { x: 1, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 1 }, width: 0.1, length: 0.5, colour: [1, 1, 1], alpha: 0.5 }] });
+    expect(sprites(car).filter((mesh) => mesh.visible)).toHaveLength(1);
     expect(car.glowing()).toBe(false);
     car.dispose();
   });

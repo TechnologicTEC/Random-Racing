@@ -6,6 +6,7 @@
  * an argument, which keeps generation pure and easy to test.
  */
 
+import type { ItemKind } from './sim/items/types';
 import type { CloudCover, CoastKind, LandformKind, LayoutStyle, ReliefKind, RouteKind, TreeKind, WidthKind, WoodsKind } from './gen/types';
 
 export { GENERATOR_VERSION } from './gen/version';
@@ -1160,6 +1161,55 @@ export interface RenderConfig {
    */
   racers: { effectsFull: number; effectsWithin: number; pack: { near: number; ease: number } };
   online: OnlineViewConfig;
+  /** The item boxes, the items and what they do to how a kart looks (M9.5). */
+  items: ItemsLook;
+}
+
+/**
+ * How the power-ups are drawn (M9.5). Metres, and simulation steps (60 a second), since everything here moves by the
+ * step and never by a clock.
+ */
+export interface ItemsLook {
+  /** A box stands `gap` clear of the road, turning `turn` radians a step; taken, it swells by `swell` and is gone in `pop` steps; back, it grows over `grow` steps. */
+  box: { gap: number; turn: number; pop: number; swell: number; grow: number };
+  /** Something newly on the road grows from nothing over this many steps. */
+  appear: number;
+  /** Seaweed lies this far into the road, so no frond floats. */
+  seaweed: { sink: number };
+  /** A coconut's middle is its `radius` up; it rolls `roll` radians a step: slower than it goes, which would flicker. */
+  coconut: { radius: number; roll: number };
+  /**
+   * A gull flies `height` over the road, rising and falling by `bob`; its wings beat once in `beat` steps, each turned
+   * between `low` and `high` radians about its shoulder from how the model holds it, `shoulder` metres from its middle
+   * (the Parrot's too: they share a shader).
+   */
+  gull: { height: number; bob: number; beat: number; high: number; low: number; shoulder: number };
+  /** A crab scuttles (M9.15): up by `bob` and down again once in `step` steps, tilting `sway` radians to one side and then the other. */
+  crab: { step: number; bob: number; sway: number };
+  /**
+   * A conch's blast (M9.15), as far (`radius`) and as long (`life`, in steps) as the rules' own (`items.conch`, held to it
+   * by a test): the shell held `height` over the road at its kart, shrinking away in its last `fall` steps; and a ring
+   * on the road that spreads from `from` metres to the whole radius over `grow` steps, then fades there.
+   */
+  conch: { radius: number; life: number; height: number; fall: number; ring: { from: number; grow: number } };
+  /** A parrot flies as a gull does (M9.15). */
+  parrot: { height: number; bob: number; beat: number; high: number; low: number };
+  /** A big wave (M9.15): `height` high, `half` metres either side where it is not told the road's own, rocking `roll` radians forward and back once in `beat` steps. */
+  wave: { height: number; half: number; roll: number; beat: number };
+  /**
+   * A bubble round a kart, `radius` across (half), its middle `lift` over the kart's; `clear` opaque where it is looked
+   * at straight on and `rim` where it is seen edge on, the rim `sharp`; popping, it swells by `swell` as it fades.
+   */
+  bubble: { radius: number; lift: number; clear: number; rim: number; sharp: number; swell: number; glow: number };
+  /** What an item does to how a kart is drawn (`kartItems.ts`). */
+  kart: {
+    /** On a hit, `count` stars `size` across (half) in a ring over the kart, from `from` to `to` metres out and `rise` up, fading over `life` steps. */
+    stars: { count: number; life: number; size: number; from: number; to: number; height: number; rise: number; alpha: number };
+    /** A gust: `count` pale streaks (`length` and `width` half sizes) running back past the kart from `out` metres either side and out by `splay` radians (straight back they are dots from the chase camera), each once in `life` steps, at most `alpha` opaque; the boost's flame of tier `flame`. */
+    gust: { count: number; life: number; length: number; width: number; alpha: number; out: number; splay: number; flame: 1 | 2 | 3 };
+    /** A gale: the same, whirling round the kart `radius` out, its middle `lift` up, `whirl` radians a step. */
+    gale: { count: number; life: number; length: number; width: number; alpha: number; radius: number; lift: number; whirl: number; flame: 1 | 2 | 3 };
+  };
 }
 
 /**
@@ -2239,6 +2289,29 @@ export interface SoundConfig {
   /** The recorded sounds played as cues (M6.4g, `public/sounds/`): their gains. */
   files: { countdown: number; finish: number };
   /**
+   * The items' sounds (M9.8, `src/audio/itemSounds.ts`), recorded files each brought to the same peak first
+   * (`ITEM_SOUNDS`), so a gain here means the same whichever file is picked. `gains`: your own box taken, Gust, Gale,
+   * Seaweed, Coconut or Gull used, the `warning` cry of a gull nearly at you, a hit by seaweed (`squelch`), a coconut
+   * (`knock`) or a gull (`cry` and `knock`), and a bubble popped by a hit (`pop`). Since M9.16: a `tick` with each
+   * picture as your item rolls and `land` as it stops; your Crab dropped, Conch blown, Parrot or Wave let go; a hit by a
+   * Crab (`nip` and `knock`), a Conch (`blast` and `knock`) or a Wave (`crash` and `knock`); your item taken by a Parrot (`robbed`),
+   * one `brought` by yours; and the `roar` of a Wave nearly at you. Another kart's hits and pops are at `others` of
+   * those within `full` metres of the camera, fading to nothing at `none`. Nothing `late` seconds old or more is heard,
+   * nor anything from a stretch that long the page did not see. At most `most` sounds start in one frame.
+   */
+  items: {
+    gains: Record<
+      | 'box' | 'gust' | 'gale' | 'seaweed' | 'coconut' | 'gull' | 'warning' | 'squelch' | 'knock' | 'cry' | 'pop'
+      | 'tick' | 'land' | 'crab' | 'nip' | 'conch' | 'blast' | 'parrot' | 'robbed' | 'brought' | 'wave' | 'crash' | 'roar',
+      number
+    >;
+    others: number;
+    full: number;
+    none: number;
+    late: number;
+    most: number;
+  };
+  /**
    * The race's cue made in code (M6.4d, Tane at check-in 2): a few notes, `[pitch in hertz, start and length in seconds
    * from the cue's start, gain]`, on a `wave`: `lap` when a lap is done. The countdown and the finish are recorded files
    * (M6.4g); no menu sounds (Tane, M6.4f).
@@ -2266,6 +2339,7 @@ export interface GameConfig {
   sim: SimConfig;
   car: CarConfig;
   racers: RacersConfig;
+  items: ItemsConfig;
   input: InputConfig;
   ghost: GhostConfig;
   render: RenderConfig;
@@ -2273,6 +2347,118 @@ export interface GameConfig {
   sound: SoundConfig;
   settings: SettingsConfig;
   online: OnlineConfig;
+}
+
+/**
+ * The power-ups (M9, `src/sim/items/`; Tane's six, 2026-12-31, and four more, 2027-01-01). Outside `car` and `sim`, so not in the handling
+ * fingerprint: a race without items, the time trial included, never reads it. Times in seconds, distances in metres.
+ */
+export interface ItemsConfig {
+  /** Rows of boxes across the road, placed by the race along the lap (`rows.ts`), never by the generator. */
+  rows: {
+    /** About one row every this many metres, and at least and at most this many a lap. */
+    every: number;
+    least: number;
+    most: number;
+    /** Where the boxes of a row stand, right of the centre line. */
+    boxes: readonly number[];
+    /** A kart whose middle passes within this far of a box, along and across, takes it. */
+    reach: number;
+    /** No row within this far past the start line, or before it. */
+    clearStart: number;
+    /** No row within this far of a lap gate, or of a tunnel's mouth. */
+    clearGate: number;
+    /** Rows stand where the road curves no tighter than this radius. */
+    minRadius: number;
+  };
+  /** A box taken is back after this long. */
+  back: number;
+  /** What a box gave rolls on the card this long before it can be used (Tane, 2027-01-01). */
+  roll: number;
+  /** What a box gives by place, in per cent: first place is the front, the last `backShare` of the karts the back, the rest the middle. */
+  deal: { backShare: number; front: Readonly<Record<ItemKind, number>>; middle: Readonly<Record<ItemKind, number>>; back: Readonly<Record<ItemKind, number>> };
+  /** A boost: `top` times the kart's own top speed, pushed at `accel` m/s2, for `time`. */
+  gust: { top: number; accel: number; time: number };
+  /**
+   * As a gust, for longer; not slowed off the road, and nothing hits it. Dealt only this far or more behind the leader.
+   * For `settle.time` after it the kart is pushed to its own top speed and no more, at `settle.accel`: while an item
+   * pushes, the kart holds the road harder (`car.ts`), so one still slowing down does not take off over a crest (M9.3).
+   */
+  gale: { top: number; accel: number; time: number; behind: number; settle: { time: number; accel: number } };
+  /** Takes one hit for its kart, or pops after `time`. */
+  bubble: { time: number };
+  /** Left `drop` behind the kart; a kart within `reach` of it is hit; it cannot hit its owner for `arm`; gone after `time`. */
+  seaweed: { drop: number; reach: number; arm: number; time: number };
+  /** Rolls along the road at `speed` m/s where it was let go, for `time`; hits the first kart within `reach` across. */
+  coconut: { speed: number; reach: number; time: number };
+  /** Flies along the road at `speed` m/s to the kart one place ahead, for `time` at most; that kart is warned `warn` before it arrives. */
+  gull: { speed: number; time: number; warn: number };
+  /**
+   * Left `drop` behind the kart as Seaweed is, then goes from edge to edge of the road at `speed` m/s, turning `edge` short
+   * of each; the first kart within `reach` is hit, its owner not before `arm`; gone after `time`.
+   */
+  crab: { drop: number; speed: number; edge: number; reach: number; arm: number; time: number };
+  /** A blast `radius` round the kart that blew it, going with it for `time`: hits every other kart in it once, and clears the things in it but a Wave. */
+  conch: { radius: number; time: number };
+  /** Flies for `time` to the nearest kart holding an item, behind for the leader and ahead for the rest, and takes it; word of what it found is waited for `wait` more. */
+  parrot: { time: number; wait: number };
+  /** As wide as the road, goes along it at `speed` m/s for `time`: hits every kart on the road that comes within `reach` of its crest. A kart is warned `warn` before it arrives. */
+  wave: { speed: number; reach: number; time: number; warn: number };
+  /** A kart hit is spun out for `time`: no engine, slowed at `rate` m/s2 to `to` times its top speed. Nothing hits it for `safe` after. */
+  hit: { time: number; to: number; rate: number; safe: number };
+  /** How the computer racers use their items, and keep out of trouble, in a race with items (M9.6). */
+  racers: RacerItemsConfig;
+}
+
+/** How a computer racer of one skill uses its items (M9.6, `items/racerUse.ts`). Times in seconds since it could first use the item, once it had rolled (M9.18). */
+export interface ItemUseSkill {
+  /** It uses an item no sooner than this: each item its own time between the two. */
+  wait: readonly [number, number];
+  /** The share of its looks (`look`) in which it sees its moment; it misses the rest. */
+  notice: number;
+  /** How far across from it a kart ahead may be when it lets a Coconut go, as a share of the Coconut's own reach: over 1, some miss. */
+  aim: number;
+  /** With no gull coming, its Bubble goes up after this. */
+  bubble: number;
+  /** Whether it puts its Bubble up for a kart close behind that holds something. */
+  wary: boolean;
+  /** It uses any item after this, whatever is around. */
+  longest: number;
+}
+
+/** The racers in a race with items (M9.6). Distances in metres, times in seconds. */
+export interface RacerItemsConfig {
+  easy: ItemUseSkill;
+  normal: ItemUseSkill;
+  hard: ItemUseSkill;
+  /** A racer looks for its moment once every this many seconds, and sees it or misses it for all of them. */
+  look: number;
+  /** A Gust: no bend tighter than `radius` within `ahead`. */
+  gust: { ahead: number; radius: number };
+  /**
+   * Seaweed: a kart up to `behind` behind (past where the Seaweed lands), and no further than `across` to the side; and no
+   * bend tighter than `radius` within `clear` either side of where it lands, so that karts are not hit in corners, where
+   * they pile up.
+   */
+  seaweed: { behind: number; across: number; clear: number; radius: number };
+  /** A Bubble: a gull no further off than `gull` seconds; for a wary racer, a kart no further than `behind` holding something. */
+  bubble: { gull: number; behind: number };
+  /** A Coconut: a kart from `nearest` to `farthest` ahead, and no bend tighter than `radius` before the Coconut is there. */
+  coconut: { nearest: number; farthest: number; radius: number };
+  /** A Gull: one that needs no more than this share of its time to reach the kart ahead. */
+  gull: { within: number };
+  /** A Crab: a kart up to `behind` behind, and the road where it lands as for Seaweed. */
+  crab: { behind: number; clear: number; radius: number };
+  /** A Conch: a kart within `within`, or something flying at the racer no more than `gull` seconds off. */
+  conch: { within: number; gull: number };
+  /** A Wave: a kart from `nearest` to `farthest` ahead, and no bend tighter than `radius` before the Wave is there. */
+  wave: { nearest: number; farthest: number; radius: number };
+  /**
+   * Keeping out of trouble (`items/racerCare.ts`): a slide turned as wide as it goes that still heads in across the road
+   * by more than `inward` degrees is let go; and a racer more than `beyond` past the road's edge for `lost` seconds puts
+   * itself back, as a player presses R.
+   */
+  care: { inward: number; beyond: number; lost: number };
 }
 
 /**
@@ -3083,6 +3269,24 @@ export const config: GameConfig = {
     // the trails of karts sliding within 20 m of each other mostly lie over each other; Claude's, for Tane to judge on
     // pictures.
     racers: { effectsFull: 20, effectsWithin: 100, pack: { near: 20, ease: 0.5 } },
+    // M9.5, Claude's, for Tane to judge at the check-in, on the restrained side as the drift's effects are.
+    items: {
+      box: { gap: 0.25, turn: 0.02, pop: 10, swell: 0.25, grow: 24 },
+      appear: 8,
+      seaweed: { sink: 0.02 },
+      coconut: { radius: 0.4, roll: 0.22 },
+      gull: { height: 1.75, bob: 0.08, beat: 40, high: 0.2, low: -0.9, shoulder: 0.165 },
+      crab: { step: 9, bob: 0.06, sway: 0.09 },
+      conch: { radius: 15, life: 30, height: 3.35, fall: 8, ring: { from: 1.5, grow: 18 } },
+      parrot: { height: 2.8, bob: 0.1, beat: 34, high: 0.15, low: -0.85 },
+      wave: { height: 1.5, half: 10, roll: 0.06, beat: 45 },
+      bubble: { radius: 1.45, lift: 0.1, clear: 0.06, rim: 0.65, sharp: 2.2, swell: 0.3, glow: 0.35 },
+      kart: {
+        stars: { count: 6, life: 30, size: 0.2, from: 0.5, to: 1.1, height: 0.75, rise: 0.35, alpha: 0.9 },
+        gust: { count: 6, life: 14, length: 0.7, width: 0.06, alpha: 0.55, out: 0.8, splay: 0.4, flame: 1 },
+        gale: { count: 9, life: 24, length: 0.55, width: 0.07, alpha: 0.5, radius: 1.25, lift: 0.2, whirl: 0.16, flame: 3 },
+      },
+    },
     // M8.7b, Claude's, for Tane to judge, on the restrained side as the effects were: a small dark tag, the name in the
     // kart's colour, whole within 12 m and three fifths of its size by `online.tagRange`.
     online: {
@@ -3151,6 +3355,19 @@ export const config: GameConfig = {
       snow: { gain: 0.1, filter: 800, q: 0.8, every: 0.4 },
     },
     files: { countdown: 0.6, finish: 0.6 },
+    // M9.8, Claude's starting values, for Tane to judge by ear: all under the countdown's 0.6, a hit the loudest.
+    items: {
+      gains: {
+        box: 0.25, gust: 0.25, gale: 0.4, seaweed: 0.15, coconut: 0.2, gull: 0.2, warning: 0.35, squelch: 0.45, knock: 0.5, cry: 0.3, pop: 0.35,
+        // M9.16: 17 ticks in two seconds, so each barely there. A Conch is loud enough to be a horn.
+        tick: 0.08, land: 0.25, crab: 0.15, nip: 0.35, conch: 0.35, blast: 0.45, parrot: 0.2, robbed: 0.4, brought: 0.3, wave: 0.25, crash: 0.5, roar: 0.35,
+      },
+      others: 0.6,
+      full: 15,
+      none: 60,
+      late: 0.5,
+      most: 3,
+    },
     cues: {
       lap: { wave: 'triangle', notes: [[880, 0, 0.12, 0.2], [1320, 0.1, 0.25, 0.2]] },
     },
@@ -3163,6 +3380,51 @@ export const config: GameConfig = {
     camera: { near: 0.8, middle: 1, far: 1.3 },
   },
   // M8: the plan's starting values (docs/plan/M8-online.md), tuned at the check-in. 60 s, 5 s, 30 s and 2 s are Tane's.
+  // M9.1, Claude's starting values, for Tane to judge at the check-in. A row every 450 m: 3 to 6 a lap of 1.4 to 3 km. Boxes
+  // 4 m apart, three of the five in the racers' lanes (`racers.lanes`), 2 m inside the road's edges. Tane: the leader mostly
+  // drops things and shields itself, from six items since M9.14; the last places mostly Gull and Gale. The Coconut and the Gull outrun a Gale (66 m/s).
+  items: {
+    rows: { every: 450, least: 3, most: 6, boxes: [-8, -4, 0, 4, 8], reach: 1.4, clearStart: 120, clearGate: 15, minRadius: 90 },
+    back: 6,
+    roll: 2,
+    // M9.14: the table approved in plan mode (Tane, 2027-01-01). First place draws six items; a kart never the one it used last.
+    deal: {
+      backShare: 1 / 3,
+      front: { gust: 10, seaweed: 22, bubble: 20, coconut: 0, gull: 0, gale: 0, crab: 20, conch: 16, parrot: 12, wave: 0 },
+      middle: { gust: 22, seaweed: 6, bubble: 6, coconut: 22, gull: 12, gale: 0, crab: 6, conch: 12, parrot: 14, wave: 0 },
+      back: { gust: 22, seaweed: 0, bubble: 0, coconut: 0, gull: 25, gale: 27, crab: 0, conch: 0, parrot: 10, wave: 16 },
+    },
+    // 2 s gains 0.34 s from top speed (1.5 s, the plan's, 0.27 s; its range is 0.3 to 0.6); a gale gains 1.1 s (M9.3).
+    gust: { top: 1.15, accel: 20, time: 2 },
+    // Settling at the engine's own push. Without it a gale ending at seed 1's crest flew up to 16 m off the road's middle.
+    gale: { top: 1.25, accel: 20, time: 4, behind: 60, settle: { time: 0.4, accel: 9.3 } },
+    bubble: { time: 8 },
+    seaweed: { drop: 3, reach: 1.4, arm: 1, time: 45 },
+    coconut: { speed: 75, reach: 1.3, time: 5 },
+    gull: { speed: 80, time: 8, warn: 2 },
+    crab: { drop: 3, speed: 4, edge: 1, reach: 1.4, arm: 1, time: 30 },
+    conch: { radius: 15, time: 0.5 },
+    parrot: { time: 1, wait: 2 },
+    wave: { speed: 75, reach: 1.5, time: 4, warn: 2 },
+    // 53 m/s to 21 m/s within the second.
+    hit: { time: 1, to: 0.4, rate: 35, safe: 2 },
+    racers: {
+      easy: { wait: [3, 6], notice: 0.35, aim: 2.5, bubble: 7, wary: false, longest: 15 },
+      normal: { wait: [1.5, 3], notice: 0.7, aim: 1.5, bubble: 8, wary: false, longest: 15 },
+      hard: { wait: [0, 0], notice: 1, aim: 0.8, bubble: 20, wary: true, longest: 20 },
+      look: 0.5,
+      gust: { ahead: 100, radius: 110 },
+      seaweed: { behind: 25, across: 2, clear: 25, radius: 110 },
+      bubble: { gull: 6, behind: 30 },
+      coconut: { nearest: 5, farthest: 50, radius: 150 },
+      gull: { within: 0.8 },
+      crab: { behind: 40, clear: 25, radius: 110 },
+      // Under the blast's own 0.5 s: at 1 s a gull closing at over 30 m/s was still outside its 15 m when it ended (M9.18).
+      conch: { within: 10, gull: 0.4 },
+      wave: { nearest: 5, farthest: 60, radius: 110 },
+      care: { inward: 15, beyond: 2, lost: 3 },
+    },
+  },
   online: {
     sendEvery: 3,
     drawBehind: 0.1,
@@ -3179,7 +3441,8 @@ export const config: GameConfig = {
     maxPlayers: 8,
     nameMax: 12,
     tagRange: 80,
-    maxRate: 40,
+    // 60 since M9.1 (was 40): 20 kart messages and up to 20 of item events a second from a host with 7 racers, and pings.
+    maxRate: 60,
     maxBytes: 1024,
     pingEvery: 2,
     reconnect: [0.5, 1, 2, 4],

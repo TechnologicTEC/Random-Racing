@@ -8,16 +8,19 @@
  *
  * What it covers: joining (slots 1 to 8, lowest free first; names; a token to come back with), the host and what only the
  * host may do (the island, the racers and their skill, Start), the phases (lobby, loading, racing with its countdown,
- * results), watchers, the start, kart records passed on and kept, the race's end and its results, silence, drop-outs and
- * coming back, handing the host on, closing an idle room, and the limits on what one connection may send.
+ * results), watchers, the start, kart records passed on and kept, item events passed on (M9), the race's end and its
+ * results, silence, drop-outs and coming back, handing the host on, closing an idle room, and the limits on what one
+ * connection may send.
  */
 import type { GameConfig, RaceConfig } from '../config';
+import { itemOf } from '../sim/items/types';
 import { placesOf, type PlaceInput } from '../sim/places';
 import type { RaceState } from '../sim/race';
 import { cleanName, helloProblem } from './protocol';
 import type {
   ClientMessage,
   ConnId,
+  EventRecord,
   KartRecord,
   Outgoing,
   PlayerView,
@@ -42,8 +45,26 @@ const TOKEN_DRAWN = 12;
 const TOKEN_COUNTED = 4;
 /** The rate limit counts messages in windows of this many milliseconds ("in one second"). */
 const RATE_WINDOW = 1000;
+/**
+ * What an item event (M9) may say: the server is open to anyone, and a box taken or a thing let go far in the future
+ * would never come back or go away on any computer. Its time at most this far ahead of the room's, and this far behind
+ * (ms: a shared clock is right to a few hundredths of a second, and a message held up on a bad line is seconds late);
+ * its place at most this far along the lap and to either side of the road (metres); its number and item as they are
+ * packed.
+ */
+const EVENT_AHEAD = 1000;
+const EVENT_BEHIND = 10_000;
+const EVENT_ALONG = 10_000;
+const EVENT_OFF = 100;
+const EVENT_ID = 65_535;
+/**
+ * The most of one connection's events passed on in one window of the rate limit; the rest are dropped. A host with 7
+ * racers told of 18 in its busiest second (the ten items' rules, 8 karts bunched up and using every item at once, six
+ * hours of it: a Conch that hit all seven others; 17 with the first six). A computer sends 32 a second at most (`session.ts`).
+ */
+const EVENTS_PASSED = 40;
 /** A new room's settings, until the host sends theirs. */
-const FIRST_SETTINGS: RoomSettings = { seed: 0, version: 1, racers: 7, skill: 'normal' };
+const FIRST_SETTINGS: RoomSettings = { seed: 0, version: 1, racers: 7, skill: 'normal', items: true };
 
 /** Someone in the room: a player, or a watcher of the race under way. */
 export interface RoomMember {
@@ -67,6 +88,8 @@ export interface RoomMember {
   /** The rate limit's window: when it began, and the messages counted in it. */
   rateFrom: number;
   rateCount: number;
+  /** The item events of its passed on in that window. */
+  eventCount: number;
 }
 
 /** The room as the server keeps it. Plain data. */
@@ -199,6 +222,7 @@ export function stepRoom(room: RoomState, event: RoomEvent, now: number, random:
       tick(step);
       if (event.type === 'message') message(step, m, event.message);
       else if (event.type === 'karts') karts(step, m, event.records);
+      else if (event.type === 'events') events(step, m, event.events);
     }
   }
   settle(step);
@@ -334,6 +358,7 @@ function join(step: Step, conn: ConnId, hello: Extract<ClientMessage, { type: 'h
     loaded: null,
     rateFrom: step.now,
     rateCount: 1,
+    eventCount: 0,
   };
   r.joins += 1;
   r.members = [...r.members, m].sort((a, b) => a.slot - b.slot);
@@ -352,7 +377,7 @@ function message(step: Step, m: RoomMember, msg: ClientMessage): void {
   switch (msg.type) {
     case 'settings':
       if (!isHost || r.phase !== 'lobby') return;
-      r.settings = { seed: msg.settings.seed, version: msg.settings.version, racers: Math.floor(msg.settings.racers), skill: msg.settings.skill };
+      r.settings = { seed: msg.settings.seed, version: msg.settings.version, racers: Math.floor(msg.settings.racers), skill: msg.settings.skill, items: msg.settings.items };
       holdRacers(r, step.cfg.online.maxPlayers);
       return;
     case 'start':
@@ -383,9 +408,7 @@ function karts(step: Step, m: RoomMember, records: readonly KartRecord[]): void 
   const r = step.room;
   const race = r.race;
   if (r.phase !== 'racing' || !race) return;
-  const own = m.racing;
-  const host = r.host === m.slot;
-  const kept = records.filter((rec) => finiteRecord(rec) && ((own && rec.slot === m.slot) || (host && race.racers.includes(rec.slot)))).map((rec) => copy(rec));
+  const kept = records.filter((rec) => finiteRecord(rec) && speaksFor(r, race, m, rec.slot)).map((rec) => copy(rec));
   if (!kept.length) return;
   for (const rec of kept) {
     r.records = [...r.records.filter((x) => x.slot !== rec.slot), rec].sort((a, b) => a.slot - b.slot);
@@ -396,6 +419,27 @@ function karts(step: Step, m: RoomMember, records: readonly KartRecord[]): void 
   }
   const to = connected(r).filter((c) => c !== m.conn);
   if (to.length) step.send.push({ kind: 'relay', to, records: kept });
+}
+
+/**
+ * Item events (M9), passed on in order while a race with items runs: a player's own, and the host's racers' too;
+ * anything else dropped, as is one that cannot be true and any over `EVENTS_PASSED` a second. None is kept: a page that
+ * was away has missed them.
+ */
+function events(step: Step, m: RoomMember, list: readonly EventRecord[]): void {
+  const r = step.room;
+  const race = r.race;
+  if (r.phase !== 'racing' || !race || !race.items) return;
+  const most = step.cfg.online.maxPlayers;
+  const kept = list.filter((event) => soundEvent(event, step.now, most) && speaksFor(r, race, m, event.slot)).slice(0, EVENTS_PASSED - m.eventCount);
+  m.eventCount += kept.length;
+  const to = connected(r).filter((c) => c !== m.conn);
+  if (kept.length && to.length) step.send.push({ kind: 'events', to, events: kept });
+}
+
+/** Whether a member's computer drives the kart in `slot`: a racing player's own, or one of the racers for the host. */
+function speaksFor(r: RoomState, race: RaceView, m: RoomMember, slot: number): boolean {
+  return (m.racing && slot === m.slot) || (r.host === m.slot && race.racers.includes(slot));
 }
 
 /** While loading: "go" once every player who pressed into the race and is still here has built the island chosen. */
@@ -425,8 +469,8 @@ function go(step: Step): void {
   const places = shuffled(karts.length, step.random);
   const grid = new Array<number>(o.maxPlayers).fill(-1);
   karts.forEach((slot, k) => (grid[slot - 1] = places[k]!));
-  const { seed, version, skill } = r.settings;
-  r.race = { seed, version, skill, startAt: step.now + ms(o.startLead + step.cfg.sim.race.countdown), grid, players, racers };
+  const { seed, version, skill, items } = r.settings;
+  r.race = { seed, version, skill, items, startAt: step.now + ms(o.startLead + step.cfg.sim.race.countdown), grid, players, racers };
   r.lapLength = [...ready].sort((a, b) => a.joined - b.joined)[0]!.loaded!.lapLength;
   r.phase = 'racing';
   r.records = [];
@@ -527,8 +571,8 @@ function disconnect(step: Step, m: RoomMember): void {
 
 /**
  * Something heard from a member: it counts as heard, and one gone silent is back. While racing, a player is heard only
- * through its kart records: a hidden tab keeps its timers and would go on pinging with its kart stopped. Anywhere else,
- * and from a watcher, any message counts.
+ * through its kart records: a hidden tab keeps its timers and would go on pinging with its kart stopped, and item events
+ * say nothing of where a kart is. Anywhere else, and from a watcher, any message counts.
  */
 function heard(m: RoomMember, step: Step, kartRecords: boolean): void {
   if (step.room.phase === 'racing' && m.racing && !kartRecords) return;
@@ -551,6 +595,7 @@ function overLimit(m: RoomMember, bytes: number, step: Step): RefuseReason | nul
 function startCounting(m: RoomMember, now: number, count = 1): void {
   m.rateFrom = now;
   m.rateCount = count;
+  m.eventCount = 0;
 }
 
 // ---------------------------------------------------------------- Small helpers
@@ -638,6 +683,28 @@ function finiteRecord(rec: KartRecord): boolean {
   for (const v of [rec.position, rec.velocity, rec.spin]) numbers.push(v.x, v.y, v.z);
   numbers.push(rec.rotation.x, rec.rotation.y, rec.rotation.z, rec.rotation.w);
   return numbers.every(Number.isFinite);
+}
+
+/**
+ * Whether an event could be true at `now`: about now, somewhere on or by a road, of a real item, and the other kart it
+ * names a room slot or 0 for none (its own slot is checked by `speaksFor`). A number that is not finite passes none of it.
+ */
+function soundEvent(event: EventRecord, now: number, most: number): boolean {
+  const { time, item, id, along, off, other } = event;
+  return (
+    time <= now + EVENT_AHEAD &&
+    time >= now - EVENT_BEHIND &&
+    along >= 0 &&
+    along <= EVENT_ALONG &&
+    Math.abs(off) <= EVENT_OFF &&
+    Number.isInteger(id) &&
+    id >= 0 &&
+    id <= EVENT_ID &&
+    itemOf(item) !== null &&
+    Number.isInteger(other) &&
+    other >= 0 &&
+    other <= most
+  );
 }
 
 function member(r: RoomState, slot: number | null): RoomMember | undefined {

@@ -315,6 +315,164 @@ body,
   font: 11px/1.4 ui-monospace, monospace;
 }
 
+/* The items (M9.9): what your kart holds and the key for it, what acts on it now, and a warning, in the bottom left corner. */
+.world-item {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  box-sizing: border-box;
+  width: 15.5rem;
+  padding: 10px 14px;
+  pointer-events: none;
+}
+
+.world-item[hidden],
+.world-item [hidden] {
+  display: none;
+}
+
+.world-item p {
+  margin: 0;
+}
+
+/* The kerbs' red, a little darker so it reads on the pale card. */
+.world-item-alert {
+  color: #b51d18;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* As tall as a name with two lines under it, whatever it says: the card keeps its size as an item lands (M9.16). */
+.world-item-held {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+}
+
+/* The item's picture: its file is white on black, so its brightness is the mask and the colour the card's teal. */
+.world-item-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: #1a7d77;
+  mask: center / contain no-repeat;
+  mask-mode: luminance;
+}
+
+/* The roll (M9.16): each picture comes in with a small step, and the item dealt lands with a small bounce. */
+@media (prefers-reduced-motion: no-preference) {
+  .world-item-icon[data-move="step"] {
+    animation: world-item-step 80ms ease-out;
+  }
+
+  .world-item-icon[data-move="step-again"] {
+    animation: world-item-step-again 80ms ease-out;
+  }
+
+  .world-item-icon[data-move="land"] {
+    animation: world-item-land 320ms ease-out;
+  }
+}
+
+@keyframes world-item-step {
+  from {
+    opacity: 0.5;
+    transform: translateY(-5px);
+  }
+}
+
+/* The same again under another name: a movement starts only when its name changes. */
+@keyframes world-item-step-again {
+  from {
+    opacity: 0.5;
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes world-item-land {
+  35% {
+    transform: scale(1.14);
+  }
+
+  70% {
+    transform: scale(0.97);
+  }
+}
+
+.world-item-words {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Where the name will be, while the item rolls. */
+.world-item-held[data-rolling] .world-item-words::before {
+  content: "?";
+  color: rgba(22, 52, 47, 0.4);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.world-item-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.world-item-name {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.world-item-key {
+  padding: 1px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1.5px solid rgba(22, 52, 47, 0.45);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+}
+
+.world-item-hint {
+  color: #4c665f;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+/* What acts on the kart now: its name and a small bar of the time left. */
+.world-item-acting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #1a7d77;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.world-item-acting > span:first-child {
+  min-width: 3.4rem;
+}
+
+.world-item-bar {
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  background: rgba(22, 52, 47, 0.15);
+  border-radius: 3px;
+}
+
+.world-item-bar > span {
+  display: block;
+  height: 100%;
+  background: #1a7d77;
+  transform-origin: left;
+}
+
 /* The countdown (M4.3, Tane at M4.0): a small card at the top middle with three lights, red one a second, green on "go". */
 .world-lights {
   position: absolute;
@@ -519,7 +677,11 @@ body,
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
+  box-sizing: border-box;
   min-width: 17rem;
+  /* Never past the screen's edges: a card taller than the window scrolls. */
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   padding: 18px 22px 20px;
   text-align: center;
 }
@@ -1048,4 +1210,39 @@ body,
 .world-menu-choices button:focus-visible {
   outline: 2px solid #15302b;
   outline-offset: 2px;
+}
+
+/* A small laptop's window (M9.9, with the Items row a full lobby no longer fitted one): the cards' rows closer together. */
+@media (max-height: 700px) {
+  .world-menu {
+    padding: 12px 22px 14px;
+  }
+
+  .world-menu-choices {
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .world-settings {
+    gap: 4px;
+  }
+
+  .world-menu-choices button.world-setting,
+  .world-settings > button.world-single-choice:not(.world-single-mode) {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .world-menu-body p.world-lobby-player {
+    margin-top: 0;
+  }
+
+  .world-lobby {
+    margin-top: 6px;
+  }
+
+  .world-menu-seed {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
 }

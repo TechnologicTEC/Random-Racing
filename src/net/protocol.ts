@@ -5,8 +5,9 @@
  * Pure: no clock, no chance, nothing of the page. The game and the server (`server/`) both use it.
  *
  * A binary message is one byte for its kind, one for how many records follow, then the records. Kinds: `1` karts
- * (`KART_BYTES` each), `2` events (kept for M9). A message of any other kind, or the wrong length, is skipped.
+ * (`KART_BYTES` each), `2` item events (M9, 22 bytes each). A message of any other kind, or the wrong length, is skipped.
  */
+import { itemOf } from '../sim/items/types';
 import type {
   BinaryMessage,
   ClientMessage,
@@ -21,8 +22,8 @@ import type {
   ServerMessage,
 } from './types';
 
-/** The message version. A game whose `hello` gives another is refused (`helloProblem`) and told to reload the page. */
-export const PROTOCOL = 1;
+/** The message version. A game whose `hello` gives another is refused (`helloProblem`) and told to reload the page. 2: items (M9). */
+export const PROTOCOL = 2;
 
 /** The most kart records one message carries: a whole race. */
 export const BUNDLE_LIMIT = 8;
@@ -35,7 +36,9 @@ const HEADER = 2;
 
 /** The bytes one kart record takes. */
 export const KART_BYTES = 57;
-const EVENT_BYTES = 14;
+const EVENT_BYTES = 22;
+/** The kinds of event, each sent as its place here plus one. */
+const EVENT_TYPES = ['take', 'use', 'hit', 'block', 'pop', 'rob'] as const;
 
 const DRIFT_PHASES = ['none', 'hop', 'slide'] as const;
 const RACE_PHASES = ['countdown', 'racing', 'finished'] as const;
@@ -68,7 +71,7 @@ export function packKarts(records: readonly KartRecord[]): Uint8Array {
   return bytes;
 }
 
-/** Packs events into one binary message (kept for M9). */
+/** Packs item events into one binary message (M9). */
 export function packEvents(events: readonly EventRecord[]): Uint8Array {
   if (events.length < 1 || events.length > EVENT_LIMIT) throw new Error(`An event message carries 1 to ${EVENT_LIMIT} events, not ${events.length}`);
   const bytes = new Uint8Array(HEADER + events.length * EVENT_BYTES);
@@ -77,10 +80,14 @@ export function packEvents(events: readonly EventRecord[]): Uint8Array {
   view.setUint8(1, events.length);
   events.forEach((event, k) => {
     const at = HEADER + k * EVENT_BYTES;
-    view.setUint8(at, event.slot);
-    view.setFloat64(at + 1, event.time, true);
-    view.setUint8(at + 9, event.type);
-    view.setFloat32(at + 10, event.value, true);
+    view.setUint8(at, EVENT_TYPES.indexOf(event.type) + 1);
+    view.setUint8(at + 1, event.slot);
+    view.setFloat64(at + 2, event.time, true);
+    view.setUint8(at + 10, event.item);
+    view.setUint16(at + 11, event.id, true);
+    view.setFloat32(at + 13, event.along, true);
+    view.setFloat32(at + 17, event.off, true);
+    view.setUint8(at + 21, event.other);
   });
   return bytes;
 }
@@ -106,12 +113,24 @@ export function unpackBinary(data: Uint8Array | ArrayBuffer): BinaryMessage | nu
     if (count < 1 || count > EVENT_LIMIT || bytes.length !== HEADER + count * EVENT_BYTES) return null;
     const events: EventRecord[] = [];
     for (let k = 0; k < count; k++) {
-      const at = HEADER + k * EVENT_BYTES;
-      events.push({ slot: view.getUint8(at), time: view.getFloat64(at + 1, true), type: view.getUint8(at + 9), value: view.getFloat32(at + 10, true) });
+      const event = readEvent(view, HEADER + k * EVENT_BYTES);
+      if (event === null) return null;
+      events.push(event);
     }
     return { kind: 'event', events };
   }
   return null;
+}
+
+/** One event; null for an unknown type or item, or a number that is not finite. */
+function readEvent(view: DataView, at: number): EventRecord | null {
+  const type = EVENT_TYPES[view.getUint8(at) - 1];
+  const time = view.getFloat64(at + 2, true);
+  const item = view.getUint8(at + 10);
+  const along = view.getFloat32(at + 13, true);
+  const off = view.getFloat32(at + 17, true);
+  if (type === undefined || itemOf(item) === null || !Number.isFinite(time) || !Number.isFinite(along) || !Number.isFinite(off)) return null;
+  return { type, slot: view.getUint8(at + 1), time, item, id: view.getUint16(at + 11, true), along, off, other: view.getUint8(at + 21) };
 }
 
 function writeKart(view: DataView, at: number, record: KartRecord): void {
@@ -296,17 +315,19 @@ function isNumberList(value: unknown): value is number[] {
 
 function readSettings(value: unknown): RoomSettings | null {
   if (!isObject(value)) return null;
-  const { seed, version, racers, skill } = value;
+  const { seed, version, racers, skill, items } = value;
+  if (typeof items !== 'boolean') return null;
   if (!isNumber(seed) || !isNumber(version) || !isNumber(racers) || !SKILLS.includes(skill as RoomSettings['skill'])) return null;
-  return { seed, version, racers, skill: skill as RoomSettings['skill'] };
+  return { seed, version, racers, skill: skill as RoomSettings['skill'], items };
 }
 
 function readRace(value: unknown): RaceView | null {
   if (!isObject(value)) return null;
-  const { seed, version, skill, startAt, grid, players, racers } = value;
+  const { seed, version, skill, items, startAt, grid, players, racers } = value;
+  if (typeof items !== 'boolean') return null;
   if (!isNumber(seed) || !isNumber(version) || !SKILLS.includes(skill as RaceView['skill']) || !isNumber(startAt)) return null;
   if (!isNumberList(grid) || !isNumberList(players) || !isNumberList(racers)) return null;
-  return { seed, version, skill: skill as RaceView['skill'], startAt, grid, players, racers };
+  return { seed, version, skill: skill as RaceView['skill'], items, startAt, grid, players, racers };
 }
 
 function readPlayer(value: unknown): PlayerView | null {

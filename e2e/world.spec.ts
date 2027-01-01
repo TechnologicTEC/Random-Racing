@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { clickSingle } from './menus';
 import { letGo, offRoad, slideAtLeast, slideTo } from './drifting';
+import { isError } from './errors';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -14,7 +15,7 @@ test('builds the island in 3D and draws land and sea', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (isError(message)) errors.push(message.text());
   });
 
   // Colour counts are taken in midday light, so they test the island and not the time of day.
@@ -374,7 +375,7 @@ test.describe('trees, rocks and clouds', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
+      if (isError(message)) errors.push(message.text());
     });
 
     // Seed 7 is a wooded, hilly island under a fair sky. Shadows are left out: the trees cast theirs again
@@ -462,7 +463,7 @@ test.describe('grass', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
+      if (isError(message)) errors.push(message.text());
     });
 
     await openWorld(page, 'seed=7&still=1&lap=0.3&time=13:00&cam=fly');
@@ -563,7 +564,7 @@ test.describe('shadows of the land and the clouds', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
+      if (isError(message)) errors.push(message.text());
     });
     // Seed 1 is a mountain seed; no clouds, so only the land casts shadows.
     await openWorld(page, 'seed=1&still=1&cam=orbit&time=07:00&decor=off');
@@ -635,7 +636,7 @@ test.describe('shadows of trees, rocks and barriers', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
+      if (isError(message)) errors.push(message.text());
     });
     // Seed 20 is a forest seed: from the start line, woods fill both sides of the view. At 10:00 the land casts
     // no shadow there, so the trees, the barriers and the odd cloud darken the picture (measured: 3% darker).

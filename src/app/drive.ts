@@ -148,6 +148,7 @@ const CANCEL_WORDS: Record<Exclude<DriftEnd, 'let go'>, string> = {
   brake: 'braked',
   slow: 'too slow',
   respawn: 'respawn',
+  item: 'hit by an item',
 };
 
 /**

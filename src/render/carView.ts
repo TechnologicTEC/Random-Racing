@@ -53,7 +53,9 @@ function toGeometry(shape: Pick<Shape, 'positions' | 'colors' | 'indices'>): THR
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const KINDS: SpriteKind[] = ['streak', 'star', 'glow', 'flame', 'smoke'];
+const KINDS: SpriteKind[] = ['streak', 'star', 'glow', 'flame', 'smoke', 'wind'];
+/** The kinds that are see-through, in the world's light: the smoke, and the wind of a gust or a gale (M9.5). The rest are light added. */
+const SEEN_BY_LIGHT: readonly SpriteKind[] = ['smoke', 'wind'];
 
 const VERTEX = /* glsl */ `
 attribute vec3 centre;
@@ -124,7 +126,7 @@ interface SpriteMesh {
 }
 
 function spriteMesh(kind: SpriteKind, map: THREE.Texture, glow: number): SpriteMesh {
-  const glows = kind !== 'smoke';
+  const glows = !SEEN_BY_LIGHT.includes(kind);
   const material = new THREE.ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
@@ -234,11 +236,14 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
     made.layers.enable(BLOOM_LAYER);
     return made;
   };
+  // The kart itself, apart from its effects: a spin-out (M9.5) turns it on the spot and leaves the smoke where it was made.
+  const kart = new THREE.Group();
+  object.add(kart);
   const bodyMesh = lit(bodyGeometry);
-  object.add(bodyMesh);
+  kart.add(bodyMesh);
   const wheels = [0, 1, 2, 3].map(() => {
     const wheel = lit(wheelGeometry);
-    object.add(wheel);
+    kart.add(wheel);
     return wheel;
   });
 
@@ -246,6 +251,9 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
   const sprites = Object.fromEntries(KINDS.map((kind) => [kind, spriteMesh(kind, dot, look.sparks.glow)])) as Record<SpriteKind, SpriteMesh>;
   for (const kind of KINDS) object.add(sprites[kind].mesh);
   let last: KartPose | null = null;
+  const lightEffects = (): void => {
+    for (const kind of SEEN_BY_LIGHT) (sprites[kind].material.uniforms['light']!.value as THREE.Color).copy(smokeLight).multiplyScalar(share);
+  };
 
   return {
     object,
@@ -255,6 +263,7 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
       if (!pose) return;
       object.position.set(pose.position.x, pose.position.y, pose.position.z);
       object.quaternion.set(pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w);
+      kart.rotation.y = pose.spun ?? 0;
       // The body leans and squashes on its springs; the wheels stay on the road.
       bodyMesh.rotation.set(0, 0, pose.lean);
       bodyMesh.scale.set(1, pose.squash, 1);
@@ -264,7 +273,7 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
         // The shape's hub faces +x: the left-hand wheels (0 and 2) are turned half round so theirs faces out.
         wheel.quaternion.setFromAxisAngle(UP, place.turn + (i % 2 === 0 ? Math.PI : 0));
       });
-      const byKind: Record<SpriteKind, Sprite[]> = { streak: [], star: [], glow: [], flame: [], smoke: [] };
+      const byKind: Record<SpriteKind, Sprite[]> = { streak: [], star: [], glow: [], flame: [], smoke: [], wind: [] };
       for (const sprite of pose.sprites) byKind[sprite.kind].push(sprite);
       for (const kind of KINDS) sprites[kind].fill(byKind[kind]);
     },
@@ -273,20 +282,20 @@ export function createCarView(look: KartViewConfig, prepare?: (material: THREE.M
     },
     setLight(colour) {
       smokeLight.copy(colour);
-      (sprites.smoke.material.uniforms['light']!.value as THREE.Color).copy(colour).multiplyScalar(share);
+      lightEffects();
     },
     setShare(next) {
       if (next === share) return;
       share = next;
       material.color.setScalar(share);
-      (sprites.smoke.material.uniforms['light']!.value as THREE.Color).copy(smokeLight).multiplyScalar(share);
+      lightEffects();
     },
     setForBloom(on) {
       material.colorWrite = !on;
       for (const kind of KINDS) sprites[kind].setForBloom(on);
     },
     glowing() {
-      return object.visible && KINDS.some((kind) => kind !== 'smoke' && sprites[kind].mesh.visible);
+      return object.visible && KINDS.some((kind) => !SEEN_BY_LIGHT.includes(kind) && sprites[kind].mesh.visible);
     },
     warm(on) {
       // Wherever the kart is, drawn: its body's shaders are built along with the sprites'.

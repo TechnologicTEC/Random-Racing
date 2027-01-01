@@ -11,6 +11,7 @@ const LEFT = ['KeyA', 'ArrowLeft'];
 const RIGHT = ['KeyD', 'ArrowRight'];
 const DRIFT = ['Space', 'ShiftLeft', 'ShiftRight'];
 const RESET = ['KeyR'];
+const ITEM = ['KeyE'];
 
 /**
  * What the keys held ask of the car (the brief's controls table). A key is
@@ -27,5 +28,6 @@ export function keysToInput(held: ReadonlySet<string>): Required<RawInput> {
     steer: (any(RIGHT) ? 1 : 0) - (any(LEFT) ? 1 : 0),
     drift: any(DRIFT),
     reset: any(RESET),
+    item: any(ITEM),
   };
 }

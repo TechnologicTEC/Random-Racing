@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Clock, Link, LinkStatus, RaceView, RoomView, ServerMessage } from '../net/types';
+import type { Clock, Link, LinkStatus, RaceView, RoomSettings, RoomView, ServerMessage } from '../net/types';
 import {
   DEV_SERVER,
   copyLine,
@@ -11,9 +11,11 @@ import {
   loadedToSend,
   phaseLine,
   roomServer,
+  sameRoomSettings,
   slotCss,
   type RoomMove,
 } from './lobby';
+import { changeRoomSetting } from './screens';
 
 /** A link the test drives: what the page sends is kept, and the server's messages and statuses are pushed in. */
 function fakeLink() {
@@ -25,8 +27,10 @@ function fakeLink() {
   const link: Link = {
     send: (m) => sent.push(m),
     sendKarts: () => undefined,
+    sendEvents: () => undefined,
     onMessage: (h) => messages.push(h),
     onKarts: () => undefined,
+    onEvents: () => undefined,
     onStatus: (h) => {
       statuses.push(h);
       h(status);
@@ -60,13 +64,13 @@ const view = (over: Partial<RoomView> = {}): RoomView => ({
     { slot: 1, name: 'Tane', host: true, status: 'ready' },
     { slot: 2, name: 'Sam', host: false, status: 'loading' },
   ],
-  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal' },
+  settings: { seed: 48213, version: 1, racers: 5, skill: 'normal', items: true },
   race: null,
   endsAt: null,
   ...over,
 });
 
-const race = (players: number[]): RaceView => ({ seed: 48213, version: 1, skill: 'normal', startAt: 5000, grid: [0, 1, -1, -1, -1, -1, -1, -1], players, racers: [] });
+const race = (players: number[]): RaceView => ({ seed: 48213, version: 1, skill: 'normal', items: true, startAt: 5000, grid: [0, 1, -1, -1, -1, -1, -1, -1], players, racers: [] });
 
 function follow() {
   const fake = fakeLink();
@@ -114,8 +118,8 @@ describe('following a room over its link', () => {
     const { fake, room, changes } = follow();
     fake.hear({ type: 'welcome', slot: 2, token: 't', room: view() });
     const before = changes();
-    fake.hear({ type: 'room', room: view({ settings: { seed: 7, version: 1, racers: 2, skill: 'hard' } }) });
-    expect(room.view()?.settings).toEqual({ seed: 7, version: 1, racers: 2, skill: 'hard' });
+    fake.hear({ type: 'room', room: view({ settings: { seed: 7, version: 1, racers: 2, skill: 'hard', items: true } }) });
+    expect(room.view()?.settings).toEqual({ seed: 7, version: 1, racers: 2, skill: 'hard', items: true });
     expect(changes()).toBeGreaterThan(before);
     expect(room.host()).toBe(false);
     // Made host: the room message that follows says so.
@@ -150,6 +154,11 @@ describe('following a room over its link', () => {
     const late = follow();
     late.fake.hear({ type: 'welcome', slot: 3, token: 't', room: view({ phase: 'racing', race: race([1, 2]) }) });
     expect(late.moves).toEqual(['watch']);
+    // Given the slot of a player who left the race (M9.19): the race has the slot, but not you.
+    const instead = follow();
+    const players: RoomView['players'] = [{ slot: 1, name: 'Tane', host: true, status: 'racing' }, { slot: 2, name: 'Kiri', host: false, status: 'watching' }];
+    instead.fake.hear({ type: 'welcome', slot: 2, token: 't', room: view({ phase: 'racing', race: race([1, 2]), players }) });
+    expect(instead.moves).toEqual(['watch']);
     const back = follow();
     back.fake.hear({ type: 'welcome', slot: 2, token: 't', room: view({ phase: 'racing', race: race([1, 2]) }) });
     expect(back.moves).toEqual(['go']);
@@ -172,11 +181,78 @@ describe('following a room over its link', () => {
   it('the host’s settings are sent and shown at once; the server’s next room message has the last word', () => {
     const { fake, room } = follow();
     fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
-    room.setSettings({ seed: 9, version: 1, racers: 3, skill: 'easy' });
-    expect(fake.sent).toEqual([{ type: 'settings', settings: { seed: 9, version: 1, racers: 3, skill: 'easy' } }]);
-    expect(room.view()?.settings).toEqual({ seed: 9, version: 1, racers: 3, skill: 'easy' });
-    fake.hear({ type: 'room', room: view({ settings: { seed: 9, version: 1, racers: 2, skill: 'easy' } }) });
+    room.setSettings({ seed: 9, version: 1, racers: 3, skill: 'easy', items: true });
+    expect(fake.sent).toEqual([{ type: 'settings', settings: { seed: 9, version: 1, racers: 3, skill: 'easy', items: true } }]);
+    expect(room.view()?.settings).toEqual({ seed: 9, version: 1, racers: 3, skill: 'easy', items: true });
+    fake.hear({ type: 'room', room: view({ settings: { seed: 9, version: 1, racers: 2, skill: 'easy', items: true } }) });
     expect(room.view()?.settings.racers).toBe(2);
+  });
+
+  describe('the host’s settings changed again before the room has answered (M9.12)', () => {
+    const first = view().settings;
+    const fewer = { ...first, racers: 4 };
+    const hard = { ...fewer, skill: 'hard' as const };
+    /** A host who has gone down to 4 racers, then up to Hard, with neither answered yet. */
+    const hurried = () => {
+      const made = follow();
+      made.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      made.room.setSettings(fewer);
+      made.room.setSettings(hard);
+      return made;
+    };
+
+    it('an answer to an earlier change does not undo the later ones, so the next step builds on what is shown', () => {
+      const { fake, room } = hurried();
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(hard);
+      room.setSettings(changeRoomSetting(room.view()!.settings, 'items', 1, 2));
+      expect(fake.sent.at(-1)).toEqual({ type: 'settings', settings: { ...hard, items: false } });
+      fake.hear({ type: 'room', room: view({ settings: hard }) });
+      expect(room.view()?.settings).toEqual({ ...hard, items: false });
+      // All answered: the room's word again, whatever it is.
+      fake.hear({ type: 'room', room: view({ settings: { ...hard, items: false } }) });
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(fewer);
+    });
+
+    it('there and back again: the answer to the way there does not undo the way back', () => {
+      const { fake, room } = follow();
+      fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      room.setSettings(fewer);
+      room.setSettings(first);
+      fake.hear({ type: 'room', room: view({ settings: fewer }) });
+      expect(room.view()?.settings).toEqual(first);
+      fake.hear({ type: 'room', room: view({ settings: first }) });
+      expect(room.view()?.settings).toEqual(first);
+    });
+
+    it('a player joining meanwhile is shown, with the racers held to the places left', () => {
+      const made = follow();
+      const alone = [view().players[0]!];
+      made.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view({ players: alone, settings: { ...first, racers: 7 } }) });
+      made.room.setSettings({ ...first, racers: 7, skill: 'hard' });
+      made.fake.hear({ type: 'room', room: view({ settings: { ...first, racers: 6 } }) });
+      expect(made.room.view()?.players).toHaveLength(2);
+      expect(made.room.view()?.settings).toEqual({ ...first, racers: 6, skill: 'hard' });
+      made.fake.hear({ type: 'room', room: view({ settings: { ...first, racers: 6, skill: 'hard' } }) });
+      made.fake.hear({ type: 'room', room: view({ settings: first }) });
+      expect(made.room.view()?.settings).toEqual(first);
+    });
+
+    it('the room has the last word once it leaves the lobby, once you are not its host, and when it welcomes you again', () => {
+      const started = hurried();
+      started.fake.hear({ type: 'room', room: view({ phase: 'loading' }) });
+      expect(started.room.view()?.settings).toEqual(first);
+      const passed = hurried();
+      const players = view().players.map((p) => ({ ...p, host: p.slot === 2 }));
+      passed.fake.hear({ type: 'room', room: view({ players }) });
+      expect(passed.room.view()?.settings).toEqual(first);
+      const back = hurried();
+      back.fake.hear({ type: 'welcome', slot: 1, token: 't', room: view() });
+      expect(back.room.view()?.settings).toEqual(first);
+      back.fake.hear({ type: 'room', room: view() });
+      expect(back.room.view()?.settings).toEqual(first);
+    });
   });
 
   it('keeps the last results the server sent', () => {
@@ -197,7 +273,7 @@ describe('following a room over its link', () => {
 });
 
 describe('telling the room the island is built', () => {
-  const settings = { seed: 7, version: 1, racers: 3, skill: 'normal' as const };
+  const settings = { seed: 7, version: 1, racers: 3, skill: 'normal' as const, items: true };
   it('once the island built is the room’s, with its lap’s length', () => {
     expect(loadedToSend(settings, { seed: 7, version: 1, lapLength: 2610.5 }, null)).toEqual({
       message: { type: 'loaded', seed: 7, version: 1, lapLength: 2610.5 },
@@ -244,9 +320,26 @@ describe('the host’s Island row', () => {
 });
 
 describe('the settings a new room starts with', () => {
-  it('the island shown, and the host’s own racers and skill, the racers held to the places left', () => {
-    expect(hostSettings(42, 1, { racers: 7, skill: 'hard' }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard' });
-    expect(hostSettings(42, 1, { racers: 3, skill: 'easy' }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy' });
+  it('the island shown, and the host’s own racers, skill and items, the racers held to the places left', () => {
+    expect(hostSettings(42, 1, { racers: 7, skill: 'hard', items: true }, view())).toEqual({ seed: 42, version: 1, racers: 6, skill: 'hard', items: true });
+    expect(hostSettings(42, 1, { racers: 3, skill: 'easy', items: false }, view())).toEqual({ seed: 42, version: 1, racers: 3, skill: 'easy', items: false });
+  });
+});
+
+describe('whether the host’s settings are the room’s already (M9.7)', () => {
+  const now: RoomSettings = { seed: 7, version: 1, racers: 3, skill: 'normal', items: true };
+  it('the same, so nothing is sent: a step past the end, the same seed typed', () => {
+    expect(sameRoomSettings(now, { ...now })).toBe(true);
+  });
+  it('not the same when any one of them differs, the items alone among them', () => {
+    const others: Required<RoomSettings> = { seed: 8, version: 0, racers: 4, skill: 'hard', items: false };
+    for (const key of Object.keys(others) as (keyof RoomSettings)[]) {
+      expect(sameRoomSettings(now, { ...now, [key]: others[key] }), key).toBe(false);
+      expect(sameRoomSettings({ ...now, [key]: others[key] }, now), key).toBe(false);
+    }
+  });
+  it('so turning the items off on the lobby’s row is sent', () => {
+    expect(sameRoomSettings(now, changeRoomSetting(now, 'items', 1, 2))).toBe(false);
   });
 });
 
