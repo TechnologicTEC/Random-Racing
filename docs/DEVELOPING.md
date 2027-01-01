@@ -36,7 +36,7 @@ npm test             # unit tests
 npm run typecheck    # type checks
 npm run build        # type checks, then a build in dist/
 npm run e2e          # browser tests and screenshots (saved in test-results/screens), about 47 minutes
-npm run perf         # frame times on the real graphics card (about 11 minutes, opens a browser window)
+npm run perf         # frame times on the real graphics card (about 27 minutes, opens a browser window)
 npm run load         # how soon the built game can be raced on slow connections (about 3 minutes)
 npm run hosted       # the game built for GitHub Pages, opened and raced under /Random-Racing/, with a local game server
 npm run version1     # the version 1 table, a test a line, in the installed Chrome and Edge and in Firefox
