@@ -255,7 +255,7 @@ Built in waves, as Milestone 8 (the milestone's file, "Who builds what, and when
   - [x] **M9.17** (2027-01-01) Online: robbery, Conch and Wave through the fake relay
   - [x] **M9.18** (2027-01-01) Racers use the four; the 20-seed bars again, all met
   - [x] **M9.19** (2027-01-01) The page: all of it joined
-- [ ] **M9.12** (last) Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release
+- [x] **M9.12** (last) Speed; README; tuning; version 1.3.0; pull request; **sign-off**; merge; release (2027-01-01: no changes asked for; PR #27 signed off and merged, the live site raced on, `v1.3.0` released)
 
 **Milestones 10 to 14** (plan each in plan mode first, on its own branch):
 
